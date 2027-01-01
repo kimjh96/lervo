@@ -208,7 +208,8 @@ export {
   RecentExecutionEventProjection,
 } from "./recent-execution-event-source.js";
 export * from "./git-revision-source.js";
-export { EvidenceWhenCited } from "./evidence-when-cited.js";
+export { heldByEvidenceIndex } from "./cited-evidence-index.js";
+export { type CitedEvidenceReads, EvidenceWhenCited } from "./evidence-when-cited.js";
 export * from "./impact.js";
 export * from "./incremental-reconciliation.js";
 export * from "./instruction-bootstrap.js";
@@ -256,6 +257,7 @@ export {
   documentDriftAttentionIssues,
   type DocumentDriftAttentionIssue,
 } from "./document-drift-attention.js";
+export { DOCUMENT_ANSWERS_UNREAD } from "./document-drift-lint.js";
 export type { DocumentStalenessFinding } from "./document-staleness-judgment.js";
 export type { DocumentStalenessReport } from "./document-staleness-evaluation.js";
 export {
@@ -276,8 +278,11 @@ export {
   answeredCodeNames,
   answeredQuestions,
   provenFreshnessAnswer,
-  readDocumentFreshnessAssessments,
+  readSettledFreshnessAnswers,
+  settledFreshnessAnswers,
+  SettledAnswersUnreadError,
   storeDocumentFreshnessAssessment,
+  type SettledFreshnessAnswer,
 } from "./document-freshness-assessment-store.js";
 export {
   documentFreshnessAssessmentEventId,

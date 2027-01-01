@@ -2,6 +2,7 @@ import {
   createConfiguredDocumentNormalizationPreflight,
   type RepositoryDocumentNormalizationCompiler,
 } from "@lervo/repository-knowledge";
+import { normalizationGenerationCalls } from "./normalization-batch-calls.js";
 
 /** One scan supplies all byte/cache costs; narrowing never repeats repository preflight. */
 export async function selectNormalizationBatchWithinCallBudget(input: {
@@ -11,7 +12,7 @@ export async function selectNormalizationBatchWithinCallBudget(input: {
   maximumSourceBytes: number;
   maximumProviderCalls: number;
 }): Promise<string[]> {
-  const generatorCalls = input.maximumProviderCalls - 1;
+  const generatorCalls = normalizationGenerationCalls(input.maximumProviderCalls);
   const preflight = await createConfiguredDocumentNormalizationPreflight({
     repositoryRoot: input.repositoryRoot,
     compiler: input.compiler,

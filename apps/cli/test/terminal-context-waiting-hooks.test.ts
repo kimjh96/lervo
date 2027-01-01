@@ -1,4 +1,4 @@
-// The wait of a prompt no slot could take (terminal-context-waiting-prompts.ts), on real sockets.
+// The wait of a hook no slot could take (terminal-context-waiting-hooks.ts), on real sockets.
 import { connect, type Socket } from "node:net";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -21,6 +21,16 @@ const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
   await Promise.all(cleanups.splice(0).map((cleanup) => cleanup()));
 });
+
+/** The event each kind of request names. */
+const EVENTS: Readonly<Record<TerminalContextRequest["kind"], string>> = {
+  prompt: "UserPromptSubmit",
+  stop: "Stop",
+  tool: "PreToolUse",
+  tool_end: "PostToolUse",
+  tool_failure: "PostToolUseFailure",
+  batch: "PostToolBatch",
+};
 
 /** A server whose hooks end when `end` is called with their prompt's name. */
 async function serving(input: { lanes?: TerminalContextLanes; now?: () => number } = {}) {
@@ -48,8 +58,7 @@ async function serving(input: { lanes?: TerminalContextLanes; now?: () => number
     await rm(directory, { recursive: true, force: true });
   });
   const send = (name: string, kind: TerminalContextRequest["kind"] = "prompt") => {
-    const event = kind === "stop" ? "Stop" : "UserPromptSubmit";
-    const text = JSON.stringify({ hook_event_name: event, prompt: name });
+    const text = JSON.stringify({ hook_event_name: EVENTS[kind], prompt: name });
     const socket: Socket = connect(socketPath);
     let received = "";
     const answered = new Promise<string>((done) => socket.on("close", () => done(received)));
@@ -119,13 +128,43 @@ it("declines a prompt as busy once its wait is over, before the launcher gives u
   expect(declined).toHaveBeenCalledOnce();
 });
 
-it("declines a Stop at once, as it has its own process to run in", async () => {
-  const { send, ran } = await serving();
+it.each(["tool", "tool_end", "tool_failure", "batch", "stop"] as const)(
+  "keeps a %s hook waiting until the slot is free",
+  async (kind) => {
+    const { send, end, ran, declined } = await serving();
+    const first = send("first");
+    await vi.waitFor(() => expect(ran).toHaveLength(1));
+    const waited = send("waited", kind);
+    await arrive();
+    end(first.text);
+    await vi.waitFor(() => expect(ran).toEqual([first.text, waited.text]));
+    end(waited.text);
+    expect(JSON.parse((await waited.answered).slice(1))).toMatchObject({ stdout: waited.text });
+    expect(declined).not.toHaveBeenCalled();
+  },
+);
+
+it("serves a prompt before a tool hook that waited longer", async () => {
+  const { send, end, ran } = await serving();
+  const first = send("first");
+  await vi.waitFor(() => expect(ran).toHaveLength(1));
+  send("tool", "tool");
+  await arrive();
+  const prompt = send("prompt");
+  await arrive();
+  end(first.text);
+  await vi.waitFor(() => expect(ran).toEqual([first.text, prompt.text]));
+  end(prompt.text);
+});
+
+it("declines a tool hook as busy once its wait is over, before the launcher gives up", async () => {
+  const { send, ran, declined } = await serving();
   send("first");
   await vi.waitFor(() => expect(ran).toHaveLength(1));
   const startedAt = performance.now();
-  expect(await send("stop", "stop").answered).toBe(BUSY);
-  expect(performance.now() - startedAt).toBeLessThan(200);
+  expect(await send("tool", "tool").answered).toBe(BUSY);
+  expect(performance.now() - startedAt).toBeLessThan(500);
+  expect(declined).toHaveBeenCalledWith("tool", expect.anything(), expect.anything());
 });
 
 it("passes over a waiting client that left, and serves the next", async () => {

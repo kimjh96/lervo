@@ -14,6 +14,7 @@ Amended by: [ADR-1179](slot/1179-pass-a-waiter-that-does-not-take-its-turn.md) (
 Amended by: [ADR-1140](1140-let-each-part-of-the-owner-turn-work-make-the-calls-its-own-bound-allows.md) (a scope step may start calls after the 20 minutes)
 Amended by: [ADR-1171](1171-wait-for-another-processs-provider-cli-check-and-say-which-calls-a-cycle-put-off.md) (a `busy` outcome also carries the calls that were put off)
 Amended by: [ADR-1173](../cycle-observation/1173-keep-what-a-document-check-read-when-its-turn-ends.md) (the abandoned scan of a document check keeps what it read)
+Amended by: [ADR-1205](slot/1205-give-the-questions-of-a-document-check-a-time-of-their-own.md) (a document check asks for 10 minutes after its reading, also past both bounds)
 Related: [ADR-0960](0960-show-who-holds-the-knowledge-cycle-slot.md) (the slot's reading; this is the third change it names), [ADR-0962](0962-read-the-days-ci-runs-outside-the-full-cycle.md) (the first), [ADR-0574](../../../distribution/0574-admit-upgrades-ahead-of-background-knowledge-cycles.md), [ADR-0587](../../../distribution/0587-abandon-a-background-provider-call-for-a-waiting-upgrade.md), [ADR-0602](../0602-wait-on-change-tokens-and-guard-idle-timers.md), `pli_c8c79a97`
 
 ## Context

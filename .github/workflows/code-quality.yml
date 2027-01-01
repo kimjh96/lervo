@@ -82,6 +82,8 @@ jobs:
       # ADR-0725: `affected` runs only `testUnits`; `full` runs every test file.
       testSelection: ${{ steps.plan.outputs.testSelection }}
       testUnits: ${{ steps.plan.outputs.testUnits }}
+      # ADR-1183, step 3: whether this whole run of main also records the functions of its tests.
+      recordFunctions: ${{ steps.plan.outputs.recordFunctions }}
       # ADR-1187: the landing whose pass a push to main takes, or why the push verifies itself.
       landedRun: ${{ steps.plan.outputs.landedRun }}
       mainRunReason: ${{ steps.plan.outputs.mainRunReason }}
@@ -343,29 +345,20 @@ jobs:
   # fifth: the conversation's checks had come to 793 to 883 s in 27 runs (pli_defd22d1). What comes
   # to the live end runs on a sixth: those scenes took 419 s of the conversation's, which the 15
   # minutes cut off (PR #3219).
+  # Each job runs two of its suite's checks, or the two halves of one, beside each other: one
+  # scene leaves part of the runner's four processors idle. The 30 jobs of a trial took 278 to 410 s
+  # so (run 53023532191); the suites' medians of the day before were 396 to 576 s. More jobs would
+  # only wait for a runner (ADR-1183).
   ade-browser:
     name: ADE ${{ matrix.suite }}
     needs: plan
     if: needs.plan.outputs.ade == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ matrix.minutes }}
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         suite: [layout, questions, conversation, live-end, reading, motion]
-        include:
-          - suite: layout
-            minutes: 15
-          - suite: questions
-            minutes: 15
-          - suite: conversation
-            minutes: 15
-          - suite: live-end
-            minutes: 15
-          - suite: reading
-            minutes: 15
-          - suite: motion
-            minutes: 15
     env:
       # ADR-1120: a run that passed every ADE job on identical ADE inputs.
       REUSED_RUN: ${{ needs.plan.outputs.reuseAde }}
@@ -428,7 +421,7 @@ jobs:
         run: pnpm --filter @lervo/ade exec playwright-core install --with-deps webkit
       - name: Check the ${{ matrix.suite }}
         if: env.REUSED_RUN == ''
-        run: pnpm --filter @lervo/ade run test:${{ matrix.suite }}
+        run: pnpm --filter @lervo/ade run test:${{ matrix.suite }} --at-once=2
       - name: Check accessibility
         if: env.REUSED_RUN == '' && matrix.suite == 'layout'
         run: pnpm --filter @lervo/catalog run test:accessibility
@@ -749,6 +742,10 @@ jobs:
       # Observe-only test input ledger (ADR-0565). Set the repository variable to `off` to stop
       # recording without a commit; it never changes which tests run or the verdict.
       LERVO_CI_TEST_LEDGER: ${{ vars.LERVO_CI_TEST_LEDGER || 'on' }}
+      # Observe-only function record of the whole runs on main (ADR-1183, step 3). Set the repository
+      # variable to `off` to stop it and the sweeps of test-proof-shadow.yml without a commit. A rerun
+      # records nothing: the main guard reverts by its verdict, which must not rest on the recorder.
+      LERVO_CI_TEST_FUNCTIONS: ${{ needs.plan.outputs.recordFunctions == 'true' && github.run_attempt == 1 && vars.LERVO_CI_TEST_FUNCTIONS != 'off' && 'on' || 'off' }}
       # The units a pull request affects (ADR-0725); empty runs the full suite.
       LERVO_CI_TEST_UNITS: ${{ needs.plan.outputs.testSelection == 'affected' && needs.plan.outputs.testUnits || '' }}
     steps:
@@ -821,6 +818,17 @@ jobs:
         with:
           name: lervo-ci-test-ledger-${{ matrix.shard }}
           path: ${{ runner.temp }}/lervo-ci-test-ledger/ledger
+          if-no-files-found: ignore
+          retention-days: 7
+          overwrite: true
+      - name: Publish the function record
+        # A missing or failed upload never fails the shard; the shadow then lacks this run.
+        if: env.REUSED_RUN == '' && always() && env.LERVO_CI_TEST_FUNCTIONS == 'on'
+        continue-on-error: true
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: lervo-ci-test-functions-${{ matrix.shard }}
+          path: ${{ runner.temp }}/lervo-ci-test-ledger/functions
           if-no-files-found: ignore
           retention-days: 7
           overwrite: true

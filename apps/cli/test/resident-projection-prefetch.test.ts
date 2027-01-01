@@ -9,6 +9,7 @@ const ports = vi.hoisted(() => ({
   record: vi.fn(),
   bundle: vi.fn(),
   left: vi.fn(),
+  keep: vi.fn(),
 }));
 vi.mock("../src/checkout-bundle-refresh.js", () => ({
   refreshCheckoutBundle: ports.bundle,
@@ -27,6 +28,9 @@ vi.mock("../src/terminal-knowledge-lifecycle-cache.js", () => ({
 vi.mock("../src/terminal-knowledge-lifecycle-inspection.js", () => ({
   recordRepositoryKnowledgeLifecycle: ports.record,
 }));
+vi.mock("../src/knowledge-lifecycle-recording-failures.js", () => ({
+  keepKnowledgeLifecycleRecording: ports.keep,
+}));
 vi.mock("@lervo/repository-knowledge-runtime", () => ({
   repositoryHeadIdentity: ports.head,
 }));
@@ -35,8 +39,9 @@ import { prefetchResidentProjections as prefetch } from "../src/resident-project
 
 const keepReadings = vi.fn();
 const tellBundleRefresh = vi.fn();
+const tellUnkept = vi.fn();
 const prefetchResidentProjections = (checkout: string) =>
-  prefetch(checkout, null, keepReadings, tellBundleRefresh);
+  prefetch(checkout, null, keepReadings, tellBundleRefresh, tellUnkept);
 
 let root = 0;
 let cache: string | null;
@@ -52,7 +57,8 @@ beforeEach(() => {
     return "ksnap_000000000000000000000000";
   });
   ports.recorded.mockReset().mockResolvedValue({ current: true, recordedAt: new Date() });
-  ports.record.mockReset().mockResolvedValue("recorded");
+  ports.record.mockReset().mockResolvedValue({ status: "recorded" });
+  ports.keep.mockReset().mockResolvedValue(undefined);
   ports.bundle.mockReset().mockResolvedValue({ status: "current" });
   ports.left.mockReset().mockResolvedValue({ status: "left", folders: [] });
   tellBundleRefresh.mockReset();
@@ -158,10 +164,32 @@ it("records the lifecycle again once the recorded one is earlier and an hour old
   );
 });
 
+const NOT_RECORDED = { status: "not_recorded", code: "knowledge_source_limit_exceeded" };
+
+it("keeps what came of each recording, and the end of a failure a command recorded past", async () => {
+  cache = "sha256:after-commit";
+  const checkout = `/fixture-${root}`;
+  ports.recorded.mockResolvedValue(null);
+  ports.record.mockResolvedValue(NOT_RECORDED);
+  await prefetchResidentProjections(checkout);
+  await settle();
+  expect(ports.keep.mock.calls).toEqual([[checkout, NOT_RECORDED, tellUnkept]]);
+
+  // Within the hour nothing is tried, and the entry is still an earlier one: the failure stands.
+  await prefetchResidentProjections(checkout);
+  await settle();
+  expect(ports.keep).toHaveBeenCalledTimes(1);
+
+  ports.recorded.mockResolvedValue({ current: true, recordedAt: new Date() });
+  await prefetchResidentProjections(checkout);
+  expect(ports.record).toHaveBeenCalledTimes(1);
+  expect(ports.keep).toHaveBeenLastCalledWith(checkout, { status: "recorded" }, tellUnkept);
+});
+
 it("tries a checkout's lifecycle once an hour even when nothing was kept", async () => {
   cache = "sha256:after-commit";
   ports.recorded.mockResolvedValue(null);
-  ports.record.mockRejectedValue(new Error("unreadable repository"));
+  ports.record.mockResolvedValue(NOT_RECORDED);
   await prefetchResidentProjections(`/fixture-${root}`);
   await settle();
   await prefetchResidentProjections(`/fixture-${root}`);
@@ -181,7 +209,9 @@ it("tries a discarded recording again after ten minutes, and a failed one after 
       await settle();
       return ports.record.mock.calls.length;
     };
-    ports.record.mockResolvedValueOnce("repository_changed").mockResolvedValue("not_recorded");
+    ports.record
+      .mockResolvedValueOnce({ status: "repository_changed" })
+      .mockResolvedValue(NOT_RECORDED);
     expect(await refreshAfter(0)).toBe(1);
     expect(await refreshAfter(9 * 60_000)).toBe(1);
     expect(await refreshAfter(60_000)).toBe(2);

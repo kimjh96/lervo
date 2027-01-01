@@ -66,4 +66,23 @@ From the release of this decision until this correction, a session in a linked w
 | First judgment, p50 and p95         | 15.4 s, 32.6 s  | 17.8 s, 30.9 s  |
 | Turns left unchecked, answer unread | 0               | 1               |
 
-One run each: two runs of the same turn also differ, so the difference in messages and actions says nothing. Whether the two breaks in records are real was not decided by an independent reader. The calls ran five at a time, so their times are not those of an installed hook. The line check was not replayed: it makes one more judgment for each stretch that holds a record and no message, and how often that is stays to be counted after the install.
+One run each: two runs of the same turn also differ, so the difference in messages and actions says nothing. An agent who did not write this fix read the two breaks in records and found neither to be one: both records hand work to a colleague. The calls ran five at a time, so their times are not those of an installed hook. The line check was not replayed.
+
+## An installed day
+
+CLI 0.111.8 holds the fix. It was in every repository by 2026-12-31T05:13:52Z. The 24 hours from 05:14Z, in `lervo` and `axli`:
+
+| What was counted                                   | `lervo` | `axli` | Both  |
+| -------------------------------------------------- | ------- | ------ | ----- |
+| Turns at their end                                 | 589     | 1,187  | 1,776 |
+| Of them left unchecked                             | 7       | 31     | 38    |
+| Work records agents made                           | 593     | 1,454  | 2,047 |
+| Breaks confirmed at a turn's end                   | 89      | 214    | 303   |
+| Of them in a record                                | 2       | 5      | 7     |
+| Judgments of the line check                        | 3,850   | 4,664  | 8,514 |
+| Of them for a stretch with a record and no message | 287     | 436    | 723   |
+
+- **Seven breaks in records, where the week before the fix had none.** Nari, who wrote neither the fix nor the records, read six of them; the transcript of the seventh was gone. Five are real: three against a rule on when a change lands, and two that ask the owner what the agent was told to decide. The sixth is uncertain and read as no break. It gives out the finding of a cause, and was held to a rule that asks for the cause before work is given out.
+- **The same mistake three times.** The two replayed breaks and this one are records that give work out. `pli_dd581863ab5b1af7417fe7aa` holds the cause.
+- **What the stretches without a message cost.** Of the 8,065 judgments whose stretch could be read, they are 9%, with 9% of the tokens read and written. In 625 of the 723 the command that made the record was found in the transcript; in 98 it was not. The other 449 judgments could not be tied to their stretch, so the 723 is the least it can be.
+- **Not read:** whether the line check's own breaks in records are real. The seven are those a turn's end kept.

@@ -8,6 +8,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { scenesToRun } from "./check-part.mjs";
 import { buildPage, openServed, serve, webkit } from "./harness-page.mjs";
 import { HEIGHT, WIDE } from "./layout-working-line.mjs";
 import { watchTimers } from "./page-settle.mjs";
@@ -70,8 +71,9 @@ const bounded = async (page, check) => {
   }
 };
 
-/** Runs every scene of `checks`, prints each one's result, and sets the exit code. */
+/** Runs the scenes of the part asked for, prints each one's result, and sets the exit code. */
 export const runLayoutChecks = async (checks) => {
+  const scenes = scenesToRun(checks);
   const directory = mkdtempSync(join(tmpdir(), "lervo-layout-"));
   let failed = 0;
   try {
@@ -79,7 +81,7 @@ export const runLayoutChecks = async (checks) => {
     const site = await serve(directory);
     const browser = await (await webkit()).launch();
     try {
-      for (const [name, check] of Object.entries(checks)) {
+      for (const [name, check] of scenes) {
         const page = await browser.newPage({ viewport: { width: WIDE, height: HEIGHT } });
         const errors = [];
         page.on("pageerror", (error) => errors.push(String(error)));

@@ -145,6 +145,15 @@ describe("bounded event reader contract", () => {
     expect(visited).toEqual([7, 99_999, 150_000]);
     expect(store.list).toHaveBeenCalledTimes(2);
     expect(store.list.mock.calls.every(([options]) => options?.types?.join() === "a")).toBe(true);
+    const later: number[] = [];
+    visitEventsOfTypes({
+      events: store,
+      types: ["a"],
+      afterSeq: 7,
+      throughSeq: 99_999,
+      visit: (item) => later.push(item.seq),
+    });
+    expect(later).toEqual([99_999]);
     for (const page of [[typed(1, "b")], [typed(2, "a"), typed(1, "a")]])
       expect(() =>
         visitEventsOfTypes({

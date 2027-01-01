@@ -4,6 +4,14 @@ import { observedOnlySource } from "./scan-retention.js";
 import type { StoredConcept, StoredValue } from "./store-reader.js";
 import type { RepositoryKnowledgeScan, RepositorySourceUnitIdentity } from "./types.js";
 
+/** The concepts a query searches, and the registrations it does not. */
+export interface CurrentDocumentConcepts {
+  /** The registered ones in the order they were given, then the derived ones in the scan's. */
+  concepts: ReadConcept[];
+  /** The concepts whose registration yielded to the document that has their identity now. */
+  yieldedConceptIds: string[];
+}
+
 /**
  * The concepts a query searches (ADR-0906): every registered one, and one for each current
  * document that no concept file registers. Registration only adds what it holds, such as a
@@ -17,7 +25,7 @@ export function currentDocumentConcepts(input: {
   stored: readonly StoredValue<StoredConcept>[];
   language: string;
   fallbackTitle: string;
-}): ReadConcept[] {
+}): CurrentDocumentConcepts {
   const { scan } = input;
   const documents = scan.sources
     .filter(
@@ -29,10 +37,15 @@ export function currentDocumentConcepts(input: {
       conceptId: documentConceptId(scan.projectId, source.sourceId),
     }));
   const currentPaths = new Map(documents.map(({ source, conceptId }) => [conceptId, source.path]));
-  const registered = input.stored.filter(({ value }) => {
+  const registered: StoredValue<StoredConcept>[] = [];
+  const yieldedConceptIds: string[] = [];
+  for (const registration of input.stored) {
+    const { value } = registration;
     const current = value === null ? undefined : currentPaths.get(value.conceptId);
-    return current === undefined || current === value?.path;
-  });
+    if (value === null || current === undefined || current === value.path)
+      registered.push(registration);
+    else yieldedConceptIds.push(value.conceptId);
+  }
   const registeredPaths = new Set(registered.flatMap(({ value }) => (value ? [value.path] : [])));
   const fileUnits = new Map(
     scan.units
@@ -50,7 +63,7 @@ export function currentDocumentConcepts(input: {
         fallbackTitle: input.fallbackTitle,
       }),
     );
-  return [...registered, ...unregistered];
+  return { concepts: [...registered, ...unregistered], yieldedConceptIds };
 }
 
 /** The concept a current document is searched by while no concept file registers it. */

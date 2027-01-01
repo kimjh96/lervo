@@ -97,28 +97,26 @@ it(
     try {
       // The first cycle records the waiting obligation; the second confirms its own events settled.
       await until(() => cycles.length >= 2);
-      // Settled: nothing wakes the resident, so its recorded state stops changing.
-      let settledState = await state();
-      await until(async () => {
-        await new Promise((resolveDelay) => setTimeout(resolveDelay, 1_000));
-        const next = await state();
-        const same = next === settledState;
-        settledState = next;
-        return same;
-      });
-      const settled = cycles.length;
-      // Asleep, the resident arms no timer at all: nothing is polled or re-armed.
+      // Asleep, the resident arms no timer at all: nothing is polled or re-armed. The look after a
+      // watch opened or closed comes up to two seconds later and may wake it once more (ADR-1166),
+      // so the first stretches may still hold one. Once one was quiet, a longer one has to be too:
+      // a resident that wakes itself now and then has short quiet stretches as well.
       const wait = setTimeout;
-      const timeouts = vi.spyOn(globalThis, "setTimeout");
-      const intervals = vi.spyOn(globalThis, "setInterval");
-      try {
-        await new Promise((resolveDelay) => wait(resolveDelay, 3_000));
-        expect(timeouts).not.toHaveBeenCalled();
-        expect(intervals).not.toHaveBeenCalled();
-      } finally {
-        timeouts.mockRestore();
-        intervals.mockRestore();
-      }
+      const quietFor = async (milliseconds: number) => {
+        const timeouts = vi.spyOn(globalThis, "setTimeout");
+        const intervals = vi.spyOn(globalThis, "setInterval");
+        try {
+          await new Promise((resolveDelay) => wait(resolveDelay, milliseconds));
+          return timeouts.mock.calls.length + intervals.mock.calls.length === 0;
+        } finally {
+          timeouts.mockRestore();
+          intervals.mockRestore();
+        }
+      };
+      await until(() => quietFor(3_000));
+      expect(await quietFor(9_000)).toBe(true);
+      const settledState = await state();
+      const settled = cycles.length;
       // The records an idle owner appended every two minutes on 2026-11-20.
       for (let index = 0; index < 3; index++) {
         const at = new Date().toISOString();

@@ -1,0 +1,278 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { PROOF_ENDED_BY, createProofComparison } from "../lib/ci-proof-comparison.mjs";
+import { workspaceEntries } from "../lib/ci-proof-modules.mjs";
+import { compareTrees } from "../lib/ci-proof-trees.mjs";
+import { createProofRepository } from "./fixtures/ci-proof-repository.mjs";
+
+const TEST = "packages/one/test/a.test.ts";
+const LIMITS = "packages/one/src/limits.ts";
+const INDEX = "packages/one/src/index.ts";
+const TWO = "packages/two/src/index.ts";
+const TWO_PART = "packages/two/src/part.ts";
+const entries = workspaceEntries(
+  { "@lervo/two": `/root/${TWO}`, "@lervo/two/part": `/root/${TWO_PART}` },
+  "/root",
+);
+
+const lockfile = (version) => `lockfileVersion: "9.0"
+packages:
+  yaml@${version}:
+    resolution: { integrity: sha512-${version} }
+  "@scope/other@1.0.0":
+    resolution: { integrity: sha512-other }
+`;
+
+const base = {
+  [TEST]: `import { run } from "../src/index.js";`,
+  [INDEX]: `export * from "./limits.js";\nexport { two } from "@lervo/two";\n`,
+  [LIMITS]: `import { two } from "@lervo/two";
+const LIMIT = 3;
+/** Runs. */
+export function run(values: string[]): number {
+  const twice = (value: number) => value * 2;
+  return values.map((value) => value.length + LIMIT).reduce((a, b) => a + twice(b), two());
+}
+export function never() {
+  return "never";
+}
+`,
+  [TWO]: `export const two = () => 2;\n`,
+  "packages/one/package.json": `{"name":"@lervo/one","version":"1.0.0","type":"module"}`,
+  "packages/one/fixtures/data.json": `{"a":1}`,
+  "packages/one/native/addon.c": `int a;`,
+  "pnpm-lock.yaml": lockfile("2.0.0"),
+  "README.md": "Read me.",
+};
+
+/** What the recorder keeps of a test that called `run` through the package's index. */
+const proof = {
+  file: TEST,
+  modules: new Map([
+    [INDEX, ["", "get"]],
+    [LIMITS, ["", "get", "run", "twice"]],
+    [TWO, ["", "get", "two"]],
+  ]),
+  inputs: [INDEX, LIMITS, TEST, TWO, "packages/one/fixtures/data.json"],
+  read: ["packages/one/fixtures/data.json"],
+  listings: [],
+  trees: [],
+  absent: [],
+  dependencies: ["pnpm:yaml@2.0.0"],
+  uncacheableReasons: [],
+};
+
+describe("a passed test as a proof for another tree (ADR-1183)", () => {
+  let repository;
+  let before;
+  beforeAll(async () => {
+    repository = await createProofRepository();
+    before = await repository.commit(base);
+  });
+  afterAll(() => repository.remove());
+
+  /** The reasons that end `over` beside the recorded proof once `files` changed. */
+  async function endedBy(files, over = {}, outputs = new Map()) {
+    repository.git("checkout", "--quiet", "--detach", before);
+    const after = await repository.commit(files);
+    const comparison = createProofComparison({
+      trees: compareTrees(repository.root, before, after),
+      outputs,
+      entries,
+    });
+    const causes = comparison.endedBy({ ...proof, ...over });
+    for (const { reason } of causes) expect(PROOF_ENDED_BY).toContain(reason);
+    return causes.map(({ reason, detail }) => `${reason} ${detail}`);
+  }
+  const edited = (path, from, to) => {
+    expect(base[path]).toContain(from);
+    return { [path]: base[path].replace(from, to) };
+  };
+
+  it.each([
+    ["nothing", {}],
+    ["a file the test never used", { "README.md": "Other." }],
+    ["a comment", edited(LIMITS, "/** Runs. */", "/** Runs the values. */")],
+    ["a type", edited(LIMITS, "values: string[]", "values: readonly string[]")],
+    ["a function that did not run", edited(LIMITS, `"never"`, `"ever"`)],
+    ["a new function", { [LIMITS]: `${base[LIMITS]}export function later() {}\n` }],
+    [
+      "a new module that only defines things",
+      {
+        [INDEX]: `${base[INDEX]}export * from "./more.js";\n`,
+        "packages/one/src/more.ts": `import { join } from "node:path";\nexport const MORE = new Set(["a"]);\nexport const more = () => join("a", "b");\n`,
+      },
+    ],
+    [
+      "a new part of another package that only defines things",
+      {
+        [INDEX]: `${base[INDEX]}export * from "@lervo/two/part";\n`,
+        [TWO_PART]: `export const part = () => 1;\n`,
+      },
+    ],
+    [
+      "a version in a manifest the test did not read",
+      { "packages/one/package.json": base["packages/one/package.json"].replace("1.0.0", "1.0.1") },
+    ],
+    [
+      "another package's version",
+      { "pnpm-lock.yaml": lockfile("2.0.0").replace("other@1", "other@2") },
+    ],
+  ])("holds after a change to %s", async (_name, files) => {
+    expect(await endedBy(files)).toEqual([]);
+  });
+
+  it.each([
+    [
+      "a function that ran",
+      edited(LIMITS, "value.length +", "value.length -"),
+      "function_changed packages/one/src/limits.ts:run",
+    ],
+    [
+      "a named function inside one that ran",
+      edited(LIMITS, "value * 2", "value * 3"),
+      "function_changed packages/one/src/limits.ts:twice",
+    ],
+    [
+      "a function that ran and is gone",
+      edited(LIMITS, "export function run", "export function ran"),
+      "function_changed packages/one/src/limits.ts:run",
+    ],
+    [
+      "what a used name is imported from",
+      edited(LIMITS, `from "@lervo/two"`, `from "./other.js"`),
+      "function_changed packages/one/src/limits.ts:run",
+    ],
+    [
+      "a value the module makes on load",
+      edited(LIMITS, "LIMIT = 3", "LIMIT = 4"),
+      `load_changed ${LIMITS}`,
+    ],
+    [
+      "an export that is gone",
+      edited(INDEX, `export { two } from "@lervo/two";`, ""),
+      `export_changed ${INDEX}:two`,
+    ],
+    [
+      "a new module that acts on load",
+      {
+        [INDEX]: `${base[INDEX]}export * from "./acts.js";\n`,
+        "packages/one/src/acts.ts": `globalThis.acted = true;\n`,
+      },
+      "new_module_runs packages/one/src/acts.ts",
+    ],
+    [
+      "a module behind a new one that acts on load",
+      {
+        [INDEX]: `${base[INDEX]}export * from "./more.js";\n`,
+        "packages/one/src/more.ts": `export * from "./acts.js";\n`,
+        "packages/one/src/acts.ts": `register();\n`,
+      },
+      "new_module_runs packages/one/src/acts.ts",
+    ],
+    [
+      "a package the test had not loaded",
+      { [INDEX]: `${base[INDEX]}export { z } from "zod";\n` },
+      "new_module_runs zod",
+    ],
+    ["a module that is gone", { [TWO]: null }, `module_gone ${TWO}`],
+    ["the test file", { [TEST]: "// other" }, `test_file_changed ${TEST}`],
+    [
+      "a file the test read",
+      { "packages/one/fixtures/data.json": "{}" },
+      "input_changed packages/one/fixtures/data.json",
+    ],
+    [
+      "the version of a loaded package",
+      { "pnpm-lock.yaml": lockfile("2.0.1") },
+      "dependency_changed yaml",
+    ],
+    [
+      "how a used package's modules are read",
+      { "packages/one/package.json": `{"name":"@lervo/one","type":"commonjs"}` },
+      "manifest_changed packages/one/package.json",
+    ],
+    [
+      "the test setup",
+      { "vitest.config.ts": "export default {};" },
+      "setup_changed vitest.config.ts",
+    ],
+    [
+      "the recorder",
+      { "scripts/quality/lib/ci-test-input-recorder.cjs": "" },
+      "setup_changed scripts/quality/lib/ci-test-input-recorder.cjs",
+    ],
+  ])("ends after a change to %s", async (_name, files, reason) => {
+    expect(await endedBy(files)).toContain(reason);
+  });
+
+  it("counts a module by its bytes when a process read it, or when nothing was recorded", async () => {
+    const files = edited(LIMITS, `"never"`, `"ever"`);
+    expect(await endedBy(files, { read: [LIMITS] })).toEqual([`input_changed ${LIMITS}`]);
+    expect(await endedBy(files, { modules: null })).toEqual([`input_changed ${LIMITS}`]);
+  });
+
+  it("ends when a function ran that the source does not show", async () => {
+    const modules = new Map([...proof.modules, [LIMITS, ["run", "generated"]]]);
+    expect(await endedBy(edited(LIMITS, `"never"`, `"ever"`), { modules })).toEqual([
+      `function_unknown ${LIMITS}:generated`,
+    ]);
+  });
+
+  it("ends by a listing, a copied tree, and a path that appeared", async () => {
+    const files = { "packages/one/fixtures/new/b.json": "{}" };
+    const listing = (kind, path = "packages/one/fixtures") => ({ listings: [[path, kind, []]] });
+    expect(await endedBy(files, listing("plain"))).toEqual([
+      "listing_changed packages/one/fixtures/new/b.json",
+    ]);
+    expect(await endedBy(files, listing("recursive", "packages"))).toEqual([
+      "listing_changed packages/one/fixtures/new/b.json",
+    ]);
+    // A plain listing of the folder above shows the same names.
+    expect(await endedBy(files, listing("plain", "packages/one"))).toEqual([]);
+    expect(await endedBy(files, { trees: ["packages/one/fixtures"] })).toEqual([
+      "tree_changed packages/one/fixtures/new/b.json",
+    ]);
+    expect(await endedBy(files, { absent: ["packages/one/fixtures/new"] })).toEqual([
+      "absent_path_appeared packages/one/fixtures/new",
+    ]);
+  });
+
+  it("takes a built file for its sources, and an unnamed source for its whole package", async () => {
+    const built = "packages/one/dist/limits.js";
+    const addon = "packages/one/dist/native/addon.node";
+    const outputs = new Map([
+      [built, [LIMITS]],
+      [addon, []],
+    ]);
+    const inputs = [built, addon];
+    // A child process ran the built file, and nothing says which of its functions.
+    const files = edited(LIMITS, `"never"`, `"ever"`);
+    expect(await endedBy(files, { inputs: [built] }, outputs)).toEqual([`input_changed ${LIMITS}`]);
+    expect(await endedBy({ "packages/one/native/addon.c": "int b;" }, { inputs }, outputs)).toEqual(
+      ["input_changed packages/one/native/addon.c"],
+    );
+  });
+
+  it("ends a proof with an unseen input when a package it touches changes", async () => {
+    const unseen = { uncacheableReasons: ["host_state", "unobserved_child"] };
+    expect(await endedBy({ "README.md": "Other." }, unseen)).toEqual([]);
+    expect(await endedBy({ "packages/two/notes.txt": "a" }, unseen)).toEqual([
+      "unseen_input unobserved_child: packages/two/notes.txt",
+    ]);
+    // Another reason beside it must not hide the one that sees every change.
+    for (const uncacheableReasons of [
+      ["git_in_repository"],
+      ["unobserved_child", "git_in_repository"],
+    ])
+      expect(await endedBy({ "README.md": "Other." }, { uncacheableReasons })).toEqual([
+        "unseen_input git_in_repository: README.md",
+      ]);
+  });
+
+  it("ends when the runner's own tools differ", async () => {
+    expect(await endedBy({}, { environmentChanged: "node v22 is node v24" })).toEqual([
+      "environment_changed node v22 is node v24",
+    ]);
+  });
+});

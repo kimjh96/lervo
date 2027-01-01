@@ -316,6 +316,19 @@ Four other ways were tried, in copies of 0.27.37 with the owner's recorded wheel
 
 `apps/ade/momentum-start/tests/end_holds.rs` drives a real `WKWebView` with the events a trackpad sends, their hardware part included. It fails when WebKit alone no longer leaps, which is when the crate can go. `cargo test` runs it on a Mac. CI checks the shell on Linux, which has no WebKit of this kind, so it does not run there.
 
+**Where a push still leaps.** Orin pushed a bare web view with the change at its end with made wheels (pli_686b4dd8). At a ratio of .8 between the way without macOS's speeding up and the way with it, first momentum events of 100 to 800 px after 0, 20, or 60 pushes left the end in 0 of 60 rows, where WebKit alone leapt by up to 5,274 px. In ADE 0.27.37's record the owner's 281 momentums began with 105 px at the median and 798 px at most, and the 20 pushes at an end with no other push in the 3 seconds before held it, which fits a ratio of .8 or more. Outside that:
+
+| Device or push                                      | Farthest from the end with the change |
+| --------------------------------------------------- | ------------------------------------- |
+| A ratio of .6 or .7                                 | 10 px, at a first event of 30 px      |
+| A ratio of .5                                       | 19 px, at a first event of 100 px     |
+| A ratio of .2 or .3                                 | 261 px                                |
+| A ratio of .8 and a first event of 3,000 px or more | 56 to 733 px                          |
+
+An event without a hardware part, as a program makes it, did not leap, but the page glided 1,373 px where WebKit alone took it 1,608.
+
+Telling a quarter of the way instead of half held the end in the four settings tried. It was not taken: whether a page then stands as the fingers leave, as with a first event that tells next to no way, was not measured.
+
 Not known: what a real trackpad shows in the installed app, since every wheel here was made by a program, and since which version of macOS or of the app the leap is there.
 
 ## What still moves
@@ -325,6 +338,7 @@ These are limits, stated so a reader can test them. None has a correction of the
 1. A line opened or closed at the live end moves by its details' height, 98 px in the measured case. Kept in place, its details would open behind the dock.
 2. A view that starts for another session's items starts from the live end, with its message box mounted again: a reader who scrolled up in the rows a stopped session saved, or who typed in the message box, finds the view at the end and the message box without focus. Its draft stays (`draftKey`).
 3. The window grows past `MAX_WINDOW_ITEMS` while the reader reads earlier pages, bounded by the conversation's length, and drops back to the bound at the live end.
+4. Names that come while the reader scrolls move the rows being read. A conversation shows its rows without names when the project's list of agents failed or took over two seconds and no earlier list was kept. If the names then come within about 0.1 s of a scroll, the rows mounted above the view open their speaker lines while the virtualizer holds its corrections back, which WebKit cannot take as the wheel runs. In headless WebKit the rows in view went 203 to 211 px over the opening's 200 ms, 49 px at most in one frame, in 3 of 8 runs, and 5 px in a fourth. The owner's record of moves would show it, since it caught those runs: it holds none of the kind among 1,203 moves from 2026-12-30 14:51 to 2027-01-01 04:46 (ADE 0.27.34 to 0.27.36). A fix would have the names wait until the scroll rests, one more thing the list holds back. This still breaks the rule that nothing moves because data came late. The fix stays open behind the wheel's own stops, which are recorded every day (pli_b166b472).
 
 ## Earlier pages are measured as they land
 
@@ -499,7 +513,7 @@ A flick that dies down stood still for a frame and made it up in the next (pli_6
 - At the same speed, frames that put a row in stood still 0.5 points more often than those that did not (53 of 1,402 and 12 of 620; range -1.2 to 2.6). At 16 px a frame or less there were too few to tell.
 - What made those updates late is not known. In 24% of the late ones of all frames with a wheel the page had waited over 1 ms for a CPU, against 9% of the rest, and in 53% it had used 6 ms or more, against 17%. The record named none of the page's work, so `drawMs` was added (pli_c1ae2ce8).
 
-**The cause is where the page works, not how much.** WebKit's scrolling thread waits for the page's rendering update for about half a frame. Past that it leaves the view where it was, and moves it in the next frame. The virtualizer drew the rows a scroll brings inside the scroll's event, which is part of that update (`useFlushSync`, on by default). One made wheel over a plain list in the app's window, with work of a set length put inside the update or after it, gave these frames that stood still, in two runs at a load of 9 to 17:
+**The cause is where the page works, not how much.** WebKit's scrolling thread waits for the page's rendering update for half a frame at most, and then moves the view itself ([A frame begins late when the page is busy](#a-frame-begins-late-when-the-page-is-busy)). The view stood still more often all the same when the page worked inside that update. The virtualizer drew the rows a scroll brings inside the scroll's event, which is part of that update (`useFlushSync`, on by default). One made wheel over a plain list in the app's window, with work of a set length put inside the update or after it, gave these frames that stood still, in two runs at a load of 9 to 17:
 
 | Work in each frame of a plain list | Inside the update    | After the update    |
 | ---------------------------------- | -------------------- | ------------------- |
@@ -554,6 +568,52 @@ Three things these counts do not say:
 - **Which part of drawing a row costs the frame.** The list's reading of its own end took 0.29 of 0.74 ms of script a step in Chromium. A trial that left it out far from the end took 2.69 ms of page CPU a step in headless WebKit against 2.75, five rounds each, so it was not kept.
 
 Drawn later, the rows could come too late. On flicks of up to 1,276 px a frame, the view showed a part without rows at 4 of 5,006 places before and at 3 of 5,084 after, 438 px and 30 ms at most.
+
+## A frame begins late when the page is busy
+
+**The later the page begins its frame, the more often the view stands still for a refresh.** WebKit tells the page of a refresh about 7.6 ms before the next one (6.3 to 8.3 ms). At a refresh its scrolling thread waits for the page's update, until half a refresh has passed or the next one is due (`allowableFrameFraction` in `ScrollingTree.cpp`, `waitForRenderingUpdateCompletionOrTimeout` in `RemoteLayerTreeEventDispatcher.mm`, WebKit 7624.2.5.11.4). Then it gives up on the page and asks for the layers to be moved from its own thread. By that source a late page alone does not hold the view, so why the view stands then is not known. In the owner's trackpad scrolls in ADE 0.27.37 the view stood still at 85 of the 1,873 refreshes of a momentum whose page frame the record names (4.5%, pli_79964018):
+
+| The page's last frame began before the refresh by | Stood still |
+| ------------------------------------------------- | ----------- |
+| Under 3 ms                                        | 7 of 29     |
+| 3 to 4 ms                                         | 13 of 47    |
+| 4 to 5 ms                                         | 19 of 195   |
+| 5 to 6 ms                                         | 16 of 462   |
+| 6 to 7 ms                                         | 7 of 661    |
+| 7 to 8 ms                                         | 2 of 328    |
+| 8 to 10 ms                                        | 0 of 58     |
+| 10 ms or more: the page began none for it         | 21 of 93    |
+
+So a late frame is not the whole of it: 22 of the 29 latest frames moved the view in time, and 25 of the 85 stops had a frame that began 5 to 8 ms before the refresh. A frame begins late when the page is at other work then, or waits for a CPU. In five windows of a copy of the app, 64 of 126 frames that began under 5 ms before the refresh had waited for a CPU for over half of the delay, and in 28 the page had run. The wait adds up all threads of the page, so how long its main thread waited is not known.
+
+**Rows made ahead did not help.** A branch that made the rows while the view rested put in none during a flick of about 600 px (3,092 frames with rows before, 0 after). No fewer stops were seen, and the page took more memory, so it was not merged. Made flicks, 8 windows of each build in turn for each row, at a load of 20 to 60:
+
+| Flick           | ADE 0.27.37         | Rows made ahead     | Difference in points (95% range) | Page memory after, median |
+| --------------- | ------------------- | ------------------- | -------------------------------- | ------------------------- |
+| About 600 px    | 145 of 4,776 (3.0%) | 152 of 4,732 (3.2%) | 0.2 (-2.1 to 1.9)                | 118 to 178 MB             |
+| About 3,000 px  | 180 of 4,939 (3.6%) | 189 of 4,732 (4.0%) | 0.3 (-1.8 to 2.9)                | 127 to 217 MB             |
+| About 10,000 px | 202 of 4,819 (4.2%) | 273 of 4,817 (5.7%) | 1.5 (-1.1 to 5.4)                | 135 to 162 MB             |
+
+**Agents at work elsewhere kept the page busy.** Each reports what it does several times a second: 146 reports came in 59 seconds on the owner's Mac, and 144 of them changed no status: 47 repeated the last one, 95 changed what the agent does, and 2 what runs beside it. Each made the workspaces feature's records anew, and the shown conversation read the records of every session, so it drew whole for each. In a copy of 0.27.37 a report took 5.1 ms of the page's CPU at the median in the 41 ms after it, against 0.8 ms in any 41 ms of the same 40 seconds (73 reports, one window). In 52 seconds of the owner's window at rest, 36 of the page's 64 bursts of 5 ms or more came with such a report.
+
+A report that says what the last one said now changes no record (`keep` in `apps/ade/src/features/workspaces/model/controller.ts`), and the conversation reads the records of its own agents alone (`useLiveSessions` in `apps/ade/src/features/conversation/view/WorkspaceConversation/conversation-line.ts`). `apps/ade/test/reports-from-elsewhere.test.ts` counts the drawings.
+
+The change and `main` without it, flown in turn with the reports of every agent let through:
+
+| A copy of the app                                                     | Without              | With                 |
+| --------------------------------------------------------------------- | -------------------- | -------------------- |
+| Page CPU in the 41 ms after a report, median, one window of 42 s each | 4.3 ms (81 reports)  | 1.2 ms (42 reports)  |
+| Frames that began under 5 ms before the refresh, 4 windows each       | 432 of 2,194 (19.7%) | 346 of 2,187 (15.8%) |
+| Refreshes that stood still, the same windows                          | 74 of 2,194 (3.4%)   | 70 of 2,187 (3.2%)   |
+
+**The change draws less, and no fewer stops were seen under made flicks.** The stops differ by -0.2 points (95% range by window -2.3 to 2.3), and the late frames by -3.9 (-11.0 to 3.2). The flicks were made, about 1,100 px each, at a load of 24 to 32, in a window of 1920 by 975 points. How many reports came during the flicks was not recorded. Whether the reports add to the stops the owner sees is not known: a range that wide tells neither.
+
+What is left:
+
+- What makes most frames late is not known.
+- A report of an agent of the shown conversation still draws the whole conversation when it changes what the agent does.
+- Of the 64 bursts, 25 came with no message from the session host. What they are is not known.
+- A scroll's first refreshes stand still most: 37 of 104 at the first and 23 of 110 at the second, against 121 of 1,890 (6%) from the 13th on. Copies under made wheels stood at 1 of 32 and 10 of 156 there. Whether the reports explain that is not known.
 
 ## A place told from before the write
 
@@ -733,7 +793,7 @@ It opens a full window, and joins the pages of five agents, and fails when one t
 
 `list-layer-checks.mjs`, which `check-main-area.mjs` runs, opens a conversation that arrives and fails when anything between the scroller and a row could make the list a layer, or when the scroller does not run the arrival. It also fails when the pane is positioned, when the scroller is masked at its live end or a row reaches into the fade's room there, or when nothing fades above it. It opens a conversation at its live end and fails when the scroller says in any commit after the first that it left it; the list of `043ea071c` went off and on again in 24 of 24 runs, which drew the fade for a moment (pli_84bba1b0). It also grows a reply, and fails when its blocks or list items are not layers of their own meanwhile, or when one is left once the reply is whole. It checks the causes and measures no memory. The `busy-conversation` and `growing-reply` scenarios of `measure-webview.mjs` measure the memory in the release shell ([performance](../../../../foundation/ade-convention/performance.md)).
 
-`apps/ade/scripts/opening-still-checks.mjs`, which it also runs, opens a room of three agents whose names come 300 and 900 ms after their pages, and fails when the record holds any move. It also lands a live page with three more rows over saved ones, holds their entrances at set moments as `apps/ade/scripts/live-end-row-openings.mjs` does for one row, and fails when the rows in view have not risen by the height opened so far. The code before pli_064d5f30 fails both. It then lands a live page that differs from the saved rows: one with rows missing among those in view, one with rows missing far above, and one with an old row that says something else now. It does so at the end and 600 px above it, holds the entrances at their start, and fails when a row in view stands more than 1 px from its place, or when a row shows twice or is left out. The code before pli_c8d06525 fails 4 of these 6. It lands pages with rows missing in the middle of the view and just above it too, and each of the five also 120 px above the end. In a sixth, the missing rows come 10 and 40 px under the view's top. It fails when a row above the view opens its space. The code before pli_43dd8f41 fails the two at 120 px whose rows are missing in view. Rows missing between those a reader above the end has in view wait (ADE rooms, "A line a page brings"): it fails when one goes in there, and when any is left out once the reader has been to the end and come back. `apps/ade/test/live-page.test.ts` checks which saved row each message takes. The page brings what is late from `apps/ade/test/harness/main-area/late-parts.ts`. `apps/ade/scripts/late-names-checks.mjs`, which it also runs, opens the room after the list of agents failed, so its rows show without names, and then brings the names, at the end and 120 and 600 px above it. It holds the opening of the speaker lines at its start, halfway, and at its end. It fails when a row in view stands more than 1 px from its place before any line has opened, when no edge in view keeps its place, or when the lines are not on their way halfway through. The code before pli_943f646f fails all three, in light and dark: a row in view went 306 to 408 px at once. It also names agents in the text of the owner's messages and the agents', and fails when a letter stands more than 1 px, the finest WebKit answers, from its place in its text once the names come, when a name found so has no fill or takes any room or weight, or when it is not the pill once the conversation is opened again.
+`apps/ade/scripts/opening-still-checks.mjs`, which it also runs, opens a room of three agents whose names come 300 and 900 ms after their pages, and fails when the record holds any move. It also lands a live page with three more rows over saved ones, holds their entrances at set moments as `apps/ade/scripts/live-end-row-openings.mjs` does for one row, and fails when the rows in view have not risen by the height opened so far. The code before pli_064d5f30 fails both. It then lands a live page that differs from the saved rows: one with rows missing among those in view, one with rows missing far above, and one with an old row that says something else now. It does so at the end and 600 px above it, holds the entrances at their start, and fails when a row in view stands more than 1 px from its place, or when a row shows twice or is left out. The code before pli_c8d06525 fails 4 of these 6. It lands pages with rows missing in the middle of the view and just above it too, and each of the five also 120 px above the end. In a sixth, the missing rows come 10 and 40 px under the view's top. It fails when a row above the view opens its space. The code before pli_43dd8f41 fails the two at 120 px whose rows are missing in view. Rows missing between those a reader above the end has in view wait (ADE rooms, "A line a page brings"): it fails when one goes in there, and when any is left out once the reader has been to the end and come back. `apps/ade/test/live-page.test.ts` checks which saved row each message takes. The page brings what is late from `apps/ade/test/harness/main-area/late-parts.ts`. `apps/ade/scripts/late-names-checks.mjs`, which it also runs, opens the room after the list of agents failed, so its rows show without names, and then brings the names, at the end and 120 and 600 px above it. It holds the opening of the speaker lines at its start, halfway, and at its end. It fails when a row in view stands more than 1 px from its place before any line has opened, when no edge in view keeps its place, or when the lines are not on their way halfway through. The code before pli_943f646f fails all three, in light and dark: a row in view went 306 to 408 px at once. It also names agents in the text of the owner's messages and the agents', and fails when a letter stands more than 1 px, the finest WebKit answers, from its place in its text once the names come, when a name found so has no fill or takes any room or weight, or when it is not the pill once the conversation is opened again. Both files wait until the page and the reader's scroll rest before what comes late lands, and hold each opening from the moment a script makes it (`apps/ade/scripts/held-openings.mjs`): a runner that drew no frame for longer than an opening takes had ended it unseen, and one that still scrolled after a fixed wait had the list put off its corrections.
 
 `apps/ade/scripts/end-rest-checks.mjs`, which it also runs, opens a conversation of 120 rows and reads the room between the newest message and the status line in each frame while the rows above land, and fails when either goes more than 0.05 px; the list before `endRest` went 0.45 to 0.88 px in 6 of 6 runs. It brings messages to a conversation shorter than its view and fails when its first row leaves its place. It brings a message to a reader 300 px above the end and back, four times, and fails when the end is not where it is due. Without the end following `endRest`, the first return stood 1 px short in 4 of 4 runs.
 

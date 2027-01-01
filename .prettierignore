@@ -234,13 +234,13 @@ apps/ade/src/i18n/generated/
 /docs/decisions/coordination/sync/0194-destination-bound-local-event-reconciliation.md
 # sha256:94f00a68857155fb893b9cfa85794f93b0a7cec0984bd23d074e6845841320e7
 /docs/decisions/coordination/sync/0201-repository-scoped-workstream-replication.md
-# sha256:cd63cea09b6202add954168dbfc1737270f589424a038c8e3d064e782bcaaccd
+# sha256:68fda8378111488fb9b17282587d8c3b56fe6191c496823c69ff0eebf8b1ae30
 /docs/decisions/coordination/sync/0396-conflict-safe-repository-replica-continuation.md
 # sha256:7e0dfd8e24b67e2d3716a5e3d5b265e36b53c4aa33e4031bc82be9f28ee8525a
 /docs/decisions/coordination/sync/0397-event-driven-node-idle-reconciliation.md
-# sha256:9f157b26a683309cc30f82be77d411970d4c487c6631bb00db8b33bec7bf9ada
+# sha256:e626a3da1159ac3a4ec838e4bb88ebc49658b5f55dbfc6ce69a331c3e5a83f6b
 /docs/decisions/coordination/sync/0399-change-driven-repository-and-conversation-work.md
-# sha256:d424e672e649410ce959914a2e45fb77576f51874fb61db543f1adbc7e43b269
+# sha256:9a4b4bd014c24f84f6b54c49fe5e60c9ad77a49338828f72ed0b21418fe6b8c3
 /docs/decisions/coordination/sync/0404-merge-divergent-repository-replicas.md
 # sha256:88e8eb2683a069fc81bac9f44a218e3de3b42c5682ce193d088e3f145187120b
 /docs/decisions/coordination/sync/0414-remove-change-driven-batch-barriers.md
@@ -508,8 +508,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/knowledge/documents/0474-name-normalization-documents-outside-the-delegation.md
 # sha256:8c1a7b6769560cd6de750cdf2c6850df6935cdb05d5bc29137f3bcbb9fab6fd7
 /docs/decisions/knowledge/repository/0144-explicit-project-identity-migration.md
-# sha256:06a318bcac4aed7f78c2f6d5c70309fabc209020f5d3d83dc8e991178854c845
-/docs/decisions/knowledge/repository/0170-evidence-bound-repository-knowledge-compilation.md
 # sha256:c91aad05e1529dc07887bdcd9198b8684f711b0dbf78e5cdae885e3324affd95
 /docs/decisions/knowledge/repository/0171-content-addressed-okf-exchange-and-git-reproduction.md
 # sha256:63bc99d7ccc235bc6bf0e672880224f049515eac8c50dec0637aa2c99972d30d

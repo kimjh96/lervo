@@ -1,6 +1,7 @@
 import { isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { CI_TEST_LEDGER_DIRECTORY } from "./ci-test-ledger-artifacts.mjs";
 import CiTestLedgerReporter from "./ci-test-ledger-reporter.mjs";
 
 /**
@@ -11,7 +12,7 @@ import CiTestLedgerReporter from "./ci-test-ledger-reporter.mjs";
  * own default reporters. Test selection, order and verdicts are untouched.
  */
 export function ciTestLedgerConfiguration(environment = process.env) {
-  const directory = environment.LERVO_CI_TEST_LEDGER_DIRECTORY;
+  const directory = environment[CI_TEST_LEDGER_DIRECTORY];
   if (environment.LERVO_CI_TEST_LEDGER === "off" || !directory || !isAbsolute(directory)) return {};
   // CommonJS preloads without starting the ESM loader, which keeps each child's startup short.
   const recorder = fileURLToPath(new URL("./ci-test-input-recorder.cjs", import.meta.url));

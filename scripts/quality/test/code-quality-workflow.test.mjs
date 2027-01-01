@@ -168,20 +168,31 @@ describe("code-quality workflow", () => {
     const checks = suites.flatMap((suite) => {
       const [node, runner, ...names] = scripts[`test:${suite}`].split(" ");
       assert.deepEqual([node, runner], ["node", "scripts/run-checks.mjs"], `test:${suite}`);
-      for (const name of names) assert.match(name, /^check-[a-z-]+\.mjs$/u, `test:${suite}`);
-      return names;
+      // `run-checks.mjs` gives an option to the check before it: a check is whole, or in all its parts.
+      const parts = new Map();
+      for (const [index, name] of names.entries()) {
+        if (name.startsWith("--")) continue;
+        assert.match(name, /^check-[a-z-]+\.mjs$/u, `test:${suite}`);
+        const option = names[index + 1]?.startsWith("--") ? names[index + 1] : null;
+        parts.set(name, [...(parts.get(name) ?? []), option]);
+      }
+      for (const [name, options] of parts) {
+        const whole = options.length === 1 && options[0] === null;
+        const every = options.map((_, index) => `--part=${index + 1}/${options.length}`);
+        assert.deepEqual(options, whole ? [null] : every, `${name} in test:${suite}`);
+      }
+      return [...parts.keys()];
     });
-    // Each suite carries its own time limit, which `include` adds to the suite's combination.
-    const { include } = workflow.jobs["ade-browser"].strategy.matrix;
-    for (const suite of suites) {
-      const limits = include.filter((entry) => entry.suite === suite);
-      assert.equal(limits.length, 1, `minutes for ${suite}`);
-      assert.ok(
-        Number.isInteger(limits[0].minutes) && limits[0].minutes > 0,
-        `minutes for ${suite}`,
-      );
-    }
-    assert.equal(workflow.jobs["ade-browser"]["timeout-minutes"], "${{ matrix.minutes }}");
+    assert.equal(new Set(checks).size, checks.length, "a check runs in one suite alone");
+    const step = workflow.jobs["ade-browser"].steps.find(({ run }) => run?.includes("run test:"));
+    assert.equal(
+      step.run,
+      "pnpm --filter @lervo/ade run test:${{ matrix.suite }} --at-once=2",
+      "a job runs two of its suite's checks at once",
+    );
+    assert.deepEqual(Object.keys(workflow.jobs["ade-browser"].strategy.matrix), ["suite"]);
+    const minutes = workflow.jobs["ade-browser"]["timeout-minutes"];
+    assert.ok(Number.isInteger(minutes) && minutes > 0, "one time limit for every suite");
     for (const check of [
       "check-layout",
       "check-views",
@@ -996,12 +1007,12 @@ it("records test input ledgers without changing which tests run or the verdict",
     "pnpm exec vitest run --maxWorkers=2 --config=scripts/quality/ci-vitest.config.mjs --shard=${{ matrix.shard }}/" +
       CI_TEST_SHARD_COUNT,
   );
-  const upload = job.steps.at(-1);
+  const upload = job.steps.at(-2);
   assert.equal(upload.name, "Publish the test input ledger");
-  assert.equal(names.indexOf("Run tests"), names.length - 3);
+  assert.equal(names.indexOf("Run tests"), names.length - 4);
   // A cancelled shard never reaches the reporter's end of run; the salvage step writes its
   // partial ledger before the upload, under the same condition, and never fails the shard.
-  const salvage = job.steps.at(-2);
+  const salvage = job.steps.at(-3);
   assert.equal(salvage.name, "Salvage the test input ledger of a cancelled shard");
   assert.equal(salvage.if, upload.if);
   assert.equal(salvage["continue-on-error"], true);
@@ -1030,6 +1041,41 @@ it("records test input ledgers without changing which tests run or the verdict",
       /ledger/iu,
       script,
     );
+});
+
+it("records functions only in a whole run of main, without changing which tests run", async () => {
+  const workflow = parse(await readFile(workflowPath, "utf8"));
+  const { plan, test } = workflow.jobs;
+  assert.equal(plan.outputs.recordFunctions, "${{ steps.plan.outputs.recordFunctions }}");
+  const recorder = ({ recordFunctions = "true", run_attempt = "1", variable = "" }) =>
+    evaluateWorkflowValue(test.env.LERVO_CI_TEST_FUNCTIONS, {
+      needs: { plan: { outputs: { recordFunctions } } },
+      github: { run_attempt },
+      vars: { LERVO_CI_TEST_FUNCTIONS: variable },
+    });
+  assert.equal(recorder({}), "on");
+  assert.equal(recorder({ recordFunctions: "false" }), "off");
+  assert.equal(recorder({ variable: "off" }), "off");
+  // The main guard reverts when the rerun fails too, so the recorder must have no part in it.
+  assert.equal(recorder({ run_attempt: "2" }), "off");
+  const upload = test.steps.at(-1);
+  assert.equal(upload.name, "Publish the function record");
+  assert.equal(
+    upload.if,
+    "env.REUSED_RUN == '' && always() && env.LERVO_CI_TEST_FUNCTIONS == 'on'",
+  );
+  assert.equal(upload["continue-on-error"], true);
+  assert.deepEqual(upload.with, {
+    name: "lervo-ci-test-functions-${{ matrix.shard }}",
+    path: "${{ runner.temp }}/lervo-ci-test-ledger/functions",
+    "if-no-files-found": "ignore",
+    "retention-days": 7,
+    overwrite: true,
+  });
+  // No job of the check reads the record.
+  for (const [name, definition] of Object.entries(workflow.jobs))
+    if (!["plan", "test"].includes(name))
+      assert.doesNotMatch(JSON.stringify(definition), /functions|recordFunctions/iu, name);
 });
 
 it("compares predicted test reuse in a shadow job that can never fail the run", async () => {
