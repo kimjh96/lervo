@@ -5,7 +5,7 @@
 import {
   conversationLeaseCovers,
   conversationLeaseHolderWorkspaceIds,
-  listWorkspaces,
+  listLiveWorkspaces,
   readAssignment,
   readOrCreateClaimPathKey,
   recordConversationClaimRefusals,
@@ -167,10 +167,10 @@ async function widen(
   try {
     // Below schema 16 no lease grows, and the conversation writes without claims.
     if (!conversationLeaseEventsWritable(storage)) return ALLOW;
-    // Every workspace record the repository ever had, read only to name a refusal's holders.
+    // The records of workspaces not removed, read only to name a refusal's holders.
     let listed: Promise<AgentWorkspace[]> | undefined;
     const workspaces = () =>
-      (listed ??= step("workspaces", () => listWorkspaces(session.repositoryRoot)));
+      (listed ??= step("workspaces", () => listLiveWorkspaces(session.repositoryRoot)));
     const [heldChangeReviews, recordedRefusals, claimPathKey] = await Promise.all([
       // The holders' worktrees are looked at first, so no Git runs under the lock (#811).
       step("held_changes", () =>

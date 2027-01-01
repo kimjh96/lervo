@@ -29,6 +29,7 @@ import {
   claimFixture,
   eventsOf,
   closeGateByFile,
+  leaveUnreadableRemovedWorkspace,
   type ClaimFixture,
 } from "./conversation-claim-fixture.js";
 
@@ -166,6 +167,14 @@ describe("claims at first write in a conversation's worktree", () => {
     );
     expect(cost.scopes["claim_decision/lease/workspaces"]).toBeDefined();
     expect(cost.scopes["claim_decision/workspaces"]).toBeUndefined();
+  });
+
+  it("names a refusal's holder without opening a removed workspace's record", async () => {
+    const { first, second } = app;
+    await write(first.sessionId, first.worktree, `${first.worktree}/src/a.ts`);
+    await leaveUnreadableRemovedWorkspace(app.repository);
+    const answer = await write(second.sessionId, second.worktree, `${second.worktree}/src/a.ts`);
+    expect(denial(answer)).toContain('Arin works in the conversation "Log format".');
   });
 
   it("denies another conversation's write and names the holder and its conversation, not a time", async () => {

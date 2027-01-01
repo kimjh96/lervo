@@ -33,7 +33,13 @@ import {
   turnCheckWaitsPath,
 } from "../src/turn-check-waits.js";
 import { answerClaimHook } from "../src/write-claims.js";
-import { claimFixture, eventsOf, git, type ClaimFixture } from "./conversation-claim-fixture.js";
+import {
+  claimFixture,
+  eventsOf,
+  git,
+  leaveUnreadableRemovedWorkspace,
+  type ClaimFixture,
+} from "./conversation-claim-fixture.js";
 
 /** A failure the next claim's widening meets, so its write goes ahead unclaimed. */
 const widening = vi.hoisted(() => ({ failure: null as Error | null }));
@@ -218,6 +224,14 @@ describe("reconciliation at the turn's end", () => {
     expect(await stop(second.sessionId, second.worktree)).toBeNull();
     expect(await changedPathsOf(second.workspaceId)).toEqual(["src/b.ts"]);
     expect(await changedPathsOf(first.workspaceId)).toBeUndefined();
+  });
+
+  it("claims what changed without opening a removed workspace's record", async () => {
+    const { second } = app;
+    await leaveUnreadableRemovedWorkspace(app.repository);
+    await writeFile(resolve(second.worktree, "src/b.ts"), "export const b = 1;\n");
+    expect(await stop(second.sessionId, second.worktree)).toBeNull();
+    expect((await conversationAssignment(second.leadAgentId)).expectedPaths).toEqual(["src/b.ts"]);
   });
 
   it("records a new file in a new untracked directory as the file, so it holds no more", async () => {
