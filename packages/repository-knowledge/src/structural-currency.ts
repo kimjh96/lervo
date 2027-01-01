@@ -39,6 +39,11 @@ export interface StructuralKnowledgeCurrency {
   current: boolean;
   /** The entrypoints the repository lacks, which a plan would create. */
   createdEntrypoints: readonly string[];
+  /**
+   * Whether the answer was shown from the generated inventory being of other sources. It then
+   * holds for any code, as long as that stays so (ADR-1191).
+   */
+  ofOtherSources: boolean;
 }
 
 type StructuralCurrencyRequest = {
@@ -66,7 +71,8 @@ export async function inspectStructuralKnowledge(
     ...(input.preparedScan === undefined ? {} : { preparedScan: input.preparedScan }),
   });
   const waiting = await surelyWaitsToBeWritten(input, configured);
-  if (waiting !== null) return { status: "ready", current: false, ...waiting };
+  if (waiting !== null)
+    return { status: "ready", current: false, ...waiting, ofOtherSources: true };
   const plan = await createKnowledgeMigrationPlan({
     repositoryRoot: input.repositoryRoot,
     mode: "migrate",
@@ -80,6 +86,7 @@ export async function inspectStructuralKnowledge(
     createdEntrypoints: plan.operations.flatMap(({ action, path }) =>
       action === "create" && GENERATED_ENTRYPOINTS.includes(path) ? [path] : [],
     ),
+    ofOtherSources: false,
   };
 }
 

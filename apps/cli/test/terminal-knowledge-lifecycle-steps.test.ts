@@ -100,6 +100,7 @@ it("gives the facts and one set of derivations to each plan that reads documents
   vi.mocked(inspectStructuralKnowledge).mockResolvedValueOnce({
     status: "ready",
     current: true,
+    ofOtherSources: false,
     createdEntrypoints: [],
   });
   const documentFacts = () => null;
@@ -160,6 +161,7 @@ it("names the status of structural knowledge that is not current, and asks no br
     vi.mocked(inspectStructuralKnowledge).mockResolvedValueOnce({
       status,
       current: false,
+      ofOtherSources: false,
       createdEntrypoints: [],
     });
     const { issues } = await inspectStructuralLifecycle({
