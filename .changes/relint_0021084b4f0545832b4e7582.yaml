@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_0021084b4f0545832b4e7582"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Ask whether a document is stale also when a file it names changed too much for one question: Lervo reads the changed lines nearest to what the document says and keeps open what rests on a line it did not read."
