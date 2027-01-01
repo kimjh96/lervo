@@ -30,7 +30,7 @@ it("keeps eight documents when the reviewed generator budget admits them", async
 
   expect(selected).toEqual(paths);
   expect(preflight).toHaveBeenCalledOnce();
-  expect(preflight.mock.calls[0]?.[0].ceilings?.maximumProviderCalls).toBe(7);
+  expect(preflight.mock.calls[0]?.[0].ceilings?.maximumProviderCalls).toBe(6);
 });
 
 it("narrows an eight-document miss-heavy batch before provider work", async () => {
@@ -41,8 +41,8 @@ it("narrows an eight-document miss-heavy batch before provider work", async () =
           documents: sourcePaths!.map((path) => ({ path, byteCount: 100, cache: "miss" })),
         },
         blockers:
-          sourcePaths!.length > 5
-            ? [{ code: "provider_calls_exceeded", observed: 12, limit: 7 }]
+          sourcePaths!.length > 4
+            ? [{ code: "provider_calls_exceeded", observed: 12, limit: 6 }]
             : [],
       }) as unknown as Awaited<ReturnType<typeof preflight>>,
   );
@@ -55,6 +55,6 @@ it("narrows an eight-document miss-heavy batch before provider work", async () =
     maximumProviderCalls: 8,
   });
 
-  expect(selected).toEqual(paths.slice(0, 5));
+  expect(selected).toEqual(paths.slice(0, 4));
   expect(preflight).toHaveBeenCalledOnce();
 });
