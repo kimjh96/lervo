@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_9210ee7544f85c8e05f6735a"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "The processes that serve hooks keep the knowledge stores they use open, and an open event store keeps the pipes it pings, so recording a delivery makes fewer file events on macOS."

@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2027-01-01
 Amends: [ADR-0831](../../../knowledge/maintenance/preparation/0831-store-query-preparation-caches-as-keyed-shards.md) (the shards of one write are written, marked, and swept several at a time)
-Related: [ADR-0602](../../../knowledge/maintenance/0602-wait-on-change-tokens-and-guard-idle-timers.md) (the records of the wake channel), `pli_b20d09b78aff2f80394c534b`, `pli_c5218330`
+Related: [ADR-0602](../../../knowledge/maintenance/0602-wait-on-change-tokens-and-guard-idle-timers.md) (the records of the wake channel), [ADR-1212](1212-keep-a-served-hooks-knowledge-stores-open.md) (the next step), `pli_b20d09b78aff2f80394c534b`, `pli_c5218330`
 
 ## Context
 
@@ -52,7 +52,7 @@ The same scene was run with the code before and after, side by side, twice, at l
 ## Verification
 
 - `packages/cas/test/pending-puts.test.ts` and `packages/cas/test/owner-only-mode.test.ts`: nothing is written for held content, a damaged object and a linked prefix still fail, a removed object is stored again, and wrong modes are mended.
-- `admission-database-mode.test.ts`, `provider-cli-selection.test.ts`, and `checkout-base-branch.test.ts` in `packages/repository-knowledge-runtime`: an open leaves the file as it is, one journal serves beside an earlier release, and unchanged records stay the same file.
-- `change-channel-held-record.test.ts` in `packages/event-store-sqlite`: a record is whole to a reader while it is written, and after its writer is killed.
+- `packages/repository-knowledge-runtime/test/admission-database-mode.test.ts`, `provider-cli-selection.test.ts`, and `checkout-base-branch.test.ts` in `packages/repository-knowledge-runtime`: an open leaves the file as it is, one journal serves beside an earlier release, and unchanged records stay the same file.
+- `packages/event-store-sqlite/test/change-channel-held-record.test.ts`: a record is whole to a reader while it is written, and after its writer is killed.
 - `files-together.test.ts` in `packages/repository-knowledge` and `coordination-home-memo.test.ts` in `packages/project-storage`.
 - 15 faults were planted one at a time, such as writing held content again or dropping the padding. The tests caught all 15.
