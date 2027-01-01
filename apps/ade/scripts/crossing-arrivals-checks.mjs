@@ -3,7 +3,7 @@
 // the person had just begun to see up to 115 px (pli_905beb79). Nothing in the new view changes height
 // until its fade ends; what came then opens at once, as an arrival does. The app's own view runs here,
 // with a session host the check speaks for, and each message is sent by how much of the view shows.
-/* global document, getComputedStyle, requestAnimationFrame -- handed to the page */
+/* global document, getComputedStyle, MutationObserver, requestAnimationFrame -- handed to the page */
 import assert from "node:assert/strict";
 
 /** How many messages the conversations hold: past the view, and more than land at once. */
@@ -23,29 +23,43 @@ const OPENS_PX = 10;
 /**
  * Changes to another conversation, tells it each of `told` once a part of it shows, and reads, after
  * each frame it shows in, how much of it shows and where its last row of before, the status line, and
- * the reply card stand.
+ * the reply card stand. With `unseen`, all of it is told as soon as the view holds rows, before any
+ * of it shows.
  */
-const follow = (page, theme, told) =>
+const follow = (page, theme, told, unseen = false) =>
   page.evaluate(
-    async ([mode, things, count, shown, every, watched, patience]) => {
+    async ([mode, things, count, shown, every, watched, patience, early]) => {
       const driver = globalThis.__mainArea;
       const frame = () => new Promise((done) => requestAnimationFrame(() => setTimeout(done, 0)));
       const wait = (ms) => new Promise((done) => setTimeout(done, ms));
       driver.changeToTold("before", mode, count);
       await wait(watched);
-      driver.changeToTold("after", mode, count);
       const frames = [];
+      const arriving = () =>
+        [...document.querySelectorAll("main [data-views] > *")].find(
+          (each) => !each.hasAttribute("inert"),
+        );
+      const left = arriving();
       const start = performance.now();
       let next = 0;
       let due = 0;
       let ended = null;
       let row = null;
+      let toldUnseen = false;
+      const rowsCame = new MutationObserver(() => {
+        const view = arriving();
+        if (view === left || !view?.querySelector('[role="log"] [data-index]')) return;
+        rowsCame.disconnect();
+        toldUnseen = getComputedStyle(view).opacity === "0" || view.hasAttribute("data-waits");
+        for (; next < things.length; next += 1) driver.tell("after", count, things[next], next + 1);
+      });
+      if (early)
+        rowsCame.observe(document.querySelector("main"), { childList: true, subtree: true });
+      driver.changeToTold("after", mode, count);
       while (ended === null || performance.now() - ended < watched) {
         const now = performance.now();
         if (now - start > patience) break;
-        const view = [...document.querySelectorAll("main [data-views] > *")].find(
-          (each) => !each.hasAttribute("inert"),
-        );
+        const view = arriving();
         const list = view?.querySelector('[role="log"] > [data-placed]');
         // The newest row the view opens with, followed as itself: rows that land above renumber it.
         if (row === null || !view.contains(row))
@@ -67,6 +81,7 @@ const follow = (page, theme, told) =>
             at: now - start,
             opacity,
             told: next,
+            toldUnseen,
             fades: view.hasAttribute("data-enter"),
             row: row.getBoundingClientRect().top,
             height: row.getBoundingClientRect().height,
@@ -80,7 +95,7 @@ const follow = (page, theme, told) =>
       }
       return frames;
     },
-    [theme, told, LONG, SHOWN, BUSY_MS, FOLLOWED_MS, GIVEN_UP_MS],
+    [theme, told, LONG, SHOWN, BUSY_MS, FOLLOWED_MS, GIVEN_UP_MS, unseen],
   );
 
 const went = (frames, part) => {
@@ -137,6 +152,15 @@ export const crossingArrivalsChecks = (theme) => [
       else assertOpens(frames, scene);
     },
   ]),
+  [
+    `a row that comes just before a conversation fades in lies in its place, in ${theme}`,
+    async (page) => {
+      const frames = await follow(page, theme, ["row"], true);
+      const scene = `a row before the fade, ${theme}`;
+      assert.ok(frames[0]?.toldUnseen, `${scene}: the conversation showed before it was told`);
+      assertStill(frames, scene);
+    },
+  ],
   [
     `what comes as a conversation fades in goes in at once under reduced motion, in ${theme}`,
     async (page) => {
