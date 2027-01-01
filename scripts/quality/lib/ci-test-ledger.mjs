@@ -64,6 +64,7 @@ function childRecords(index, parent, child, file) {
 function createAccumulator() {
   return {
     inputs: new Set(),
+    read: new Set(),
     absent: new Set(),
     trees: new Set(),
     listings: new Map(),
@@ -101,6 +102,7 @@ function absorb(accumulator, record) {
   if (isComplete(record)) accumulator.completeRecords += 1;
   if (record.role === "worker" && isComplete(record)) accumulator.completeWorker = true;
   if (record.truncated) accumulator.truncated = true;
+  for (const path of record.inputs ?? []) accumulator.read.add(path);
   for (const path of [...(record.inputs ?? []), ...(record.modules ?? [])])
     accumulator.inputs.add(path);
   for (const path of record.absent ?? []) accumulator.absent.add(path);
@@ -247,8 +249,8 @@ function classify(
 }
 
 /**
- * `results`: `[{ file, result, tests, durationMs, collectMs }]` from Vitest. `records`: parsed
- * spool records. `tracked`: Git-tracked paths. `generated`: generated outputs and their sources,
+ * `results`: `[{ file, result, tests, failures, durationMs, collectMs }]` from Vitest. `records`:
+ * parsed spool records. `tracked`: Git-tracked paths. `generated`: generated outputs and their sources,
  * from `readBundleMetafile` and `readSchemaValidatorManifest`.
  * `workspaces`: workspace package name to directory. `changes`: what `compareCiTestTrees` found
  * between the shard's start and end, or `null` when the shard has no such comparison.
@@ -323,9 +325,12 @@ export function createCiTestLedger({
       file: result.file,
       result: result.result,
       tests: result.tests,
+      failures: result.failures ?? [],
       durationMs: result.durationMs,
       collectMs: result.collectMs,
       inputs: ids(accumulator.inputs),
+      // The inputs a process read itself; Vitest only handed it the others to run (ADR-1183).
+      read: ids(accumulator.read),
       listings: [...accumulator.listings]
         .sort(([left], [right]) => (left < right ? -1 : 1))
         .map(([key, digests]) => [
