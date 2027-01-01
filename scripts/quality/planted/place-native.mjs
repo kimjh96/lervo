@@ -5,6 +5,8 @@
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { NATIVE_FOLDER } from "./settings.mjs";
+
 const artifactDirectory = resolve(process.argv[2]);
 const root = process.cwd();
 const load = (path) => import(pathToFileURL(resolve(root, "scripts", path)).href);
@@ -12,7 +14,7 @@ const { nativeFileSyncSourceHash } = await load("shared/native-file-sync-artifac
 const { nativeCasSourceHash } = await load("shared/native-cas-artifact.mjs");
 const { readNativeRuntimeArtifact } = await load("shared/native-runtime-artifact.mjs");
 const { restoreNativeRuntimePackages } = await load("distribution/lib/native-runtime-restore.mjs");
-const artifact = await readNativeRuntimeArtifact(resolve(artifactDirectory, "native"), {
+const artifact = await readNativeRuntimeArtifact(resolve(artifactDirectory, NATIVE_FOLDER), {
   required: true,
   casRequired: true,
   expectedSyncHash: await nativeFileSyncSourceHash(root),

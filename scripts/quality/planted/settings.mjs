@@ -25,3 +25,5 @@ export const READERS = 24;
 export const NAMERS = 16;
 /** A fault missed by this many files is a known miss, and the sweep goes on without it. */
 export const KNOWN_MISS_FILES = 5;
+/** Where the transfer of the native files keeps them inside its artifact. */
+export const NATIVE_FOLDER = "native";
