@@ -20,9 +20,10 @@ Step 3 of ADR-1183 asks, in shadow, whether proofs by functions would have run e
    - It is repaired when it fails three times of three on its own tree and passes in a later run, on another tree, that holds every commit that failed.
    - It is unsteady when the same test fails with the same error on a tree where it had passed.
    - Otherwise it is undecided, and a person settles it in `scripts/quality/ci-proof-settlements.json` from the failure and its repair. The report withholds the marks of undecided failures.
-   - It waits four days for a repair and then counts as unknown.
+   - It waits four days for a repair and then counts as unknown. A failure that waits or is unknown and would have been skipped is no miss, but the report names it, and a person reads it before step 4 opens.
 4. **Two files of the repository hold what people decide:** the settlements, and the time from which the count runs. A miss starts the count again by moving that time.
-5. **This step may be built before steps 1 and 2 are measured.** It changes no check and only watches, and its count takes at least a week. The order of ADR-1183 holds for its merge: it follows the landing step on `main`.
+5. **Only the first attempt of a run records.** The main guard runs failed jobs again and reverts a merge when they fail twice. A test that fails because of the recorder then passes in the second attempt, which judges without it.
+6. **This step may be built before steps 1 and 2 are measured.** It changes no check and only watches, and its count takes at least a week. The order of ADR-1183 holds for its merge: it follows the landing step on `main`.
 
 ## Alternatives
 
@@ -46,4 +47,5 @@ Step 3 of ADR-1183 asks, in shadow, whether proofs by functions would have run e
 
 - `ci-proof-failures.test.mjs` finds the passes and the repair in a real repository with two heads and their landings.
 - `ci-proof-verdict.test.mjs` holds the rules of decisions 1 and 3.
+- `code-quality-workflow.test.mjs` evaluates when the recorder is on, and holds it off in a second attempt.
 - `ci-proof-git.test.mjs` shows that an origin that does not answer is never read as a tree that is gone.

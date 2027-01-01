@@ -184,7 +184,7 @@ describe("finding a failure and the passes before it (ADR-1183, step 3)", () => 
     expect(await finder.repairOf(entry)).toEqual({ run: 3, head: firstAgain });
   });
 
-  it("says that a tree cannot be had again, and leaves out a run from before the recorder", async () => {
+  it("says that a tree cannot be had again, and that a run left nothing to read", async () => {
     const { first, start } = history.commits;
     const lost = { ...merged(start, first), tree: "0".repeat(40) };
     const { finder, runs } = finderOf(
@@ -193,7 +193,7 @@ describe("finding a failure and the passes before it (ADR-1183, step 3)", () => 
       { branch: "noel/first", head: first, results: failed, ledger: null },
     );
     expect(await finder.failuresOf(runs[0])).toMatchObject([{ unknown: "tree_gone", passes: [] }]);
-    expect(await finder.failuresOf(runs[1])).toEqual([]);
-    expect(await finder.failuresOf(runs[2])).toEqual([]);
+    expect(await finder.failuresOf(runs[1])).toBeNull();
+    expect(await finder.failuresOf(runs[2])).toBeNull();
   });
 });

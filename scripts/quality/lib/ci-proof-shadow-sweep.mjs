@@ -23,15 +23,22 @@ export async function findFailures({ state, runs, ledgers, git, budget, now }) {
   const notes = [];
   const unread = finder.failedRuns().filter((run) => state.read[runKey(run)] === undefined);
   let left = unread.length;
+  let withoutLedger = 0;
   for (const run of unread) {
     if (!(await budget())) {
       notes.push(`github_budget_spent: ${left} failed runs wait for the next sweep.`);
       break;
     }
-    state.failures.push(...(await finder.failuresOf(run)));
+    const found = await finder.failuresOf(run);
+    if (found === null) withoutLedger += 1;
+    state.failures.push(...(found ?? []));
     state.read[runKey(run)] = run.created_at;
     left -= 1;
   }
+  if (withoutLedger > 0)
+    notes.push(
+      `ci_proof_ledger_missing: ${withoutLedger} failed runs left no ledger that names its tree, so a failed test in them is not counted.`,
+    );
   for (const entry of state.failures)
     if (entry.repair === undefined && !FINAL.has(entry.verdict) && (await budget())) {
       const repair = await finder.repairOf(entry);

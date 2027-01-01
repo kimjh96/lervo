@@ -9,12 +9,12 @@ This page specifies step 3 of [ADR-1183](../decisions/operations/services/merge-
 
 ## The function record
 
-**When.** The plan, `scripts/quality/ci-plan.mjs`, asks for it in `recordFunctions`, only for a run on `main` that runs every test. The tests then run with `LERVO_CI_TEST_FUNCTIONS=on`. Setting the repository variable of that name to `off` stops the record and the sweeps.
+**When.** The plan, `scripts/quality/ci-plan.mjs`, asks for it in `recordFunctions`, only for a run on `main` that runs every test. The tests then run with `LERVO_CI_TEST_FUNCTIONS=on`, in the run's first attempt only. The [main guard](../../scripts/quality/lib/main-guard.mjs) runs failed jobs again and reverts a merge when they fail twice, so the second verdict never rests on the recorder. Setting the repository variable of that name to `off` stops the record and the sweeps.
 
-| Code of the plan             | Meaning                                                                                                   |
-| ---------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `ci_proof_recording_stopped` | An earlier run of `main` still tests. Recording slows the tests, and the runs would fall further behind.  |
-| `ci_proof_recording_unread`  | GitHub did not say whether one does. This run records nothing. The plan goes on, and so does every check. |
+| Code of the plan             | Meaning                                                                                                                      |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `ci_proof_recording_stopped` | An earlier run of `main` still tests. Recording slows the tests, and the runs would fall further behind.                     |
+| `ci_proof_recording_unread`  | GitHub did not say within ten seconds whether one does. This run records nothing. The plan goes on, and so does every check. |
 
 **How.** A Vitest setup file, `scripts/quality/lib/ci-proof-recorder.mjs`, asks V8 which functions ran, in the process of each test file. It comes before every other setup file, so its last hook runs after theirs. It needs the test input ledger beside it (ADR-0565), which names everything else the file used. A test file without a record is unknown, never unchanged:
 
@@ -67,6 +67,8 @@ Functions are told apart in the text that esbuild hands Vitest, without types an
 2. **Run again.** Each tree gets a job: install, build, and the files three times, recorded. At most 16 trees run in a sweep, two at a time. A tree whose job left nothing is asked for once more.
 3. **Mark.** Each pass is compared with the failed tree, and each failure gets its verdict. The newest two recorded whole runs of `main` are compared too: both passed, so each file marked there is a false mark.
 
+A failure that would have been skipped and has no known repair is no miss, because nothing shows that the change caused it. It did fail three times of three, or its tree could not be run three times. The report counts such failures apart and names each with its verdict or reason. A person reads them before step 4 opens.
+
 It leaves the artifact `lervo-ci-proof-shadow` for 90 days. `report.md` is the summary for people, and `state.json` goes to the next sweep.
 
 | Verdict     | Meaning                                                                                       |
@@ -89,13 +91,16 @@ It leaves the artifact `lervo-ci-proof-shadow` for 90 days. `report.md` is the s
 | `functions_unrecorded` | It passed there without a function record                       |
 | `no_repair_seen`       | No later run with the change inside passed within four days     |
 
-| Note of a sweep              | Meaning                                                                                   |
-| ---------------------------- | ----------------------------------------------------------------------------------------- |
-| `ci_proof_shadow_started`    | No earlier state was found, so the count starts here                                      |
-| `github_budget_spent`        | It keeps 400 hourly requests for the checks and releases, and the rest waits for the next |
-| `ci_proof_whole_runs_unread` | The two whole runs could not be read; the next sweep counts them                          |
+| Note of a sweep              | Meaning                                                                                                                             |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `ci_proof_shadow_started`    | No earlier state was found, so the count starts here                                                                                |
+| `github_budget_spent`        | It keeps 400 hourly requests for the checks and releases, and the rest waits for the next                                           |
+| `ci_proof_ledger_missing`    | So many failed runs left no ledger that names its tree: their tests never ran, or the ledger expired or is from before the recorder |
+| `ci_proof_whole_runs_unread` | The two whole runs could not be read; the next sweep counts them                                                                    |
 
 A Git or GitHub failure that is none of these ends the sweep as failed. So does a record or a state of another contract (`ci_proof_record_contract`, `ci_proof_shadow_contract`) or a list of runs longer than GitHub gives (`ci_proof_runs_too_many`). The next one starts from the last state that was published, so nothing is counted from a half-read sweep.
+
+**Where it is.** `scripts/quality/lib/ci-proof-failures.mjs` finds the failures, their passes, and their repairs, and asks `scripts/quality/lib/ci-proof-git.mjs` for the commits. `scripts/quality/lib/ci-proof-configuration.mjs` turns the recorder on in a tree that runs again. `scripts/quality/test/ci-proof-failures.test.mjs` holds the finding in a real repository.
 
 **Settling.** An entry of `scripts/quality/ci-proof-settlements.json` is `"<run>.<attempt>:<file>": { "verdict": "repaired" or "unsteady", "why": "…" }` below `settled`. `countFrom` is the time the count starts from; a miss moves it to the repair of its cause.
 

@@ -41,6 +41,7 @@ export function shadowReport({ state, countFrom, repository, now, notes }) {
   const undecided = entries.filter(({ verdict }) => verdict === VERDICT.undecided);
   const days = daysOf(entries, now);
   const { marked, missed, unknown, testEdited } = counts.repaired;
+  const unsettled = counts.skippedUnsettled;
   const summary = {
     days: Number(days.toFixed(1)),
     notYetRun: entries.length - judged.length,
@@ -54,10 +55,19 @@ export function shadowReport({ state, countFrom, repository, now, notes }) {
     ...notes.map((note) => `- ${note}`),
     `- Counted ${countFrom === null ? "from the first failure" : `from ${countFrom}`}: ${summary.days} of ${GOAL.days} days.`,
     `- Failures a change repaired: ${marked} of ${GOAL.repaired} marked to run, **${missed.length} missed**, unknown: ${listed(unknown)}. Another ${testEdited} changed the test file itself and are not counted.`,
+    `- Failures without a known repair that would have been skipped: **${unsettled.length}**. None is counted as a miss, and a person reads each.`,
     `- Failures of unsteady tests, by mark: ${listed(counts.unsteady)}.`,
     `- All ${counts.failures} judged failures, by verdict: ${listed(counts.verdicts)}. Unknown because: ${listed(counts.unknownVerdicts)}. Not run again yet: ${summary.notYetRun}.`,
     "- Planted faults are counted elsewhere, not here.",
     ...(missed.length === 0 ? [] : ["", "### Missed", "", ...missed.map((id) => `- \`${id}\``)]),
+    ...(unsettled.length === 0
+      ? []
+      : [
+          "",
+          "### Skipped without a known repair",
+          "",
+          ...unsettled.map(({ id, why }) => `- \`${id}\`: ${why}`),
+        ]),
     ...(undecided.length === 0
       ? []
       : [

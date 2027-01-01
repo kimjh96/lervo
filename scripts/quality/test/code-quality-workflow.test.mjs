@@ -1036,10 +1036,17 @@ it("records functions only in a whole run of main, without changing which tests 
   const workflow = parse(await readFile(workflowPath, "utf8"));
   const { plan, test } = workflow.jobs;
   assert.equal(plan.outputs.recordFunctions, "${{ steps.plan.outputs.recordFunctions }}");
-  assert.equal(
-    test.env.LERVO_CI_TEST_FUNCTIONS,
-    "${{ needs.plan.outputs.recordFunctions == 'true' && vars.LERVO_CI_TEST_FUNCTIONS != 'off' && 'on' || 'off' }}",
-  );
+  const recorder = ({ recordFunctions = "true", run_attempt = "1", variable = "" }) =>
+    evaluateWorkflowValue(test.env.LERVO_CI_TEST_FUNCTIONS, {
+      needs: { plan: { outputs: { recordFunctions } } },
+      github: { run_attempt },
+      vars: { LERVO_CI_TEST_FUNCTIONS: variable },
+    });
+  assert.equal(recorder({}), "on");
+  assert.equal(recorder({ recordFunctions: "false" }), "off");
+  assert.equal(recorder({ variable: "off" }), "off");
+  // The main guard reverts when the rerun fails too, so the recorder must have no part in it.
+  assert.equal(recorder({ run_attempt: "2" }), "off");
   const upload = test.steps.at(-1);
   assert.equal(upload.name, "Publish the function record");
   assert.equal(

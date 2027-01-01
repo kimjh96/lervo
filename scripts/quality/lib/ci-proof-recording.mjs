@@ -11,6 +11,9 @@ export const PROOF_RECORDING_STOPPED = {
   unread: "ci_proof_recording_unread",
 };
 
+/** How long GitHub may take to answer one call here: every test of the run waits for the answer. */
+export const PROOF_RECORDING_CALL_MS = 10_000;
+
 const testsStillRun = ({ name, status }) => CI_TEST_SHARD_JOB.test(name) && status !== "completed";
 
 /** Whether the run on `ref` with this plan runs every test of `main`. */

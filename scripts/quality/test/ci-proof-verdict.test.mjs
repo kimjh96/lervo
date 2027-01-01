@@ -79,19 +79,43 @@ it("counts repaired failures by mark, and those whose test was edited apart", ()
     entry("5", "repaired", [unseen]),
     entry("6", "unsteady", [holds]),
     entry("7", "undecided", [holds]),
+    entry("8", "waiting", [holds]),
+    entry("9", "unknown", [holds], { reason: "no_repair_seen" }),
+    entry("10", "waiting", [ended("function_changed")]),
   ];
   expect(countFailures(entries)).toEqual({
-    failures: 7,
-    verdicts: { repaired: 5, unsteady: 1, undecided: 1 },
+    failures: 10,
+    verdicts: { repaired: 5, unsteady: 1, undecided: 1, waiting: 2, unknown: 1 },
     repaired: {
       marked: 2,
       missed: ["4"],
       unknown: { does_not_pass_there: 1 },
       testEdited: 1,
     },
+    skippedUnsettled: [
+      { id: "8", why: "waiting" },
+      { id: "9", why: "no_repair_seen" },
+    ],
     unsteady: { skipped: 1 },
-    unknownVerdicts: {},
+    unknownVerdicts: { no_repair_seen: 1 },
   });
+});
+
+it("names a failure that would have been skipped before and after the wait for its repair", () => {
+  const now = Date.parse("2027-01-10T00:00:00Z");
+  const reportAt = (at) => {
+    const failure = {
+      ...entry("1.1:a", undefined, [{ ...holds, outcomes: [passes, passes, passes] }], { at }),
+      failed: [fails, fails, fails],
+    };
+    const state = { failures: [failure], wholeRuns: [] };
+    judgeFailures({ state, tries: new Map(), settled: {}, root: "", entries: new Map(), now });
+    return shadowReport({ state, countFrom: null, repository: "o/r", now, notes: [] }).markdown;
+  };
+  expect(reportAt("2027-01-09T00:00:00Z")).toContain("- `1.1:a`: waiting");
+  const late = reportAt("2027-01-05T00:00:00Z");
+  expect(late).toContain("- `1.1:a`: no_repair_seen");
+  expect(late).toContain("would have been skipped: **1**");
 });
 
 it("reports an undecided failure without its mark, and counts from the date it is told", () => {
@@ -107,8 +131,10 @@ it("reports an undecided failure without its mark, and counts from the date it i
     notes: [],
   });
   expect(summary).toMatchObject({ days: 2.5, failures: 1, repaired: { missed: [] } });
+  expect(summary.skippedUnsettled).toEqual([]);
   expect(markdown).toContain("- `new` ([run](https://github.com/o/r/actions/runs/7)): a");
-  expect(JSON.stringify(summary) + markdown).not.toContain("skipped");
+  expect(markdown.split("`new`")).toHaveLength(2);
+  expect(JSON.stringify(summary)).not.toContain('"skipped"');
 });
 
 const waiting = (id, trees, over = {}) => ({
@@ -197,12 +223,21 @@ it("leaves the failed runs it had no requests for to the next sweep", async () =
   const { notes } = await findFailures({
     state,
     runs: [run(4), run(3), run(2)],
-    ledgers: { read: async ({ id }) => void read.push(id) },
+    ledgers: {
+      read: async ({ id }) => {
+        read.push(id);
+        return null;
+      },
+    },
     git: {},
     budget: async () => answers.shift(),
     now: Date.parse("2027-01-02T01:00:00Z"),
   });
   expect(read).toEqual([2]);
   expect(Object.keys(state.read).toSorted()).toEqual(["2.1", "3.1"]);
-  expect(notes).toEqual(["github_budget_spent: 1 failed runs wait for the next sweep."]);
+  // The one it read had published no ledger.
+  expect(notes).toEqual([
+    "github_budget_spent: 1 failed runs wait for the next sweep.",
+    expect.stringMatching(/^ci_proof_ledger_missing: 1 failed runs /u),
+  ]);
 });

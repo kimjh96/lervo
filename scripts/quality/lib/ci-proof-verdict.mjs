@@ -68,6 +68,13 @@ const tally = (values) => {
   return counts;
 };
 
+/**
+ * Whether the file would have been skipped although nothing settled its failure: no repair is known,
+ * or its own tree did not run it often enough. An undecided one is left out, for its mark is withheld.
+ */
+const skippedUnsettled = ({ verdict, mark }) =>
+  mark.mark === MARK.skipped && (verdict === VERDICT.waiting || verdict === VERDICT.unknown);
+
 /** What the step is done by: `entries` are failures with their `verdict` and `mark`. */
 export function countFailures(entries) {
   const repaired = entries.filter(({ verdict }) => verdict === VERDICT.repaired);
@@ -83,6 +90,9 @@ export function countFailures(entries) {
       unknown: tally(marked(counted, MARK.unknown).map(({ mark }) => mark.reason)),
       testEdited: repaired.length - counted.length,
     },
+    skippedUnsettled: entries
+      .filter(skippedUnsettled)
+      .map(({ id, verdict, reason }) => ({ id, why: reason ?? verdict })),
     unsteady: tally(unsteady.map(({ mark }) => mark.mark)),
     unknownVerdicts: tally(
       entries.flatMap(({ verdict, reason }) => (verdict === VERDICT.unknown ? [reason] : [])),

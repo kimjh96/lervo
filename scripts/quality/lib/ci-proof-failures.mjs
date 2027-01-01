@@ -96,11 +96,13 @@ export function createFailureFinder({ runs, ledgers, git }) {
     /** The failed runs, oldest first, so that a sweep that stops early leaves the newest. */
     failedRuns: () => runs.filter(({ conclusion }) => conclusion === FAILED).toReversed(),
 
-    /** One entry for each test file that failed in the run `failed`. */
+    /**
+     * One entry for each test file that failed in the run `failed`; `null` when the run left no
+     * ledger that names its tree, so that nothing can be said of its tests.
+     */
     async failuresOf(failed) {
       const tested = await ledgers.read(failed);
-      // A tree from before the recorder names no tree, and no proof could have covered it.
-      if (!tested?.tree) return [];
+      if (!tested?.tree) return null;
       const files = [...tested.files].filter(([, { result }]) => result === "failed");
       if (files.length === 0) return [];
       const reached = git.reaches(tested, failed.head_sha);

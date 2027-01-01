@@ -16,6 +16,15 @@ import { readCiTestLedgers } from "./ci-test-ledger-runs.mjs";
 export const runtimeOf = ({ toolchain }) =>
   `${toolchain?.components?.runtime}; ${toolchain?.components?.platform}`;
 
+/** What Git is given from a ledger: the full name of a commit or a tree, and never an option. */
+const OBJECT_NAME = /^[0-9a-f]{40}$/u;
+
+/** The commit and the tree that `run` tested; without a tree when one of them names no object. */
+function testedTree({ revision, tree = null, parents = [] }) {
+  const named = [revision, tree, ...parents].every((name) => OBJECT_NAME.test(name));
+  return named ? { revision, tree, parents } : { revision: null, tree: null, parents: [] };
+}
+
 /** A run's ledgers as one: its commit, its tools, and each test file's result. */
 export function summarizeLedgers(ledgers) {
   const [{ run }] = ledgers;
@@ -26,9 +35,7 @@ export function summarizeLedgers(ledgers) {
       if (result === "failed" || !ledger.partial) files.set(file, { result, failures });
   return {
     attempt: run.attempt,
-    revision: run.revision,
-    tree: run.tree ?? null,
-    parents: run.parents ?? [],
+    ...testedTree(run),
     runtime: runtimeOf(ledgers[0]),
     files,
   };
