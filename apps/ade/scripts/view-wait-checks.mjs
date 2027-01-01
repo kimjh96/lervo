@@ -5,11 +5,18 @@
 // (pli_170b7875). `check-views.mjs` seeks the crossing itself; here the rows come on the page's own
 // clock, and every frame is read. A frame's two opacities come from one clock, so a slow machine
 // reads the same sum as a fast one.
-/* global document, getComputedStyle, requestAnimationFrame -- handed to the page */
+/* global document -- handed to the page */
 import assert from "node:assert/strict";
 
 import { ENDED, show } from "./main-area-page.mjs";
-import { assertAddsUpToOne, assertOneScreen, assertWhole } from "./view-wait-sums.mjs";
+import {
+  followChanges,
+  HELD_UP_MS,
+  holdUp,
+  renderAtOnce,
+  renderLate,
+} from "./view-change-film.mjs";
+import { assertCrossesUnnamed, assertOneScreen, assertWhole } from "./view-wait-sums.mjs";
 
 /** When the rows of the new conversation come, in ms from the change: all before the wait's 300. */
 const READY_MS = [0, 60, 150, 240];
@@ -18,141 +25,25 @@ const CHANGED_AT = [0.6, 0.3, 0.08];
 /** Changes in a row, each as the one before it still crosses. */
 const OFTEN = 8;
 const OFTEN_MS = 150;
+/** Those changes, each with its rows at once, and the one that stays. */
+const CHANGED_OFTEN = [
+  ...Array.from({ length: OFTEN }, () => ({ readyMs: 10, nextMs: OFTEN_MS })),
+  { readyMs: 10 },
+];
 /**
  * How much of the words shows as the rows come past the wait: as the old conversation still leaves,
  * and once the words stand alone. A time from the press would not do: 50 ms after the words' own, a
  * busy machine had painted none of them yet.
  */
 const WORDS_SHOWN = [0.15, 0.6, 0.99];
-/** Rows that wait for words or copies come anyway after this long, and the check says what never came. */
-const GIVEN_UP_MS = 5_000;
 /** The words come at 300 ms from the first press; counted from the last of three they would at 500. */
 const NAMED_BY_MS = 480;
 /** How far the header and the reply card may stand from the rows as all of them come. */
 const APART = 0.02;
-/**
- * Read on until what left is gone and nothing shown has changed for this long, so that a busy page,
- * which crosses late, is read to its end too.
- */
-const FOLLOWED_MS = 500;
 /** Picked again as the words leave, and slow again: by when its words come, two copies stand. */
 const AGAIN_AS_WORDS_LEAVE = [{ readyMs: 700, nextMs: 760 }, { readyMs: 600 }];
-/** How many frames a busy page paints before it renders what it was asked to. */
-const RENDERS_LATE_BY = 3;
 /** A change no rows ever follow, before the one that stays. */
 const PASSED_MS = 100;
-
-/**
- * Makes each change of `steps`, and reads each frame from the first on: how much shows of the copies
- * that stand or leave, and of the conversation itself by its number of rows. A step brings its rows
- * `readyMs` after it, never, once the copies read below `readyBelow`, or once the words read
- * `readyWords`, within `GIVEN_UP_MS`; the next step follows `nextMs` after it, or once the copies
- * read below `nextBelow`.
- */
-const followChanges = (page, theme, steps) =>
-  page.evaluate(
-    ([mode, steps, count, follows, patience]) =>
-      new Promise((done) => {
-        const chain = (element) => {
-          let opacity = getComputedStyle(element).visibility === "hidden" ? 0 : 1;
-          for (let box = element; box !== null; box = box.parentElement)
-            opacity *= Number(getComputedStyle(box).opacity);
-          return opacity;
-        };
-        const shows = (log) =>
-          log.querySelector("[data-index]") !== null &&
-          getComputedStyle(log.firstElementChild).visibility !== "hidden"
-            ? chain(log)
-            : 0;
-        const read = () => {
-          const views = [...document.querySelector("main [data-views]").children];
-          const of = (inert) =>
-            views
-              .filter((view) => view.hasAttribute("inert") === inert)
-              .flatMap((view) => [...view.querySelectorAll('[role="log"]')])
-              .reduce((sum, log) => sum + shows(log), 0);
-          const words = views
-            .flatMap((view) => [...view.querySelectorAll('p[role="status"]')])
-            .reduce((sum, line) => sum + chain(line), 0);
-          const view = views.find(
-            (one) => !one.hasAttribute("inert") && one.querySelector("header"),
-          );
-          const parts = ["header", '[data-glass="card"] textarea'].map((part) => {
-            const element = view?.querySelector(part) ?? null;
-            return element === null ? 0 : chain(element);
-          });
-          return { old: of(true), now: of(false), words, parts };
-        };
-        const start = performance.now();
-        const frames = [];
-        let step = -1;
-        let ready = false;
-        let began = start;
-        let ended = null;
-        let drawn = "";
-        let changed = start;
-        const bring = () => {
-          if (steps[step].fails === true) globalThis.__mainArea.failChange();
-          else globalThis.__mainArea.deliver(count + step);
-          ready = true;
-          if (step === steps.length - 1) ended = performance.now();
-        };
-        const next = () => {
-          step += 1;
-          ready = false;
-          began = performance.now();
-          const { readyMs, nextMs } = steps[step];
-          globalThis.__mainArea.change(`view ${step}`, mode);
-          if (readyMs !== undefined) setTimeout(bring, readyMs);
-          if (nextMs !== undefined) setTimeout(next, nextMs);
-        };
-        const frame = () => {
-          const now = performance.now();
-          const shown = read();
-          if (JSON.stringify(shown) !== drawn) {
-            drawn = JSON.stringify(shown);
-            changed = now;
-          }
-          const since = Math.round(began - start);
-          frames.push({ at: Math.round(now - start), since, step, ready, ...shown });
-          const { readyBelow, readyWords, nextBelow } = steps[step];
-          const given =
-            (readyBelow ?? readyWords) !== undefined && performance.now() - began > patience;
-          if (!ready && (shown.old < readyBelow || shown.words >= readyWords || given)) bring();
-          else if (nextBelow !== undefined && shown.old < nextBelow) next();
-          const rested = shown.old === 0 && now - Math.max(ended, changed) > follows;
-          if (ended !== null && (rested || now - ended > patience)) done(frames);
-          else requestAnimationFrame(frame);
-        };
-        next();
-        requestAnimationFrame(frame);
-      }),
-    [theme, steps, ENDED, FOLLOWED_MS, GIVEN_UP_MS],
-  );
-
-/**
- * Has the page paint `RENDERS_LATE_BY` frames before it renders each update, as a busy one does now
- * and then. React's scheduler asks for its turn by a message.
- */
-const renderLate = (page) =>
-  page.evaluate((frames) => {
-    const post = MessagePort.prototype.postMessage;
-    globalThis.__posted = post;
-    MessagePort.prototype.postMessage = function (...message) {
-      const after = (left) =>
-        left === 0
-          ? post.apply(this, message)
-          : requestAnimationFrame(() => {
-              after(left - 1);
-            });
-      after(frames);
-    };
-  }, RENDERS_LATE_BY);
-
-const renderAtOnce = (page) =>
-  page.evaluate(() => {
-    MessagePort.prototype.postMessage = globalThis.__posted;
-  });
 
 /** The next conversation comes before the wait is named: the old one stands until then. */
 const standsUntilReady = (theme) => [
@@ -162,7 +53,7 @@ const standsUntilReady = (theme) => [
       for (const readyMs of READY_MS) {
         await show(page, ENDED, theme);
         const frames = await followChanges(page, theme, [{ readyMs }]);
-        assertAddsUpToOne(frames, `${theme}, rows after ${readyMs} ms`);
+        assertCrossesUnnamed(frames, `${theme}, rows after ${readyMs} ms`);
       }
     },
   ],
@@ -171,7 +62,7 @@ const standsUntilReady = (theme) => [
     async (page) => {
       await show(page, ENDED, theme);
       const frames = await followChanges(page, theme, [{ nextMs: PASSED_MS }, { readyMs: 60 }]);
-      assertAddsUpToOne(frames, `${theme}, passed over`);
+      assertCrossesUnnamed(frames, `${theme}, passed over`);
     },
   ],
   [
@@ -187,12 +78,24 @@ const standsUntilReady = (theme) => [
           frames.some(({ step, now }) => step === 0 && now > 0.1 && now < 0.99),
           `${theme}: the first change was never seen on its way`,
         );
-        assertAddsUpToOne(frames, `${theme}, changed with ${nextBelow} left of the one before`);
+        assertCrossesUnnamed(frames, `${theme}, changed with ${nextBelow} left of the one before`);
       }
       await show(page, ENDED, theme);
-      const often = Array.from({ length: OFTEN }, () => ({ readyMs: 10, nextMs: OFTEN_MS }));
-      const frames = await followChanges(page, theme, [...often, { readyMs: 10 }]);
-      assertAddsUpToOne(frames, `${theme}, changed ${OFTEN} times ${OFTEN_MS} ms apart`);
+      const frames = await followChanges(page, theme, CHANGED_OFTEN);
+      assertCrossesUnnamed(frames, `${theme}, changed ${OFTEN} times ${OFTEN_MS} ms apart`);
+    },
+  ],
+  [
+    `conversations changed in a row on a page held up again and again never empty the main area, in ${theme}`,
+    async (page) => {
+      await show(page, ENDED, theme);
+      await holdUp(page, OFTEN * OFTEN_MS);
+      const frames = await followChanges(page, theme, CHANGED_OFTEN);
+      assertOneScreen(frames, `${theme}, held up ${HELD_UP_MS} ms at a time`);
+      assert.ok(
+        frames.some(({ words }) => words > 0.99),
+        `${theme}: the page was not held up past the wait, so nothing was checked`,
+      );
     },
   ],
   [

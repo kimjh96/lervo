@@ -13,6 +13,9 @@ const MOST = 1.05;
 const WAIT_MS = Number.parseFloat(
   readTokensSync(REPOSITORY_ROOT, "the view wait checks").motion.duration.wait.$value,
 );
+/** A frame's time, and how far frames may fall behind in all before a page counts as held up. */
+const FRAME_MS = 17;
+const ON_TIME_MS = 20;
 /**
  * How many frames the page may paint with the rows there before the conversation begins to show. It
  * painted 1 or 2 in 300 changes on a busy Mac; a place that waited 350 ms more painted 8 to 24.
@@ -63,12 +66,24 @@ function waitedSince(frames, named) {
 }
 
 /**
- * Every frame shows one whole conversation, or two as they cross. A page too slow to show one within
- * the wait names it, as it should, so the words count too; before the wait is over they fail.
+ * The same for rows that come before the wait is over: the old conversation crosses into the new one
+ * and no words show. Only a page that was held up names the wait, since its rows then show past it:
+ * words that come sooner, or on a page that painted in time, fail.
  */
-export function assertAddsUpToOne(frames, scene) {
-  const named = frames.findIndex(({ words }) => words > 0);
-  const waited = named < 0 ? WAIT_MS : frames[named].at - waitedSince(frames, named);
-  assert.ok(waited >= WAIT_MS, `${scene}: the words named a wait of ${waited} ms`);
+export function assertCrossesUnnamed(frames, scene) {
   assertOneScreen(frames, scene);
+  const named = frames.findIndex(({ words }) => words > 0);
+  if (named === -1) return;
+  const since = waitedSince(frames, named);
+  const painted = [since, ...frames.slice(0, named + 1).map(({ at }) => at)].filter(
+    (at) => at >= since,
+  );
+  const behind = painted
+    .slice(1)
+    .reduce((sum, at, each) => sum + Math.max(0, at - painted[each] - FRAME_MS), 0);
+  const waited = frames[named].at - since;
+  assert.ok(
+    waited >= WAIT_MS && behind > ON_TIME_MS,
+    `${scene}: the words named a wait of ${waited} ms, with frames ${behind} ms behind`,
+  );
 }
