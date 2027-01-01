@@ -609,10 +609,19 @@ describe("what a session's turn does", () => {
 
     host.emit(status(1, { activity: { state: "retrying", attempt: 2, maxAttempts: 10 } }));
     expect(activities()).toEqual({ ses_a: { state: "retrying", attempt: 2, maxAttempts: 10 } });
-    // The same activity again changes nothing, so nothing that reads it renders again.
+    // The same status again changes nothing, so it tells no view.
     const kept = activities();
+    const told = vi.fn();
+    const quiet = useWorkspaceStore.subscribe(told);
     host.emit(status(2, { activity: { state: "retrying", attempt: 2, maxAttempts: 10 } }));
+    quiet();
+    expect(told).not.toHaveBeenCalled();
     expect(activities()).toBe(kept);
+    // Another activity leaves the statuses as they are, for the views that read those alone.
+    const { statuses } = useWorkspaceStore.getState();
+    host.emit(status(2, { activity: { state: "thinking" } }));
+    expect(activities()).toEqual({ ses_a: { state: "thinking" } });
+    expect(useWorkspaceStore.getState().statuses).toBe(statuses);
 
     // A resting session's status carries none, and its last activity never shows.
     host.emit({ ...status(3), status: "idle" } as HostMessage);

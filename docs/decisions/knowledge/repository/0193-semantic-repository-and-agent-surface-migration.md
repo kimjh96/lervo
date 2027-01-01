@@ -2,7 +2,7 @@
 
 - Status: accepted
 - Decision date: 2026-08-24
-- Amended by: [ADR-0476](../documents/0476-route-legacy-documents-semantically-and-never-migrate-application-content.md), [ADR-0214](../../operations/services/0214-bounded-repository-upgrade-orchestration.md) (as amended by ADR-0561, the upgrade applies this migration without an owner approval), [ADR-0196](../../execution/providers/0196-fail-closed-provider-terminal-integration.md) (inserting Lervo terminal handlers takes no exact approval), [ADR-0195](0195-reviewed-document-content-normalization.md) (migration is complete only with current normalization records)
+- Amended by: [ADR-0476](../documents/0476-route-legacy-documents-semantically-and-never-migrate-application-content.md), [ADR-0214](../../operations/services/0214-bounded-repository-upgrade-orchestration.md) (as amended by ADR-0561, the upgrade applies this migration without an owner approval), [ADR-0196](../../execution/providers/0196-fail-closed-provider-terminal-integration.md) (inserting Lervo terminal handlers takes no exact approval), [ADR-0195](0195-reviewed-document-content-normalization.md) (migration is complete only with current normalization records, not with a zero-change plan after the moves)
 
 ## Context
 

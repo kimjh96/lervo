@@ -33,12 +33,20 @@ export async function prepareDocumentFreshness(
   /** Its quantum is the call the rest of the turn shares; what preparation spends is taken from it. */
   context: ReservedCycleContext & { providerQuantum: { remaining: number } },
   maximumCalls: number,
-  mustYield: () => Promise<boolean>,
+  hold: {
+    /** Whether the turn ends before its next finding. */
+    mustYield: () => Promise<boolean>;
+    /** ADR-1205: gives the questions a time of their own, until the returned function is called. */
+    beginAsking?: (() => () => void) | undefined;
+  },
 ): Promise<DocumentFreshnessCycleResult> {
   const root = context.storage.paths.repositoryRoot;
   const observed = await readMaintenanceObservation(root, context.storage.manifest.projectId);
   return withTurnCalls(context.providerQuantum, maximumCalls, (calls) => {
-    const turn = reservedFreshnessTurn();
+    let askingEnds: () => void = () => undefined;
+    const turn = reservedFreshnessTurn(() => {
+      askingEnds = hold.beginAsking?.() ?? askingEnds;
+    });
     const cycle = () =>
       withProcessCostScope("freshness_prepare", () =>
         runReservedFreshnessCycle({
@@ -51,8 +59,8 @@ export async function prepareDocumentFreshness(
     const progress = () => turn.taken() - calls.remaining;
     return settleInOneTurn(cycle, progress, async ({ reviewDue }) => {
       const needed = reviewDue ? 1 : turn.othersWait() ? CALLS_TO_SETTLE_A_FINDING : Infinity;
-      return calls.remaining >= needed && !(await mustYield());
-    });
+      return calls.remaining >= needed && !(await hold.mustYield());
+    }).finally(() => askingEnds());
   });
 }
 
@@ -77,6 +85,7 @@ async function settleInOneTurn(
   while (last.deferred === null && moved && (await mayGoOn(last))) {
     before = progress();
     const next = await cycle();
+    if (next.status === "unavailable" && next.reason) return { ...turn, deferred: next.reason };
     if (next.status !== "completed") break;
     // A review that refuses the answer by itself makes no call, and its finding is done with too.
     moved = progress() > before || (last.reviewDue && !next.reviewDue);

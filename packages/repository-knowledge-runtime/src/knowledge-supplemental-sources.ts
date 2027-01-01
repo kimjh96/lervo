@@ -1,8 +1,10 @@
 import { inOneOrder } from "@lervo/name-order-contract";
 import { openExistingProjectStorage } from "@lervo/project-storage";
 import {
+  type CitedEvidenceReads,
   collectExecutionEventSourcePages,
   collectVerificationResultSources,
+  heldByEvidenceIndex,
   loadRepositoryKnowledgePolicy,
   type RepositorySupplementalSource,
 } from "@lervo/repository-knowledge";
@@ -35,4 +37,31 @@ export async function collectLocalKnowledgeSources(
   } finally {
     await storage.close();
   }
+}
+
+/**
+ * The same evidence for a reader that only asks whether cited units are there, such as
+ * `lervo knowledge lint`: answered from the index beside the carried window, which reads what was
+ * recorded since the last ask, and collected whole only when that index cannot answer (ADR-1199).
+ */
+export function citedLocalEvidence(repositoryRoot: string): CitedEvidenceReads {
+  return {
+    held: async (asked, project) => {
+      const storage = await openExistingProjectStorage(repositoryRoot);
+      if (storage === null) return { versionIds: new Set(), unitIds: new Set() };
+      try {
+        return await heldByEvidenceIndex({
+          root: repositoryRoot,
+          project,
+          events: storage.events,
+          artifacts: storage.artifacts,
+          loadSuite: (suiteId) => loadVerificationSuiteIfPresent(repositoryRoot, suiteId),
+          asked,
+        });
+      } finally {
+        await storage.close();
+      }
+    },
+    collect: () => collectLocalKnowledgeSources(repositoryRoot),
+  };
 }

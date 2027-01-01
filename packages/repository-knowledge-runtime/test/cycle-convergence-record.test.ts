@@ -12,6 +12,7 @@ import { prepareDocumentFreshness } from "../src/freshness-preparation.js";
 import type { DocumentFreshnessCycleResult } from "../src/freshness-stage.js";
 import { readMaintenanceObservation } from "../src/maintenance-observation.js";
 import { withStopCauseStatus } from "../src/stage-failure-cause.js";
+import type { KnowledgeWorkerCycleInput } from "../src/worker-cycle-contract.js";
 import { runAutonomousKnowledgeWorker } from "../src/worker.js";
 import { fixture } from "./fixture.js";
 import { makePreparationDue } from "./preparation-due.js";
@@ -53,8 +54,9 @@ async function repository() {
   fixtures.push(f);
   return {
     root: f.root,
-    cycle: () =>
+    cycle: (hold: Pick<KnowledgeWorkerCycleInput, "beginAsking"> = {}) =>
       runAutonomousKnowledgeWorker({
+        ...hold,
         storage: f.storage,
         workerId: "resident",
         provider: "claude",
@@ -125,6 +127,14 @@ it("records the debt it inspected when freshness preparation was the cycle's wor
     source: "worker",
     status: { state: result.convergence.state, reason: result.convergence.reason },
   });
+});
+
+it("gives freshness preparation the time its questions have of their own (ADR-1205)", async () => {
+  const { cycle, root } = await repository();
+  await makePreparationDue(root);
+  const beginAsking = () => () => undefined;
+  await cycle({ beginAsking });
+  expect(vi.mocked(prepareDocumentFreshness).mock.calls[0]![2].beginAsking).toBe(beginAsking);
 });
 
 it("records why convergence stopped", async () => {

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_03e76a5e0660d88768aa68fb"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Take the wording of the lervo work command from the message catalog; what it says stays the same"
