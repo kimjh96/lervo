@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_7f303e2972efe23d78d40416"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Hooks keep what each session was given and what is sent back to it in two small databases that stay open, so macOS reports far fewer file changes."

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_397eb57ce3d6395838f9ab0e"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "The check of what an agent's memory rests on looks up only the work records the memory names, so a pass no longer reads every record while the knowledge service waits."
