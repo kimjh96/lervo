@@ -12,11 +12,11 @@ fi
 previous_sha="$(git ls-remote --heads origin refs/heads/lervo/release-cli | cut -f1)"
 open_pr_number="$(gh pr list --base main --head lervo/release-cli --state open --json number --jq '.[0].number // empty')"
 # An open candidate stays while main moves (ADR-0712): intent merged after its preparation waits for
-# the next release. A dispatched run, a source main no longer contains, or a conflict refreshes it.
+# the next release. A run that somebody asked for, which follows no main check, a source main no longer contains, or a conflict refreshes it.
 # A run whose source is older than the candidate's keeps it too: main checks finish out of order, so
 # a late check of an older commit must not replace a newer candidate (pli_813e018e). A candidate whose
 # own verification failed is refreshed from a newer source, which may carry the fix (pli_5d0fb08e).
-if [ -n "${open_pr_number}" ] && [ -n "${previous_sha}" ] && [ "${GITHUB_EVENT_NAME:-}" != workflow_dispatch ]; then
+if [ -n "${open_pr_number}" ] && [ -n "${previous_sha}" ] && [ -n "${RELEASE_CI_RUN_ID:-}" ]; then
   git fetch origin "${previous_sha}"
   candidate_source="$(git rev-parse "${previous_sha}^")"
   mergeable="$(gh pr view "${open_pr_number}" --json mergeable --jq .mergeable)"

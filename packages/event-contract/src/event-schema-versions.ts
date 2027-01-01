@@ -1,6 +1,6 @@
 export const readableEventSchemaVersions = [
   1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27,
-  28, 29, 30, 31, 32, 33, 34,
+  28, 29, 30, 31, 32, 33, 34, 35,
 ] as const;
 /** An event schema version that every reader of this release accepts. */
 export type EventSchemaVersion = (typeof readableEventSchemaVersions)[number];
@@ -137,3 +137,8 @@ export const hookFailureCauseEventSchemaVersion = 33 as const;
  * answer went to, the session's own or a subagent's (ADR-1021); below 34 that is not recorded.
  */
 export const deliveryContextEventSchemaVersion = 34 as const;
+/**
+ * The writer version whose `knowledge.proposal.recorded` says how a proposal ended that no commit
+ * applied and no session declined (ADR-1181); below 35 such an end is not recorded.
+ */
+export const documentProposalEndEventSchemaVersion = 35 as const;

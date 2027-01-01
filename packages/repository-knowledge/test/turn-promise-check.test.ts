@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   parseTurnPromiseCheck,
+  parseTurnPromiseSecondCheck,
   turnPromiseCheckInstruction,
   turnPromiseCheckRequest,
   type OwnerRuleTurnEvidence,
@@ -66,5 +67,17 @@ describe("the check of a promise (ADR-1131)", () => {
     { schemaVersion: 1, verdict: "no_violation" },
   ])("refuses an answer outside its contract: %j", (answer) => {
     expect(() => parseTurnPromiseCheck(answer, [record(1)])).toThrow(TypeError);
+    expect(() => parseTurnPromiseSecondCheck(answer, [record(1)])).toThrow(TypeError);
+  });
+
+  // ADR-1198: the first check read every record but `added` and confirmed the promise.
+  it.each([
+    ["a record only this reading was given", {}, "no_violation"],
+    ["a record the first check read too", { record: id(2) }, "violation"],
+    ["no record", { record: null }, "violation"],
+    ["the same words as no promise", { promise: false, record: null }, "violation"],
+    ["words that promise nothing, with a record", { promise: false }, "violation"],
+  ])("clears a confirmed promise only by a new record: %s", (_name, answer, verdict) => {
+    expect(parseTurnPromiseSecondCheck({ ...said, ...answer }, [record(1)])).toBe(verdict);
   });
 });

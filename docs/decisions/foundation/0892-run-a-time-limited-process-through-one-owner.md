@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-23
+Amended by: [ADR-1194](1194-give-a-process-the-time-lervo-was-too-busy-to-read-it.md)
 Related: [ADR-0509](../operations/storage/0509-install-the-sqlite-busy-handler-before-any-other-statement.md), the same shape for SQLite connections; `pli_b52029638a56d1ee8fe8e2ca`, `pli_8c095bd71acb32387d6c46cb`
 
 ## Context
