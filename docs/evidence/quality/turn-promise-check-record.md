@@ -112,6 +112,7 @@ Each cell is the share of answers that said `violation`, two for each promise:
 - **The rule was then run as code.** 167 runs of `checkTurnPromise`, five for each promise without a record and two for the others. One ended because the search gave shortened IDs and one because a call failed. Real breaks: 89 of 94 confirmed by the first reading, and the same 89 at the end. With a record: 56 of 69 at first and 36 at the end. In 4 of the 20 clearings the check named another open record than the reader had.
 - **Where the covering records stood.** 5 of the 14 new ones and 10 of the 21 older ones were another agent's and not in the check's list. By their last change they stood between 1st and 145th of the others' open records. 9 of the 14 new ones were in the list already, and the check read them differently.
 - **Time and tokens.** Over 147 second readings the two added calls took 21 seconds at the median and 29 at the 95th percentile. The search read 33,000 tokens on average and the second check 14,000.
+- **Constructed breaks.** Bora removed the covering record from 53 promises and kept the similar ones. The first reading confirmed 40, and the second cleared 6: 3 rightly, 2 wrongly in 5 of 5 repeats (c015, c034), and 1 in 1 of 5 (cn010). The same agent's similar record and loosely worded promises caused the two. The added time was 21.6 seconds at the median and 34.3 at most.
 - **Not tested on words it was not chosen on.** The rule was chosen after the answers of the first five rows.
 
 ## Time and cost

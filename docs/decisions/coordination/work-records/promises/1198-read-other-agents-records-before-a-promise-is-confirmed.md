@@ -28,7 +28,7 @@ A confirmed violation also kept no reason. The record held the quote and a diges
 - **Searching before every check.** It cleared fewer of the new ones than a second reading did, 19 of 28 still confirmed against 16, and the search would run for every named promise instead of about one in five.
 - **Showing the second reading only the new records.** It cleared about as many, and it also cleared a real break: one promise without a record was taken as covered by another agent's similar record in 4 of 5 answers.
 - **Taking the second answer as it is.** It let 2 real breaks go. One answer said the words promise nothing, and one named a record the first reading had already read.
-- **Matching pull request numbers.** 3 of the wrong confirmations concern a promise that names a pull request where the record does not. No work record has a field for one. On 2026-12-31 the title or done-when of 74 of 430 open records in `lervo` and 6 of 1,802 in `axli` held such a number, and those words are shown already.
+- **Matching pull request numbers.** 3 of the wrong confirmations concern a promise that names a pull request where the record does not. No work record has a field for one. On 2026-12-31 the title or done-when of 74 of 430 open records in `lervo` and 6 of 1,802 in `axli` held such a number, and those words are shown already. A number could be found for only 1 of the 3. Reopen this when a later count finds more wrong confirmations caused by a number.
 
 ## Evidence
 
@@ -41,7 +41,7 @@ A confirmed violation also kept no reason. The record held the quote and a diges
 | New, without a record (7)       | 34      | 32                     | 32                       |
 | Older, without a record (12)    | 60      | 57                     | 57                       |
 
-No real break was cleared by another agent's record. The bar was fixed before the work: fewer wrong confirmations on the new ones, and no more real breaks missed.
+In this sample no real break was cleared by another agent's record. In a harder, constructed one some were (see the limits). The bar was fixed before the work: fewer wrong confirmations on the new ones, and no more real breaks missed.
 
 ## Side effects
 
@@ -53,6 +53,7 @@ No real break was cleared by another agent's record. The bar was fixed before th
 
 - **Most wrong confirmations remain.** In 9 of the 14 new cases the first reading already had the record and read it differently. This change does not reach those. The kept reason is what lets them be studied.
 - **The rule was chosen on these answers.** That only a new record clears was decided after the first answers of this sample were seen. The real breaks were then asked five times each with this code, and no fresh sample has tested it.
+- **A similar record can clear a real break.** Bora took the covering record away from the promises that had one and left the similar records in place. Of the 40 that the first reading then confirmed, the second cleared 6. In 3 another record did cover the promise. 2 were cleared wrongly in all five repeats, and 1 in one of five. In the two, the same agent had a similar record and the promise was worded loosely. Yuna accepted this as a known limit, because the real breaks caught in the sample above stayed at 32 of 34 and 57 of 60 answers.
 - **Few real breaks.** 19, and 9 of the older 12 were marked as unsure by their reader.
 - **A record older than the 160 newest is not seen** unless the message names it.
 - **Not measured.** An installed day, and Codex.
