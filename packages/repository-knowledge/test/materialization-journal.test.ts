@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { applyInitPlan, createInitPlan } from "@lervo/project";
 import { afterEach, beforeEach, expect, it } from "vitest";
 
-import { applyDurableKnowledgeOperations, sha256 } from "../src/index.js";
+import { applyDurableKnowledgeOperations, sha256, stableId } from "../src/index.js";
 import {
   assertRecoverableJournal,
   JOURNAL_NAME,
@@ -94,16 +94,31 @@ it.each<[string, (size: number) => string[]]>([
   expect(await recoveryReads(pathsOf(largest + 1))).toBe(false);
 });
 
-it("refuses a write past what recovery reads before it changes a file", async () => {
+const FIRST = "first.txt";
+
+it.each<[string, () => { planId?: string; paths: string[]; code: string }]>([
+  [
+    "past what recovery reads",
+    () => ({ paths: [FIRST, ...longPath(largestAccepted(longPath) + 1)], code: REFUSED.code }),
+  ],
+  [
+    "that writes one file twice",
+    () => ({ paths: [FIRST, FIRST], code: "knowledge_recovery_invalid" }),
+  ],
+  [
+    "whose plan has no ID as Lervo makes one",
+    () => ({ planId: "another", paths: [FIRST], code: "knowledge_recovery_invalid" }),
+  ],
+])("refuses a write %s before it changes a file", async (_name, scene) => {
   await applyInitPlan(await createInitPlan({ root, projectId: PROJECT_ID }));
   const content = "after\n";
-  const first = "first.txt";
+  const { planId = PLAN_ID, paths, code } = scene();
   await expect(
     applyDurableKnowledgeOperations({
       repositoryRoot: root,
       projectId: PROJECT_ID,
-      planId: PLAN_ID,
-      operations: [first, ...longPath(largestAccepted(longPath) + 1)].map((path) => ({
+      planId,
+      operations: paths.map((path) => ({
         path,
         action: "create" as const,
         ownership: "user" as const,
@@ -114,7 +129,16 @@ it("refuses a write past what recovery reads before it changes a file", async ()
       receipt: { ok: true },
       recordApplied: () => undefined,
     }),
-  ).rejects.toMatchObject(REFUSED);
-  expect(await readdir(root)).not.toContain(first);
+  ).rejects.toMatchObject({ code });
+  expect(await readdir(root)).not.toContain(FIRST);
   await expect(readdir(transactionRoot(root))).rejects.toMatchObject({ code: "ENOENT" });
+});
+
+it("reads the journal of any plan whose ID Lervo made, such as a retired rule's", async () => {
+  const planId = stableId("kinstructionretire", { ruleId: "a rule" });
+  const written = { ...journal([FIRST]), planId };
+  expect(() => assertRecoverableJournal(written)).not.toThrow();
+  await mkdir(transactionRoot(root), { recursive: true });
+  await writeFile(resolve(transactionRoot(root), JOURNAL_NAME), journalText(written));
+  expect(await readJournal(root)).toEqual(written);
 });

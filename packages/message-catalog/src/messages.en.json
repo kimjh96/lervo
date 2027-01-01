@@ -791,6 +791,10 @@
     "defaultMessage": "Save the losing side to a backup branch and apply the configured side",
     "description": "Next step of Lervo's own coordinator when two copies of a repository moved apart. The losing side is the copy that the configuration does not prefer."
   },
+  "knowledge.materialization.journalUnreadable": {
+    "defaultMessage": "Recovery could not read the journal of this knowledge materialization, so no file was changed.",
+    "description": "Refusal of a write of generated knowledge files, before any file changes, because its journal names a plan or files in a form that the recovery after an interruption refuses."
+  },
   "knowledge.materialization.journalTooLarge": {
     "defaultMessage": "The knowledge materialization transaction exceeds what recovery can read.",
     "description": "Refusal of a write of generated knowledge files, before any file changes, because its journal would be too large for the recovery after an interruption to read."

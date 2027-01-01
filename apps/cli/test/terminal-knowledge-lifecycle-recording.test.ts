@@ -151,6 +151,34 @@ it("does not call a file changed that it could not look at", async () => {
   }
 });
 
+it("names the code of the cause first where the error itself carries none", async () => {
+  const root = await inspectedRepository();
+  const { revision } = await captureTerminalRepositorySnapshot(root);
+  const cause = Object.assign(new Error("refused"), { code: "EACCES" });
+  const wrapped = new Error("The readings were not kept.", { cause });
+  const refuse = () => {
+    throw wrapped;
+  };
+  expect(await recordRepositoryKnowledgeLifecycle(root, revision, refuse)).toEqual({
+    status: "not_recorded",
+    code: `${cause.code}: ${wrapped.message}`,
+  });
+});
+
+it("records nothing, and names the step, where one step could not finish", async () => {
+  const root = await inspectedRepository();
+  // Only the steps read the layout, and its bytes stay as they are from start to end.
+  writeFileSync(resolve(root, LAYOUT), "{");
+  const repository = await captureTerminalRepositorySnapshot(root);
+  expect(
+    await recordRepositoryKnowledgeLifecycle(root, repository.revision, () => undefined),
+  ).toMatchObject({
+    status: "not_recorded",
+    code: expect.stringMatching(/^repository_layout_inspection_failed: ./u) as string,
+  });
+  expect(await readRecordedKnowledgeLifecycle({ root, repository })).toBeNull();
+});
+
 it("lets a gate take the resident's record, whatever a claim cites (ADR-1177)", async () => {
   const root = await inspectedRepository();
   await writeClaimOnMissingUnit(root);

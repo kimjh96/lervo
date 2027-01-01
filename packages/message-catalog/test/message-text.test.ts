@@ -49,6 +49,7 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
   },
   "attention.replicaDivergence.next": {},
   "knowledge.materialization.journalTooLarge": {},
+  "knowledge.materialization.journalUnreadable": {},
   "attention.lifecycleRecording.next": {},
   "attention.linkedWorktreeHooks.instruction": {
     listing: "listed",

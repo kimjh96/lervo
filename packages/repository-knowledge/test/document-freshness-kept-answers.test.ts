@@ -41,12 +41,12 @@ it("reads as many answers as it writes, and says that it could not read more", a
 });
 
 it.each([
-  ["cut off", '{"schemaVersion":1,"rec', "SyntaxError"],
-  ["of another form", "null", "settled_answers_file_invalid"],
-])("says why it could not read a file that is %s", async (_what, text, reason) => {
+  ["cut off", '{"schemaVersion":1,"rec'],
+  ["of another form", "null"],
+])("asks the history for a file that is %s, and says why that was not read", async (_, text) => {
   await expect(settledFreshnessAnswers(await checkoutWith(text))).rejects.toMatchObject({
     code: "settled_answers_unreadable",
-    reason,
+    reason: "not_initialized",
   });
 });
 
