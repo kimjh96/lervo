@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_a840df87442b56bbe3d13aab"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A write to a file no conversation holds is allowed sooner. Lervo no longer opens the records of removed workspaces before it, and looks up who holds the file only when it refuses a write."
