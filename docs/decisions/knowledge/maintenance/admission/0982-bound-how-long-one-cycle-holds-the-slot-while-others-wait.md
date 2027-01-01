@@ -10,7 +10,7 @@ Amends: [ADR-0752](0752-claim-a-convergence-stage-only-while-the-turn-has-its-pr
 Amended by: [ADR-1028](1028-let-a-convergence-round-finish-past-the-share-of-the-slot.md) (the 10 minutes no longer end a round of convergence stages)
 Amended by: [ADR-1053](1053-begin-a-turn-with-convergence-after-one-that-never-reached-it.md) (the turn after one that never reached convergence begins with it)
 Amended by: [ADR-1129](1129-begin-a-turn-with-the-step-that-has-waited-longest.md) (a spent share does not stop a turn's first step)
-Amended by: [ADR-1179](slot/1179-pass-a-waiter-that-does-not-take-its-turn.md) (an upgrade that did not take its turn counts as waiting only once it asks again)
+Amended by: [ADR-1179](slot/1179-pass-a-waiter-that-does-not-take-its-turn.md) (an upgrade or a repository that the holder went past counts as waiting, for giving way at once and for the time bounds, only once it asks again)
 Amended by: [ADR-1140](1140-let-each-part-of-the-owner-turn-work-make-the-calls-its-own-bound-allows.md) (a scope step may start calls after the 20 minutes)
 Amended by: [ADR-1171](1171-wait-for-another-processs-provider-cli-check-and-say-which-calls-a-cycle-put-off.md) (a `busy` outcome also carries the calls that were put off)
 Amended by: [ADR-1173](../cycle-observation/1173-keep-what-a-document-check-read-when-its-turn-ends.md) (the abandoned scan of a document check keeps what it read)
