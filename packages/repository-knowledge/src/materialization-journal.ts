@@ -64,7 +64,7 @@ export function assertRecoverableJournal(journal: KnowledgeMaterializationJourna
     );
   if (!validJournal(longest))
     throw new RepositoryKnowledgeError(
-      "knowledge_recovery_invalid",
+      "knowledge_journal_unrecoverable",
       messageText("knowledge.materialization.journalUnreadable"),
     );
 }

@@ -572,6 +572,8 @@ export class RepositoryKnowledgeError extends Error {
       | "knowledge_recovery_not_found"
       | "knowledge_recovery_busy"
       | "knowledge_recovery_invalid"
+      /** A write that recovery could not settle after a crash; nothing was written. */
+      | "knowledge_journal_unrecoverable"
       | "knowledge_materialization_busy"
       | "knowledge_materialization_wait_expired"
       | "knowledge_source_gate_invalid"

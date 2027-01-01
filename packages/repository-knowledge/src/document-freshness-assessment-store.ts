@@ -130,8 +130,8 @@ export class SettledAnswersUnreadError extends Error {
 }
 
 /**
- * The kept records whose own bytes hold, before their history proves them. Null when the file was
- * read and is damaged: it holds no answers as Lervo writes them. It rejects when it was not read.
+ * The kept records, whose own bytes hold, before their history proves them. Null when the file was
+ * read and is damaged, if only in one record. It rejects when it was not read.
  */
 async function keptRecords(root: string): Promise<SettledFreshnessAnswer[] | null> {
   let text: string;
@@ -156,7 +156,8 @@ async function keptRecords(root: string): Promise<SettledFreshnessAnswer[] | nul
     value.records.length > MAXIMUM_KEPT_RECORDS
   )
     return null;
-  return value.records.filter(wellFormedRecord);
+  // One that does not hold was an answer too: leaving it out would lose it without a word.
+  return value.records.every(wellFormedRecord) ? value.records : null;
 }
 
 /**

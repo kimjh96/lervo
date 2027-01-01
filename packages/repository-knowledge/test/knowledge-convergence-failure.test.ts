@@ -138,6 +138,16 @@ it("keeps an unclassified failure's identifier-shaped code and name, never its m
   expect(unclassifiedFailureCause(null)).toEqual({ code: null, name: null });
 });
 
+it("waits for a recovery only where a write may be unfinished, not for one refused before it", () => {
+  const settled = (code: string) =>
+    settledConvergenceFailureState(normalizedConvergenceFailure({ code }));
+  expect(settled("knowledge_recovery_invalid")).toBe("recovery_required");
+  expect(settled("knowledge_journal_unrecoverable")).toBe("attention_required");
+  expect(normalizedConvergenceFailure({ code: "knowledge_journal_unrecoverable" })).toBe(
+    "knowledge_journal_unrecoverable",
+  );
+});
+
 it("keeps a claim outside the stage's responsibility apart from an overlap, and never retries it", () => {
   expect(normalizedConvergenceFailure({ code: "assignment_path_outside_responsibility" })).toBe(
     "assignment_path_outside_responsibility",
