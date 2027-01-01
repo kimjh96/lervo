@@ -5,6 +5,7 @@ import {
   parsedNoCapabilityJsonObject,
   type NoCapabilityJsonUsage,
 } from "@lervo/adapter-contract";
+import { inOneOrder } from "@lervo/name-order-contract";
 
 const INVALID_RESULT = "Claude did not return a valid JSON result.";
 
@@ -17,7 +18,7 @@ function canonical(value: unknown): unknown {
   if (value !== null && typeof value === "object") {
     return Object.fromEntries(
       Object.entries(value as Record<string, unknown>)
-        .sort(([left], [right]) => left.localeCompare(right))
+        .sort(([left], [right]) => inOneOrder(left, right))
         .map(([key, item]) => [key, canonical(item)]),
     );
   }

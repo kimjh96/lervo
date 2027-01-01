@@ -41,7 +41,7 @@ Of the 79, 30 were prohibitions, and 63 stood nowhere in what the start gave or 
 ## Consequences
 
 - **The first request is larger, on purpose.** It holds what the earlier session's last request held, plus the start's text of about 25,000 tokens. In the four conversations that is 117,695, 155,152, 313,358, and 367,048 tokens, against 25,000 to 50,000 for an empty start. It is what resuming the earlier session would have held, and the next compaction brings it to the usual size.
-- **Summaries no longer fall back at a replacement.** The first summary of eight conversations replaced empty had a median of 5,029 tokens. A summary that grows ([ADR-1095](1095-ask-a-compaction-for-the-state-of-the-work-and-an-index.md)) now keeps growing across replacements. Making it stop is separate work (pli_a2d17da6).
+- **Summaries no longer fall back at a replacement.** The first summary of eight conversations replaced empty had a median of 5,029 tokens. A summary that grows ([ADR-1095](1095-ask-a-compaction-for-the-state-of-the-work-and-an-index.md)) now keeps growing across replacements. [ADR-1201](1201-leave-a-summarys-growth-to-the-open-work-it-carries.md) leaves that growth as it is, and tried the largest context a session can start with.
 - The new transcript starts at 0.5 to 3.3 MiB instead of 0.
 - A path in the summary that points into the earlier session's own directory leads nowhere once that directory is removed.
 

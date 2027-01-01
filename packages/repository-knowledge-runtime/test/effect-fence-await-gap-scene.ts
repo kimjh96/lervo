@@ -23,6 +23,7 @@ const plan = vi.hoisted(() => ({
   root: "",
   path: "",
   exactsAtEdit: -1,
+  observations: 0,
   exacts: (() => 0) as () => number,
   violations: [] as string[],
 }));
@@ -95,18 +96,6 @@ vi.mock("../src/integration-target-sync.js", async (load) => {
     ) => {
       fencedWrite("integration target synchronization");
       return actual.synchronizeIntegrationTarget(...args);
-    },
-  };
-});
-vi.mock("../src/knowledge-worker-measurement.js", async (load) => {
-  const actual = await load<typeof import("../src/knowledge-worker-measurement.js")>();
-  return {
-    ...actual,
-    recordKnowledgeWorkerMeasurement: async (
-      ...args: Parameters<typeof actual.recordKnowledgeWorkerMeasurement>
-    ) => {
-      fencedWrite("provider usage measurement");
-      return actual.recordKnowledgeWorkerMeasurement(...args);
     },
   };
 });
@@ -190,6 +179,7 @@ export function resetGap() {
     edit: null,
     fired: false,
     exactsAtEdit: -1,
+    observations: 0,
     violations: [],
   });
 }
@@ -202,6 +192,22 @@ export const git = (root: string, ...args: string[]) =>
       encoding: "utf8",
     },
   ).trim();
+
+/**
+ * What a provider answered, bound to the source it was asked about. The usage record of the call is
+ * no such write: it says what was spent, which no edit undoes, and no step reads the source from it.
+ */
+export function fenceProviderObservations(f: Awaited<ReturnType<typeof fixture>>) {
+  const { artifacts } = f.storage;
+  const put = artifacts.put.bind(artifacts);
+  vi.spyOn(artifacts, "put").mockImplementation(async (...args) => {
+    if (String(args[0]).includes('"kind":"provider_stage_observation"')) {
+      plan.observations += 1;
+      fencedWrite("provider observation");
+    }
+    return put(...args);
+  });
+}
 
 export async function converge(f: Awaited<ReturnType<typeof fixture>>, cycles: number) {
   const observation = lyingSourceObservation(f.root);

@@ -1,3 +1,4 @@
+import { inOneOrder } from "@lervo/name-order-contract";
 import type {
   DocumentNormalizationAnswerRefusedError,
   DocumentNormalizationCandidate,
@@ -161,7 +162,7 @@ function rejectItems<Item extends RejectedItem>(
       ),
     );
   }
-  return Object.fromEntries([...records].sort(([left], [right]) => left.localeCompare(right)));
+  return Object.fromEntries([...records].sort(([left], [right]) => inOneOrder(left, right)));
 }
 
 /** Adds one rejected generation per rejected candidate item, with the reviewer's bounded reasons. */

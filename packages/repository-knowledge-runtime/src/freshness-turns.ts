@@ -1,3 +1,4 @@
+import { inOneOrder } from "@lervo/name-order-contract";
 import type {
   DocumentFreshnessCandidateV1,
   DocumentFreshnessPolicy,
@@ -30,7 +31,7 @@ export function recordFreshnessTurn(
   const { [documentPath]: _earlier, ...others } = state.turns ?? {};
   const newestFirst = [
     [documentPath, at.toISOString()] as const,
-    ...Object.entries(others).sort(([, left], [, right]) => right.localeCompare(left)),
+    ...Object.entries(others).sort(([, left], [, right]) => inOneOrder(right, left)),
   ];
   state.turns = Object.fromEntries(newestFirst.slice(0, MAXIMUM_FRESHNESS_TURNS));
 }
@@ -118,8 +119,15 @@ export function freshnessSlots<Finding>(input: {
   const standby = [...input.standby];
   const startedAt = input.now().getTime();
   let standbyTaken = 0;
+  const taken: Finding[] = [];
   return {
-    next: () => queue.shift(),
+    next(): Finding | undefined {
+      const finding = queue.shift();
+      if (finding !== undefined) taken.push(finding);
+      return finding;
+    },
+    /** The findings that had a slot, asked or not. */
+    taken: () => taken,
     /** Findings that still have a slot in this cycle. */
     remaining: () => queue.length,
     othersWait: () => standby.length > 0,

@@ -51,7 +51,9 @@ function github({ runs = {}, artifacts = {}, status = null, fails = null, failed
       return { artifacts: left[url.searchParams.get("name")] ?? [] };
     if (url.pathname.endsWith("/code-quality.yml/runs")) {
       assert.equal(url.searchParams.get("status"), "failure");
-      return { workflow_runs: failed[url.searchParams.get("branch")] ?? [] };
+      const event = url.searchParams.get("event");
+      const listed = failed[url.searchParams.get("branch")] ?? [];
+      return { workflow_runs: listed.filter((run) => event === null || run.event === event) };
     }
     return known[url.pathname.split("/").at(-1)];
   };
@@ -134,7 +136,8 @@ describe("a push to main and the landing that made it", () => {
 
   it("runs the whole suite once a release candidate failed after main's last whole run", async () => {
     const at = (minutes) => new Date(Date.parse(whole.created_at) + minutes * 60_000).toISOString();
-    const failedRun = (minutes, name = "o/r") => ({
+    const failedRun = (minutes, name = "o/r", event = "workflow_dispatch") => ({
+      event,
       created_at: at(minutes),
       head_repository: { full_name: name },
     });
@@ -145,8 +148,13 @@ describe("a push to main and the landing that made it", () => {
         WHOLE_REASON.candidateFailed,
         true,
       ]);
-      // The whole run that came after it has answered, and a fork's branch is no candidate.
-      for (const run of [failedRun(-5), failedRun(5, "fork/r")])
+      // The whole run that came after it has answered, and a fork's branch is no candidate. A pull
+      // request run of the candidate fails without a job, whatever its dispatched check says.
+      for (const run of [
+        failedRun(-5),
+        failedRun(5, "fork/r"),
+        failedRun(5, "o/r", "pull_request"),
+      ])
         assert.equal((await read({ failed: { [branch]: [run] } })).status, "landed");
     }
   });

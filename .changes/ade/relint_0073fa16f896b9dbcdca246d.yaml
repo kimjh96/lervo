@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_0073fa16f896b9dbcdca246d"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "A name found in a message after its words were already on screen is marked without moving the words after it, until the conversation is opened again."

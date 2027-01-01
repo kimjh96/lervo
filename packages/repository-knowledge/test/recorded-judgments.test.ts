@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 
@@ -26,6 +26,10 @@ it.each([
   expect(await recordedJudgmentsDigest(root)).toBe(came);
   await writeFile(path, "[]");
   const written = await recordedJudgmentsDigest(root);
+  // Its readers take no link, whatever that leads to.
+  await rename(path, `${path}.moved`);
+  await symlink(`${path}.moved`, path);
+  expect(await recordedJudgmentsDigest(root)).not.toBe(written);
   await rm(path);
   await mkdir(path);
   const unread = await recordedJudgmentsDigest(root);

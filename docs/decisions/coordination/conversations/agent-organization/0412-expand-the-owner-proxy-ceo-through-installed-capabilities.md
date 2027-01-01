@@ -7,7 +7,7 @@
 
 Partially superseded by [ADR-0560](../../../foundation/0560-remove-unused-subsystems-to-harden-the-core.md): the executive action part is removed. Lervo no longer ships the `team.create` organization action, the `repository_organization_v1` effect adapter, the organization-executive command, or its product-host route. The CEO role's shell and `computer.use` capabilities stay.
 
-> **Historical statements.** The rest of this document predates the later decisions and is kept as written. These statements no longer hold:
+> **Historical statements.** The rest of this document predates the later decisions and is kept as a historical record. These statements no longer hold:
 >
 > - `CeoPolicy` and `ceo-policy.ts` were removed with the CEO evaluation (ADR-0560). Principal-mandate actions belong in `principal-decision-policy` (ADR-0453).
 > - Product-host protocol v7 and its `installed_effect` route were removed with the product host protocol (ADR-0560).
@@ -21,7 +21,11 @@ Owner equivalence must not bypass policy. Filesystem mutation, external messages
 
 ## Decision
 
-The CEO is the owner's broad operational proxy within an exact `CeoPolicy`. Its built-in role allows shell execution and requires approval for filesystem writes, network access, external messages, deployment, data mutation, and the new `computer.use` capability. Other built-in roles deny computer use unless a reviewed repository role explicitly grants it. Capability packages may require `computer.use`; provider adapters must still activate the exact MCP server or provider plugin and retain activation and use evidence.
+The CEO is the owner's broad operational proxy within an exact `CeoPolicy`.
+
+- Its built-in role allows shell execution and requires approval for filesystem writes, network access, external messages, deployment, data mutation, and the new `computer.use` capability.
+- Other built-in roles deny computer use unless a reviewed repository role explicitly grants it.
+- Capability packages may require `computer.use`; provider adapters must still activate the exact MCP server or provider plugin and retain activation and use evidence.
 
 `team.create` is an organization action. The installed `repository_organization_v1` effect adapter binds an already initialized repository to the exact organization, team ID, and team kind. The target root must appear in the executive command's explicit team-root allowlist. Conflicting existing bindings are terminal rejections. The common executive policy, effect-hash, replay, receipt, and uncertain-outcome contracts remain unchanged.
 

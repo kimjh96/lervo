@@ -2,7 +2,7 @@ import type { BigIntStats, Dirent } from "node:fs";
 import { sep } from "node:path";
 
 import { isIgnorableFilesystemMetadata, isNestedGitWorkingTree } from "./filesystem-metadata.js";
-import { inOneOrder } from "./one-order.js";
+import { inOneOrder } from "@lervo/name-order-contract";
 import type { RepositoryScanObservations } from "./scan-observations.js";
 import { RepositoryKnowledgeError } from "./types.js";
 

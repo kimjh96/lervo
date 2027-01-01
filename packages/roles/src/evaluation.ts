@@ -1,3 +1,4 @@
+import { inOneOrder } from "@lervo/name-order-contract";
 import type { RoleEvaluationResult } from "@lervo/schemas";
 import { validateSchema } from "@lervo/schemas";
 
@@ -92,7 +93,8 @@ function buildRoleEvaluationResult(input: {
       );
     }
     const evidence = [...observation.evidence].sort((left, right) =>
-      `${left.artifactId}\0${left.contentHash}`.localeCompare(
+      inOneOrder(
+        `${left.artifactId}\0${left.contentHash}`,
         `${right.artifactId}\0${right.contentHash}`,
       ),
     );

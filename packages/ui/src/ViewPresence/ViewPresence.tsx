@@ -27,7 +27,7 @@ interface Props {
   children: ReactNode;
 }
 
-/** How a view arrives: the first in place, a later one with a rise. The marks `data-enter` takes. */
+/** Which view arrives: the first, whose glass fades in, or a later one. The marks `data-enter` takes. */
 type Arrival = "first" | "changed";
 
 /**

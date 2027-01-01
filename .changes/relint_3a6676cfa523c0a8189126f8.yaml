@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_3a6676cfa523c0a8189126f8"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Record the event of an agent change that a stopped process left without one, at the next agent change."

@@ -3,7 +3,7 @@
 // for the project's agents failed. Its rows then show without speaker lines, and a later list that
 // answers names every speaker. Those lines took their whole height in one frame, under a person who
 // reads (pli_943f646f).
-/* global document, requestAnimationFrame -- handed to the page */
+/* global document, getComputedStyle, NodeFilter, requestAnimationFrame -- handed to the page */
 import assert from "node:assert/strict";
 
 import { holdOpenings } from "./held-openings.mjs";
@@ -98,8 +98,179 @@ const nameLate = (page) =>
     [AGENTS, { frames: MOUNT_FRAMES, parts: HELD_AT }],
   );
 
-export const lateNamesChecks = (theme) =>
-  STANDS.map((up) => [
+/** What each row says in the scene of the mentions: a name, and words enough after it to wrap. */
+const CALLS = "@Agent 1 has the fold and @Agent 2 reads it after. ".repeat(4);
+/**
+ * The page of one agent whose rows name others, the owner's messages among the lead's. The core's
+ * line after a joined agent's turn backs "Agent 1" alone, so its "Agent 2" called nobody.
+ */
+const callingLane = (agent) => {
+  const rows = lane(agent, ROWS).map((item, at) => ({
+    ...item,
+    ...(agent === 0 && at % 2 === 0 ? { kind: "user_message" } : {}),
+    state: "complete",
+    text: CALLS,
+  }));
+  if (agent === 0) return rows;
+  return [
+    ...rows,
+    {
+      kind: "lervo_notice",
+      itemId: `item_${agent}_judged`,
+      createdAtMs: ROWS * AGENTS + agent,
+      state: "complete",
+      code: "work_mentions",
+      parameters: { turn: "true", mention0: "agt_room_1 pli_1" },
+    },
+  ];
+};
+/** How far a letter may stand from where it was once a name is found, in px: WebKit answers a
+ * range's place in whole pixels, and the pill moved the words after a name by 4 px or more. */
+const WORD_PX = 1;
+
+/**
+ * Gives the page what reads the names in its texts: `keep` notes where every letter of the rows in
+ * view stands and answers how many names show, `compare` what became of those rows since, and `shown`
+ * how the names of every text look now.
+ */
+const readsMentions = (page) =>
+  page.evaluate(() => {
+    const texts = () =>
+      [...document.querySelectorAll('[role="log"] [data-index] p')].filter(
+        (text) => text.textContent.includes("@Agent 1") && text.closest("[data-leaving]") === null,
+      );
+    // Where every letter stands in its own text, whatever nodes hold it.
+    const places = (text) => {
+      const from = text.getBoundingClientRect();
+      const walk = document.createTreeWalker(text, NodeFilter.SHOW_TEXT);
+      const found = [];
+      for (let node = walk.nextNode(); node !== null; node = walk.nextNode())
+        for (let at = 0; at < node.length; at += 1) {
+          // A space draws nothing: only where its box starts changes as the name leaves its run.
+          if (node.data[at] === " ") continue;
+          const range = document.createRange();
+          range.setStart(node, at);
+          range.setEnd(node, at + 1);
+          const { left, top } = range.getBoundingClientRect();
+          found.push([left - from.left, top - from.top]);
+        }
+      return found;
+    };
+    const namesIn = (shown) =>
+      shown.flatMap((text) =>
+        [...text.querySelectorAll("span")]
+          .filter((span) => /^@Agent \d$/u.test(span.textContent))
+          .map((span) => {
+            const look = getComputedStyle(span);
+            return {
+              plain: look.color === getComputedStyle(text).color,
+              room: parseFloat(look.paddingInlineStart) + parseFloat(look.marginInlineStart),
+              heavier: look.fontWeight !== getComputedStyle(text).fontWeight,
+              unsent: span.dataset.unsent !== undefined,
+              ringed: look.boxShadow !== "none",
+              filled: look.backgroundColor !== "rgba(0, 0, 0, 0)",
+            };
+          }),
+      );
+    let rows = [];
+    let before = [];
+    const keep = () => {
+      const view = document.querySelector('[role="log"]').getBoundingClientRect();
+      rows = texts().filter((text) => {
+        const { top, bottom } = text.getBoundingClientRect();
+        return bottom > view.top && top < view.bottom;
+      });
+      before = rows.map(places);
+      return namesIn(rows).length;
+    };
+    const compare = (word) => {
+      const went = rows.flatMap((text, row) =>
+        places(text).map(([left, top], at) => ({
+          px: Math.max(Math.abs(left - before[row][at][0]), Math.abs(top - before[row][at][1])),
+          row,
+          at,
+        })),
+      );
+      return {
+        rows: rows.length,
+        stayed: rows.every((text) => text.isConnected),
+        moved: went.filter(({ px }) => px > word).length,
+        farthest: went.reduce((most, each) => (each.px > most.px ? each : most), { px: 0 }),
+        late: namesIn(rows),
+      };
+    };
+    globalThis.__mentions = { keep, compare, shown: () => namesIn(texts()) };
+  });
+
+/**
+ * Opens a room whose list of agents failed and whose rows name agents, then brings the names, and
+ * opens the room again. Answers how many letters of the rows in view stand elsewhere in their text
+ * once the names are found, the letter that went farthest, and how the names look then and when
+ * opened again. Only the rows in view count: on a slow machine older rows still land above them, a
+ * row out of view leaves the page, where its letters have no place, and one that comes then shows its
+ * names as a conversation opened again does.
+ */
+async function findLate(page, theme) {
+  const lanes = Array.from({ length: AGENTS }, (_, agent) => callingLane(agent));
+  await readsMentions(page);
+  await page.evaluate(
+    ([mode, brought]) => {
+      const driver = globalThis.__mainArea;
+      driver.open(mode);
+      driver.awaitNames();
+      driver.bringLanes(brought);
+      driver.failNames();
+    },
+    [theme, lanes],
+  );
+  await settle(page);
+  const early = await page.evaluate(() => globalThis.__mentions.keep());
+  await page.evaluate((count) => globalThis.__mainArea.nameLanes(count), lanes.length);
+  await settle(page);
+  const found = await page.evaluate((word) => globalThis.__mentions.compare(word), WORD_PX);
+  await page.evaluate((mode) => globalThis.__mainArea.show("start", mode), theme);
+  await settle(page);
+  await page.evaluate(
+    ([mode, brought]) => {
+      globalThis.__mainArea.open(mode);
+      globalThis.__mainArea.bringLanes(brought);
+    },
+    [theme, lanes],
+  );
+  await settle(page);
+  return { ...found, early, again: await page.evaluate(() => globalThis.__mentions.shown()) };
+}
+
+const mentionsKeepTheirPlace = (theme) => [
+  `a mention found after its text was painted moves no word until it is opened again, in ${theme}`,
+  async (page) => {
+    const { late, again, ...seen } = await findLate(page, theme);
+    const { rows, stayed, early, moved } = seen;
+    const told = `${theme}: ${JSON.stringify({ ...seen, late: late.slice(0, 3), again: again.slice(0, 3) })}`;
+    assert.ok(
+      rows >= LEAST_ROWS && early === 0 && late.length >= rows,
+      `${told}: nothing to judge`,
+    );
+    assert.ok(
+      late.some(({ unsent }) => unsent),
+      `${told}: no name that called nobody`,
+    );
+    assert.ok(stayed, `${told}: a row in view left the list`);
+    assert.equal(moved, 0, `${told}: letters stand elsewhere`);
+    for (const { plain, room, heavier, filled, ringed } of late)
+      assert.ok(
+        !plain && room === 0 && !heavier && filled && !ringed,
+        `${told}: not the pill that takes no room`,
+      );
+    assert.ok(again.length > 0, `${told}: no name when opened again`);
+    for (const { room, heavier, filled } of again)
+      assert.ok(room > 0 && heavier && filled, `${told}: not the pill when opened again`);
+  },
+];
+
+export const lateNamesChecks = (theme) => [
+  mentionsKeepTheirPlace(theme),
+  ...STANDS.map((up) => [
     `names that come after their list failed open their lines, ${up} px above the end, in ${theme}`,
     async (page) => {
       await standAbove(page, theme, up);
@@ -117,4 +288,5 @@ export const lateNamesChecks = (theme) =>
         `${told}: the lines were not on their way halfway through`,
       );
     },
-  ]);
+  ]),
+];

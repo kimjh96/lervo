@@ -1,3 +1,4 @@
+import { inOneOrder } from "@lervo/name-order-contract";
 import type { EventEnvelope } from "@lervo/schemas";
 
 import {
@@ -49,7 +50,7 @@ export class KnowledgeGraphRelationBuilder {
 
   result(): KnowledgeGraphRelation[] {
     return [...this.relations.values()]
-      .sort((left, right) => left.relationId.localeCompare(right.relationId))
+      .sort((left, right) => inOneOrder(left.relationId, right.relationId))
       .map((relation) => structuredClone(relation));
   }
 }

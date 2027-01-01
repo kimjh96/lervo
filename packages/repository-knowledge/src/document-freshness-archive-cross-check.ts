@@ -1,3 +1,5 @@
+import { inOneOrder } from "@lervo/name-order-contract";
+
 import type { DocumentFreshnessEvidenceItem } from "./document-freshness-candidate.js";
 import type {
   DocumentFreshnessArchivePlan,
@@ -43,7 +45,7 @@ export function buildDocumentFreshnessArchiveCrossCheckInput(input: {
   const evidence = [...input.evidence]
     .sort((left, right) =>
       left.path === right.path
-        ? left.hash.localeCompare(right.hash)
+        ? inOneOrder(left.hash, right.hash)
         : left.path < right.path
           ? -1
           : 1,

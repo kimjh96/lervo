@@ -1,6 +1,8 @@
 import { readFile, readdir } from "node:fs/promises";
 import { basename, relative, resolve, sep } from "node:path";
 
+import { inOneOrder } from "../../../packages/name-order-contract/src/index.mjs";
+
 // ADR-0455: platform vocabulary may only grow inside its adapter packages and prefixed files.
 export const platformBoundaryRules = [
   {
@@ -42,7 +44,7 @@ async function sourceFilesBelow(directory) {
     });
   }
   const files = [];
-  for (const entry of entries.toSorted((left, right) => left.name.localeCompare(right.name))) {
+  for (const entry of entries.toSorted((left, right) => inOneOrder(left.name, right.name))) {
     if (entry.isSymbolicLink()) continue;
     const path = resolve(directory, entry.name);
     if (entry.isDirectory()) files.push(...(await sourceFilesBelow(path)));
@@ -61,7 +63,7 @@ async function scannedSourceFiles(repositoryRoot) {
       if (error?.code === "ENOENT") continue;
       throw new Error(`Could not list ${layer} for the platform boundary scan.`, { cause: error });
     }
-    for (const entry of packages.toSorted((left, right) => left.name.localeCompare(right.name))) {
+    for (const entry of packages.toSorted((left, right) => inOneOrder(left.name, right.name))) {
       if (!entry.isDirectory()) continue;
       const sourceRoot = resolve(repositoryRoot, layer, entry.name, "src");
       for (const path of await sourceFilesBelow(sourceRoot)) {

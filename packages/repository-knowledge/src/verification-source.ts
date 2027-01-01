@@ -1,3 +1,4 @@
+import { inOneOrder } from "@lervo/name-order-contract";
 import type { EventEnvelope, VerificationResult, VerificationSuite } from "@lervo/schemas";
 import type { ArtifactStore, EventStore } from "@lervo/storage-contract";
 import {
@@ -118,7 +119,7 @@ async function collectVerifiedResults(
     sources.push(source);
   }
   return {
-    sources: sources.sort((left, right) => left.path.localeCompare(right.path)),
+    sources: sources.sort((left, right) => inOneOrder(left.path, right.path)),
     omittedCount,
   };
 }

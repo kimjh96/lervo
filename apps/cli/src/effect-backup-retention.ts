@@ -1,6 +1,8 @@
 import { readdir, rename, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 
+import { inOneOrder } from "@lervo/name-order-contract";
+
 import { errorCode } from "./command-error-output.js";
 import { backupsRoot, isBackupId, readManifest } from "./effect-backup-manifest.js";
 
@@ -101,7 +103,7 @@ export async function pruneBackups(repositoryRoot: string, now: Date): Promise<v
       // An unreadable backup is kept for inspection rather than deleted blindly.
     }
   }
-  manifests.sort((left, right) => right.createdAt.localeCompare(left.createdAt));
+  manifests.sort((left, right) => inOneOrder(right.createdAt, left.createdAt));
   const movedSeen = new Set<string>();
   for (const [index, item] of manifests.entries()) {
     const supersededTree = item.moved && movedSeen.has(item.effect);

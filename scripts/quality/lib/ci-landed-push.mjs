@@ -65,14 +65,19 @@ async function recentWholeRun({ api, repository, now }) {
   return recent && run.path === CODE_QUALITY_PATH && run.conclusion === "success" ? run : null;
 }
 
+/** How release preparation starts the check of the candidate it made. */
+const CANDIDATE_CHECK_EVENT = "workflow_dispatch";
+
 /**
  * Whether a release candidate failed its own whole run since `main` passed its last one. Each push
- * prepares the next candidate, so a break the selections missed would fail one after another.
+ * prepares the next candidate, so a break the selections missed would fail one after another. Only
+ * the run that preparation dispatched checks a candidate: the pull request run that GitHub records
+ * beside it fails without starting a job.
  */
 async function candidateFailedSince({ api, repository, wholeRun }) {
   for (const branch of RELEASE_CANDIDATE_BRANCHES) {
     const { workflow_runs: failed } = await api(
-      `repos/${repository}/actions/workflows/${CODE_QUALITY_WORKFLOW}/runs?branch=${encodeURIComponent(branch)}&status=failure&per_page=${PAGE_SIZE}`,
+      `repos/${repository}/actions/workflows/${CODE_QUALITY_WORKFLOW}/runs?branch=${encodeURIComponent(branch)}&event=${CANDIDATE_CHECK_EVENT}&status=failure&per_page=${PAGE_SIZE}`,
     );
     const since = failed.some(
       (run) =>

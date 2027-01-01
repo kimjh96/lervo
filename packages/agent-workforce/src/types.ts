@@ -299,9 +299,24 @@ export interface WorkforceEvent {
   occurredAt: string;
   actorAgentId: string | null;
   payload: Record<string, boolean | number | string | null | string[]>;
+  /**
+   * 32 hexadecimal digits that name this event wherever it is recorded, present when it can be
+   * handed over again after a process ended. A recorder that already holds it adds nothing.
+   */
+  identity?: string;
 }
 
+/**
+ * Records a workforce event. Under `any_event`, the default, it can be handed the event of an
+ * earlier change that ended midway before the event of its own.
+ */
 export type WorkforceEventRecorder = (event: WorkforceEvent) => void | Promise<void>;
+
+/**
+ * What a recorder takes: any event under its identity, or only the event of its own change, which
+ * the caller records under a receipt and reconciles itself.
+ */
+export type WorkforceEventRecording = "any_event" | "caller_receipt";
 
 export class AgentWorkforceError extends Error {
   /** What stands in the way and what to do about it, when trying again alone cannot succeed. */
@@ -310,6 +325,7 @@ export class AgentWorkforceError extends Error {
   constructor(
     readonly code:
       | "agent_invalid"
+      | "agent_event_unknown"
       | "agent_suspended"
       | "agent_instruction_budget"
       | "agent_not_found"

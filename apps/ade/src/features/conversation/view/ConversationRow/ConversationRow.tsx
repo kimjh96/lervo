@@ -13,7 +13,8 @@ import { sameFields } from "../same-fields";
 
 interface RowProps {
   item: ConversationItem;
-  /** The row's index in the virtual list. */
+  /** The row's name in the list, and its index there. */
+  row: string;
   at: number;
   lies: RowLies;
   /** How far a row that lies apart stands from where the flow of those in view starts. */
@@ -66,6 +67,7 @@ export const ConversationRow = memo(function ConversationRow(props: RowProps) {
       opens={props.opens}
     >
       <RowItem
+        row={props.row}
         item={props.item}
         reads={props.reads}
         history={props.history}

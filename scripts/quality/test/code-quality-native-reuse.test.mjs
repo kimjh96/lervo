@@ -17,11 +17,12 @@ const workflow = parse(
 const reuseJob = workflow.jobs["native-runtime-reuse"];
 const buildJob = workflow.jobs["native-runtime"];
 const consumerJob = workflow.jobs["release-artifacts"];
-// Only these paths decide the native input key, so the fixture copies them and nothing else.
+// What decides the native input key, and what the lookup itself loads; nothing else is copied.
 const fixturePaths = [
   "scripts/distribution/native-runtime-reuse.mjs",
   "scripts/distribution/lib",
   "scripts/shared",
+  "packages/name-order-contract/src",
   "packages/cas/native",
   "packages/cas/scripts",
   "packages/filesystem-durability/native",

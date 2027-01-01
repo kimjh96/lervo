@@ -12,6 +12,7 @@ import {
   type ModelTier,
   type WorkforceAgent,
 } from "@lervo/agent-workforce";
+import { inOneOrder } from "@lervo/name-order-contract";
 import { lervoAgentIds, loadConvergenceDelegation } from "@lervo/repository-knowledge-runtime";
 import { roleCatalog, RoleContractError } from "@lervo/roles";
 import { RepositoryRegistryError } from "@lervo/repository-registry";
@@ -125,7 +126,7 @@ async function answer(command: string, arguments_: Record<string, unknown>): Pro
     // The sidebar lists agents in the order they were hired.
     const agents = (await listAgents(root, { readOnly: true }))
       .filter((agent) => agent.status !== "retired")
-      .toSorted((left, right) => left.createdAt.localeCompare(right.createdAt));
+      .toSorted((left, right) => inOneOrder(left.createdAt, right.createdAt));
     const lervos = lervoAgentIds(agents, await delegationOf(root));
     const offered = hostedProviderModels(defaultHostedProvider);
     // Most capable first, as the profile's menu lists them.

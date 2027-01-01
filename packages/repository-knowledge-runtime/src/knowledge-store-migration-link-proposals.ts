@@ -1,6 +1,7 @@
 // pli_b0304b57: links in the owner's own documents to files a local store migration moved. Lervo
 // never rewrites them (invariant 5): it stores one proposal per document, and the owner's list
 // shows those still waiting as one item.
+import { inOneOrder } from "@lervo/name-order-contract";
 import {
   canonicalJson,
   rewriteKnowledgeLinks,
@@ -16,6 +17,7 @@ import {
 import { readBlobs, treeEntries } from "./knowledge-store-migration-git.js";
 import { readKnowledgeStoreMigrationPlan } from "./knowledge-store-migration-records.js";
 import {
+  DOCUMENT_PROPOSAL_EVENT,
   checkoutDigest,
   documentProposalDeclined,
   documentProposalEventId,
@@ -47,7 +49,7 @@ export async function proposeLinkRewrites(
   const stored = readKnowledgeStore(storage);
   const changes: { itemId: string; kind: "document_proposal"; contentHash: string }[] = [];
   const contents = new Map<string, Uint8Array>();
-  const events: { type: "knowledge.proposal.recorded"; payload: Record<string, unknown> }[] = [];
+  const events: { type: typeof DOCUMENT_PROPOSAL_EVENT; payload: Record<string, unknown> }[] = [];
   const proposed: string[] = [];
   for (const entry of entries) {
     const before = blobs.get(entry.blob);
@@ -73,7 +75,7 @@ export async function proposeLinkRewrites(
     contents.set(sha256(encoded), encoded);
     changes.push({ itemId, kind: "document_proposal", contentHash: sha256(encoded) });
     events.push({
-      type: "knowledge.proposal.recorded",
+      type: DOCUMENT_PROPOSAL_EVENT,
       payload: {
         projectId: storage.manifest.projectId,
         proposalId: documentProposalEventId(itemId),
@@ -130,7 +132,7 @@ export async function waitingLinkProposals(
   const linked = new Set(plan.inboundLinks.map((link) => link.document));
   const waiting = proposals
     .filter((proposal) => proposal.pending && linked.has(proposal.path))
-    .sort((left, right) => left.storedAt.localeCompare(right.storedAt));
+    .sort((left, right) => inOneOrder(left.storedAt, right.storedAt));
   if (waiting.length === 0) return null;
   return {
     planId: plan.planId,

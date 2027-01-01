@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import ts from "typescript";
 
+import { inOneOrder } from "../../packages/name-order-contract/src/index.mjs";
 import { productionSources } from "./check-code-convention.mjs";
 import { FUNCTION_LENGTH_BASELINE } from "./lib/function-length-baseline.mjs";
 
@@ -93,7 +94,7 @@ async function main() {
         if (lines > FUNCTION_LINE_LIMIT) long.set(key, lines);
     }
     const functions = Object.fromEntries(
-      [...long].sort(([left], [right]) => left.localeCompare(right)),
+      [...long].sort(([left], [right]) => inOneOrder(left, right)),
     );
     await writeFile(
       resolve(root, FUNCTION_LENGTH_BASELINE),

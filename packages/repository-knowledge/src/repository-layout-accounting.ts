@@ -1,3 +1,5 @@
+import { inOneOrder } from "@lervo/name-order-contract";
+
 import { stableId } from "./integrity.js";
 import type { RepositoryLayoutCandidates } from "./repository-layout-candidates.js";
 import { RepositoryKnowledgeError } from "./types.js";
@@ -71,7 +73,7 @@ export function accountRepositoryLayoutCandidates(input: {
           destination: item.toPath,
         };
       }),
-  ].sort((a, b) => a.path.localeCompare(b.path));
+  ].sort((a, b) => inOneOrder(a.path, b.path));
   assertRepositoryLayoutCandidateAccounting({
     candidates: [
       ...candidates.map((item) => item.source.path),

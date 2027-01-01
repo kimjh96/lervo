@@ -12,6 +12,7 @@ import { adeMotionPlugin } from "./scripts/quality/lib/eslint-ade-motion-rule.mj
 import { componentFolderPlugin } from "./scripts/quality/lib/eslint-component-folder-rule.mjs";
 import { designSystemPlugin } from "./scripts/quality/lib/eslint-design-system-rule.mjs";
 import { jsxLiteralPlugin } from "./scripts/quality/lib/eslint-jsx-literal-rule.mjs";
+import { oneOrderPlugin } from "./scripts/quality/lib/eslint-one-order-rule.mjs";
 import { providerSchemaPlugin } from "./scripts/quality/lib/eslint-provider-schema-any-rule.mjs";
 import { publicEntryPlugin } from "./scripts/quality/lib/eslint-public-entry-rule.mjs";
 
@@ -290,6 +291,15 @@ export default defineConfig(
     rules: {
       "lervo/require-caught-error-cause": "error",
     },
+  },
+  {
+    // ADR-1178: a screen follows the language of the person who reads it; everything else gives one
+    // answer in every process.
+    name: "lervo/one-order",
+    files: ["apps/*/src/**/*.ts", "packages/*/src/**/*.ts", "scripts/**/*.mjs"],
+    ignores: ["apps/ade/**", "packages/ui/**", "**/test/**"],
+    plugins: { "lervo-one-order": oneOrderPlugin },
+    rules: { "lervo-one-order/name-the-locale": "error" },
   },
   {
     // ADR-0608: an `any` value may not stand where a provider output schema is expected. The rule
