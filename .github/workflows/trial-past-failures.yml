@@ -1,0 +1,107 @@
+name: Trial of past failures
+
+# A trial of ADR-1183, step 3, on failures of the last two weeks (pli_2daba744). It runs only on its
+# own branch, which never merges, and no check, landing, or release waits for it.
+on:
+  push:
+    branches: [noel/trial-past-failures]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: trial-past-failures
+  cancel-in-progress: true
+
+jobs:
+  past:
+    name: Past failure ${{ matrix.head }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      # People wait for the other runners.
+      max-parallel: 2
+      matrix:
+        include:
+          - head: fe9ded1b57f7a0884a6ba189e8b91751f15e7c04
+            base: d6c8eef49ee5ed05f5d91a4ce60c9bb5adad0878
+            files: apps/ade/test/jump-to-latest.test.ts
+          - head: c8540fffc427710d7c3e3551d71b24d69eb5b6bb
+            base: c7d6d97504aa405ccc822a5ffb5010cb01407a63
+            files: apps/cli/test/work-move.test.ts
+          - head: 0e32624064b39e0786bacf13a121f632b5abaa9f
+            base: 5cf869dbca31671dc3812ca174d50d03e3e58a1b
+            files: apps/cli/test/work-move.test.ts
+          - head: 9f2b63c2fa99e781df91d7b2f35617918ba4350a
+            base: d81ae18d72f92b3615034f0205dbe94b29480fc9
+            files: apps/cli/test/terminal-turn-end-deadline-steps.test.ts
+          - head: 18d6fd66908322fdad58aedf997a4b731b761f75
+            base: 08abc2095962fe657eecd78b6391e813fa318327
+            files: apps/cli/test/terminal-batch-ending.test.ts
+          - head: f7dc55cd962d39fe682a4f3deef7a2adf77652a4
+            base: aa2e863e4054245bd44786b054079780787eb3e0
+            files: packages/repository-knowledge-runtime/test/document-freshness-cross-check.test.ts packages/repository-knowledge-runtime/test/document-freshness-fixtures.test.ts packages/repository-knowledge-runtime/test/freshness-preparation.test.ts packages/repository-knowledge/test/document-freshness-answers.test.ts
+          - head: e4c9800611c09dac40d6aa860172fde5b078da7e
+            base: 8f6e3c2fda2e3a5aa648f59590e74babf9923915
+            files: packages/repository-knowledge-runtime/test/terminal-skill-stop-seen.test.ts
+          - head: fa1ee82010c04782ba0a04b6a3740d173f431380
+            base: f331c08b3cce96a165d405473b1ca04fa6be8b82
+            files: packages/adapter-claude/test/hosted-transcript-since.test.ts packages/adapter-claude/test/hosted-transcript.test.ts packages/repository-knowledge/test/terminal-hook-coverage.test.ts
+    env:
+      HEAD: ${{ matrix.head }}
+      BASE: ${{ matrix.base }}
+      FILES: ${{ matrix.files }}
+    steps:
+      - name: Check out the trial
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          # Unauthenticated manifest read, not the Actions token (ADR-0718).
+          token: ""
+          node-version: 22.13.0
+          package-manager-cache: false
+      - name: Set up pnpm
+        uses: pnpm/action-setup@d15e628ca66d93ee5f352c71671a7bc6a97af5c9 # v6.0.8
+      - name: Configure Git identity for repository fixtures
+        run: |
+          git config --global user.name "Lervo CI"
+          git config --global user.email "ci@lervo.invalid"
+          git config --global init.defaultBranch main
+      - name: Keep the scripts beside the checkout
+        run: |
+          mkdir -p "${RUNNER_TEMP}/trial/packages"
+          cp -R scripts "${RUNNER_TEMP}/trial/scripts"
+          cp -R packages/name-order-contract "${RUNNER_TEMP}/trial/packages/"
+      - name: Run the files three times on each side
+        env:
+          npm_config_verify_deps_before_run: "false"
+        run: |
+          set -eu
+          trial="${RUNNER_TEMP}/trial"
+          for commit in "$BASE" "$HEAD"; do
+            git cat-file -e "${commit}^{commit}" 2>/dev/null || git fetch --quiet --no-tags origin "$commit"
+            git checkout --quiet --force --detach "$commit"
+            git clean -fdxq -e node_modules
+            pnpm install --frozen-lockfile
+            pnpm build
+            node "$trial/scripts/quality/past-overlay.mjs" "$trial" .
+            node "$trial/scripts/quality/past-run.mjs" "${RUNNER_TEMP}/past" "$commit" $FILES
+          done
+      - name: Mark the failures
+        run: node scripts/quality/past-mark.mjs "${RUNNER_TEMP}/past" "$BASE" "$HEAD" $FILES
+      - name: Publish the result
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: trial-past-${{ matrix.head }}
+          path: |
+            ${{ runner.temp }}/past
+            !${{ runner.temp }}/past/*/*/spool
+            !${{ runner.temp }}/past/*/*/functions-spool
+          if-no-files-found: ignore
+          retention-days: 7
