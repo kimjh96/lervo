@@ -9,7 +9,7 @@ import { parse } from "yaml";
 import { listKnowledgeArtifactPaths, shardedKnowledgeArtifactPath } from "./artifact-paths.js";
 import { MAINTAINED_INSTRUCTION_BRIDGE } from "./instruction-bridge-record.js";
 import { sha256, stableId } from "./integrity.js";
-import { lintGenerations } from "./generated-output-lint.js";
+import { lintGenerations, type LintedGeneration } from "./generated-output-lint.js";
 import { lintKnowledgeStoreMode } from "./knowledge-store-lint.js";
 import {
   assertNoKnowledgeMaterializationTransaction,
@@ -364,17 +364,12 @@ const GENERATION_MANIFEST_MESSAGES = {
     "No applied structural knowledge generation exists. Git ignores generated knowledge, so a fresh clone starts here: run `lervo migrate knowledge`.",
 } as const;
 
-interface GenerationManifest {
-  sourceSnapshotId: string;
-  outputs: Array<{ path: string; contentHash: string }>;
-}
-
 /** Reads the generation manifests, and reports one that is absent, unsafe or unreadable. */
 async function lintGenerationManifests(
   root: string,
   issues: KnowledgeLintIssue[],
-): Promise<GenerationManifest[]> {
-  const manifests: GenerationManifest[] = [];
+): Promise<LintedGeneration[]> {
+  const manifests: LintedGeneration[] = [];
   let manifestFound = false;
   for (const path of [structuralManifestPath, legacyStructuralManifestPath]) {
     try {
@@ -384,7 +379,7 @@ async function lintGenerationManifests(
       try {
         const value = JSON.parse(
           await readFile(resolve(root, path), "utf8"),
-        ) as Partial<GenerationManifest>;
+        ) as Partial<LintedGeneration>;
         if (
           typeof value.sourceSnapshotId !== "string" ||
           !Array.isArray(value.outputs) ||
@@ -393,7 +388,7 @@ async function lintGenerationManifests(
           )
         )
           throw new Error();
-        manifests.push(value as GenerationManifest);
+        manifests.push(value as LintedGeneration);
       } catch {
         issues.push({
           code: "invalid_generation_manifest",

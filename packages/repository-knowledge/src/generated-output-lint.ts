@@ -67,6 +67,9 @@ async function lintGeneratedOutputs(input: {
   }
 }
 
+/** The part of a generation manifest that the lint checks and judges by. */
+export type LintedGeneration = Pick<GenerationManifest, "sourceSnapshotId" | "outputs">;
+
 /**
  * Judges the generation of the current sources, or says that none is. Where the caller asks for
  * every generation, also tells whether the outputs of each are as written.
@@ -75,7 +78,7 @@ export async function lintGenerations(input: {
   root: string;
   policy: RepositoryKnowledgePolicy;
   scan: Parameters<typeof repositoryKnowledgePublicationSnapshotId>[0];
-  manifests: ReadonlyArray<GenerationManifest>;
+  manifests: readonly LintedGeneration[];
   issues: KnowledgeLintIssue[];
   asksEveryGeneration: boolean;
   knownHashes: ReadonlyMap<string, string> | undefined;
@@ -107,7 +110,7 @@ export async function lintGenerations(input: {
 async function everyGeneratedOutputHolds(input: {
   root: string;
   policy: RepositoryKnowledgePolicy;
-  manifests: ReadonlyArray<GenerationManifest>;
+  manifests: readonly LintedGeneration[];
   knownHashes: ReadonlyMap<string, string> | undefined;
 }): Promise<boolean> {
   const { root, policy, manifests, knownHashes } = input;

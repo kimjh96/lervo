@@ -200,7 +200,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/lint-query.ts",
-      "contentHash": "sha256:4b5db1ba0618b5132741bdb57166a3a084aeacb42fab22b9da7508a2ebfd14b9",
+      "contentHash": "sha256:24c245475a7c41a07a42cebe7cdbb8ee7e940efca34d6ef617dbe64bd58636e0",
       "responsibility": "Repository knowledge lifecycle lint",
       "rationale": "Queries, publication access, drift, the one scan and its text facts (lint-scan.ts, ADR-1107, ADR-1150), Git histories and staleness judgments (lint-git-history.ts), generated outputs, and stored knowledge (ADR-1058) were extracted; evidence is only handed on (ADR-1177). The rest validates layout, normalization, and lineage and composes the parts, store mode included (ADR-0687, ADR-1191). Layout lint maps blocking findings to errors and capacity ones to warnings (ADR-0583).",
       "disposition": "cohesive"
