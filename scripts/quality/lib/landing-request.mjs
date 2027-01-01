@@ -6,6 +6,7 @@ import { GitHubCallError } from "./ci-github-rest.mjs";
 import { MAIN_BRANCH } from "./ci-main-moved.mjs";
 import { setAsideOutcome } from "./landing-alone.mjs";
 import { approvalRefusal } from "./landing-approval.mjs";
+import { MERGEABLE } from "./landing-merge-state.mjs";
 import {
   failedLookLine,
   landingOutcome,
@@ -15,13 +16,13 @@ import {
 } from "./landing-notices.mjs";
 import {
   isWorkRecord,
+  landingNumber,
   parseRequest,
   queueOf,
   requestDescription,
   urgentDescription,
 } from "./landing-queue.mjs";
 import { requeue } from "./landing-requeue.mjs";
-import { MERGEABLE } from "./landing-step.mjs";
 import { CANCELLED_RUN, PASSED_RUN, RUN_ENDED } from "./landing-verdict.mjs";
 import { awaitsText, requestBeforeText, textBranch, writeText } from "./landing-workflow-text.mjs";
 
@@ -59,14 +60,14 @@ async function refusalOf({ github, readApproval, number, head, review, urgent, l
 
 /**
  * Where the asked head stands: an outcome once its requester has to act, or null while it waits in
- * `queue`. `heard` is the landing whose failure the requester knew when asking.
+ * `queue`. `heard` is the run whose failure the requester knew when asking.
  */
 async function settled({ github, queue, number, head, heard, now }) {
   const waits = queue.requests.find((entry) => entry.number === number && entry.head === head);
   if (waits) {
     const { awaitsMain } = waits;
     if (awaitsMain === undefined || awaitsMain === heard) return null;
-    return setAsideOutcome({ github, number: awaitsMain, now: now() });
+    return setAsideOutcome({ github, runId: awaitsMain, now: now() });
   }
   const pullRequest = await github.pullRequest(number);
   if (pullRequest.merged) return landingOutcome("landed", { number });
@@ -124,7 +125,7 @@ export function landingTurns({ github, readApproval, log, now = Date.now }) {
       );
       const heard = standing?.awaitsMain;
       if (heard !== undefined) {
-        const { code, text } = await setAsideOutcome({ github, number: heard, now: now() });
+        const { code, text } = await setAsideOutcome({ github, runId: heard, now: now() });
         log(`${code}: ${text}`);
       }
       return { state: { number, head, heard }, pauseMs: 0 };
@@ -137,7 +138,7 @@ export function landingTurns({ github, readApproval, log, now = Date.now }) {
         pauseMs: LOOK_MS,
       });
       try {
-        const queue = queueOf(await github.openPullRequests());
+        const queue = queueOf(await github.openPullRequests(), await github.loneBranches());
         const outcome = await settled({ github, queue, number, head, heard, now });
         if (outcome) {
           if (texts < TEXTS_LIMIT && (await askedWithText({ github, number, head, log }))) {
@@ -158,8 +159,12 @@ export function landingTurns({ github, readApproval, log, now = Date.now }) {
         const [landing] = queue.landings;
         const times = MERGEABLE.has(landing?.mergeState) ? ready + 1 : 0;
         if (times >= READY_LOOKS_LIMIT)
-          return { outcome: landingOutcome("notMerged", { landing: landing.number, times }) };
-        log(waitsLine({ landing: landing?.number, waiting: queue.requests.length }));
+          return {
+            outcome: landingOutcome("notMerged", { landing: landingNumber(landing), times }),
+          };
+        log(
+          waitsLine({ landing: landing && landingNumber(landing), waiting: queue.requests.length }),
+        );
         return next({ ready: times });
       } catch (error) {
         const times = failed + 1;

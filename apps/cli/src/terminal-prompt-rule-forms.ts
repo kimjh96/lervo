@@ -4,7 +4,6 @@
 // empties the context as far as Lervo can tell, a prompt that ended with no such rule is recorded
 // too, so the emptying is known. The rules are left for the observer first, as every other delivery
 // is (ADR-0931), when the provider's transcript can show them.
-import { openKnowledgeStoreStorage } from "@lervo/project-storage";
 import { sha256, type TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 import {
   knowledgeStoreWritable,
@@ -17,6 +16,7 @@ import type { LoadedEveryReplyEnding } from "./terminal-every-reply-rules.js";
 import { leaveForObservation } from "./terminal-knowledge-observation-wait.js";
 import { contextResets, knowledgeObservable } from "./terminal-knowledge-reading.js";
 import { readTerminalKnowledgeSession } from "./terminal-knowledge-session.js";
+import { openHookKnowledgeStore } from "./terminal-kept-knowledge-stores.js";
 
 export async function recordPromptRuleForms(input: {
   evidenceRoot: string;
@@ -41,7 +41,7 @@ export async function recordPromptRuleForms(input: {
           input.providerSessionId,
         )
       ).contextStartedAt;
-  const storage = await openKnowledgeStoreStorage(input.evidenceRoot);
+  const storage = await openHookKnowledgeStore(input.evidenceRoot);
   try {
     if (!knowledgeStoreWritable(storage) || !ruleDeliveryFormWritable(storage)) return;
     const turnDigest = sha256(`${input.providerSessionId}\0prompt:${input.occurredAt}`);

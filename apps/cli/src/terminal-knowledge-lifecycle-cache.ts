@@ -3,6 +3,12 @@ import { randomUUID } from "node:crypto";
 import { lstat, mkdir, open, readFile, rename, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 
+import {
+  answerStandsApartFromCode,
+  revisionApartFromCode,
+  type AnswerApartFromCode,
+} from "@lervo/repository-knowledge";
+
 import { inspectedMoment, type CapturedMoment, type InspectedMoment } from "./inspected-moment.js";
 import type { TerminalLifecycleInspection } from "./terminal-hook-contract.js";
 import { readCliPackageVersion } from "./version-command.js";
@@ -18,6 +24,11 @@ interface TerminalKnowledgeLifecycleCache {
   unrevisedInputsDigest?: string;
   /** When a review date changes the advisories; absent when none does (ADR-1180). */
   holdsUntil?: string;
+  /**
+   * What the entry rests on besides code (ADR-1191), with the revision apart from code it was made
+   * for. Absent when the text of some code file could change it.
+   */
+  apartFromCode?: AnswerApartFromCode & { revision: string };
   issues: LifecycleIssue[];
   /** Agent-owned document drift attention (ADR-0464); never gates lifecycle status. */
   advisories?: LifecycleIssue[];
@@ -76,6 +87,26 @@ function validIssue(value: unknown): value is LifecycleIssue {
   );
 }
 
+function validApartFromCode(
+  value: unknown,
+): value is NonNullable<TerminalKnowledgeLifecycleCache["apartFromCode"]> {
+  const apart = value as Partial<
+    NonNullable<TerminalKnowledgeLifecycleCache["apartFromCode"]>
+  > | null;
+  if (apart === null || typeof apart !== "object") return false;
+  const { revision, readPaths, outdatedBy, settledAnswers } = apart;
+  return (
+    typeof revision === "string" &&
+    HASH.test(revision) &&
+    typeof settledAnswers === "string" &&
+    HASH.test(settledAnswers) &&
+    Array.isArray(readPaths) &&
+    readPaths.every((path) => typeof path === "string") &&
+    (outdatedBy === null ||
+      (typeof outdatedBy?.path === "string" && HASH.test(outdatedBy.contentHash)))
+  );
+}
+
 function validateCache(value: unknown): TerminalKnowledgeLifecycleCache | null {
   const cache = value as Partial<TerminalKnowledgeLifecycleCache> | null;
   if (
@@ -91,6 +122,7 @@ function validateCache(value: unknown): TerminalKnowledgeLifecycleCache | null {
         !HASH.test(cache.unrevisedInputsDigest))) ||
     (cache.holdsUntil !== undefined &&
       (typeof cache.holdsUntil !== "string" || Number.isNaN(Date.parse(cache.holdsUntil)))) ||
+    (cache.apartFromCode !== undefined && !validApartFromCode(cache.apartFromCode)) ||
     !Array.isArray(cache.issues) ||
     cache.issues.length > 128 ||
     !cache.issues.every(validIssue) ||
@@ -115,7 +147,7 @@ export async function readTerminalKnowledgeLifecycleGates(input: {
 }): Promise<LifecycleIssue[] | null> {
   const stored = await readStoredCache(input.root);
   if (stored === null) return null;
-  return sameFiles(stored.cache, input.moment) ? stored.cache.issues : null;
+  return (await sameFiles(input.root, stored.cache, input.moment)) ? stored.cache.issues : null;
 }
 
 /** The stored entry and when it was written, or null when there is none that can be read. */
@@ -141,26 +173,45 @@ export async function readTerminalKnowledgeLifecycleCacheEntry(input: {
 }): Promise<TerminalKnowledgeLifecycleCacheEntry | null> {
   const stored = await readStoredCache(input.root);
   if (stored === null) return null;
-  if (!sameRepositoryState(stored.cache, input.moment, input.now)) return null;
+  if (!(await sameRepositoryState(input.root, stored.cache, input.moment, input.now))) return null;
   return { issues: stored.cache.issues, advisories: stored.cache.advisories ?? [] };
 }
 
-function sameRepositoryState(
+async function sameRepositoryState(
+  root: string,
   cache: TerminalKnowledgeLifecycleCache,
   moment: InspectedMoment,
   now = new Date(),
-): boolean {
+): Promise<boolean> {
   if (cache.holdsUntil !== undefined && now >= new Date(cache.holdsUntil)) return false;
-  return cache.head === moment.head && sameFiles(cache, moment);
+  return cache.head === moment.head && sameFiles(root, cache, moment);
 }
 
 /** The same state, whichever commit HEAD names. Inputs that could not be told match no entry. */
-function sameFiles(cache: TerminalKnowledgeLifecycleCache, moment: InspectedMoment): boolean {
+async function sameFiles(
+  root: string,
+  cache: TerminalKnowledgeLifecycleCache,
+  moment: InspectedMoment,
+): Promise<boolean> {
   return (
     cache.cliVersion === readCliPackageVersion() &&
-    cache.repositoryRevision === moment.repositoryRevision &&
     moment.unrevisedInputs.digest !== null &&
-    cache.unrevisedInputsDigest === moment.unrevisedInputs.digest
+    cache.unrevisedInputsDigest === moment.unrevisedInputs.digest &&
+    namesFiles(root, cache, moment)
+  );
+}
+
+/** Whether the entry was made for these files, or for others that differ only in code it did not read. */
+async function namesFiles(
+  root: string,
+  { repositoryRevision, apartFromCode }: TerminalKnowledgeLifecycleCache,
+  moment: InspectedMoment,
+): Promise<boolean> {
+  if (repositoryRevision === moment.repositoryRevision) return true;
+  return (
+    apartFromCode !== undefined &&
+    revisionApartFromCode(moment.files, apartFromCode.readPaths) === apartFromCode.revision &&
+    answerStandsApartFromCode(apartFromCode, { ...moment, repositoryRoot: root })
   );
 }
 
@@ -185,7 +236,7 @@ export async function readRecordedKnowledgeLifecycle(input: {
     issues: stored.cache.issues,
     advisories: stored.cache.advisories ?? [],
     recordedAt: stored.recordedAt,
-    current: sameRepositoryState(stored.cache, moment, input.now),
+    current: await sameRepositoryState(root, stored.cache, moment, input.now),
   };
 }
 
@@ -195,6 +246,7 @@ export async function writeTerminalKnowledgeLifecycleCache(input: {
   issues: LifecycleIssue[];
   advisories?: LifecycleIssue[];
   holdsUntil?: string | null;
+  apartFromCode?: AnswerApartFromCode | null;
 }): Promise<void> {
   const advisories = input.advisories ?? [];
   if (
@@ -216,6 +268,14 @@ export async function writeTerminalKnowledgeLifecycleCache(input: {
     schemaVersion: 2,
     ...coordinates,
     ...(typeof input.holdsUntil === "string" ? { holdsUntil: input.holdsUntil } : {}),
+    ...(input.apartFromCode == null
+      ? {}
+      : {
+          apartFromCode: {
+            ...input.apartFromCode,
+            revision: revisionApartFromCode(input.moment.files, input.apartFromCode.readPaths),
+          },
+        }),
     issues: input.issues,
     ...(advisories.length === 0 ? {} : { advisories }),
   };
