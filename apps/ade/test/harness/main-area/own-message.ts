@@ -32,7 +32,7 @@ function sendOwn(at: number): void {
   countSent();
 }
 
-/** Ends every wait of the outbox, as the time a sent row waits for its copy does. */
+/** Ends every wait the outbox set on its clock, as a long time without the copy does. */
 const lapseSends = (): void => waits.splice(0).forEach((run) => run());
 
 /** What a driver does with the person's own messages. */

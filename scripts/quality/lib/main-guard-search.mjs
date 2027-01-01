@@ -4,7 +4,8 @@
  * When `main`'s head fails twice and its parent has no full pass, the commits between the head and
  * the newest first-parent commit with a full pass ran no tests: a newer push superseded them. The
  * marker records them in `search.pending`, oldest first, and the guard probes one at a time with a
- * dispatched Code quality run on `lervo/main-guard/probe-<sha12>`. The marker's leased writes make
+ * dispatched Code quality run on `lervo/main-guard/probe-<sha12>`. Each probe halves what is left
+ * (ADR-1187): a pass clears the commits below it, and a failure the ones above it. The marker's leased writes make
  * exactly one guard take each step. This module decides; `main-guard-search-run.mjs` acts.
  */
 
@@ -22,6 +23,10 @@ export function probeBranch(commit) {
   return `${PROBE_BRANCH_PREFIX}${commit.slice(0, 12)}`;
 }
 
+/** Whether a run on `ref` is the guard's own probe. */
+export const isProbeRef = (ref) =>
+  String(ref ?? "").startsWith(`refs/heads/${PROBE_BRANCH_PREFIX}`);
+
 const runIdentity = (value) =>
   Number.isSafeInteger(value?.runId) && Number.isSafeInteger(value?.runAttempt);
 
@@ -35,6 +40,11 @@ function validEntry(entry) {
   );
 }
 
+const validRed = (red) => COMMIT.test(red?.commit ?? "") && runIdentity(red);
+
+/** The pending commit whose probe goes on: the search dispatches one at a time. */
+export const probedEntry = (search) => search.pending.find(({ dispatchedAt }) => dispatchedAt);
+
 /** Whether a marker's `search` is absent or one this guard wrote. */
 export function validSearch(search) {
   if (search === undefined || search === null) return true;
@@ -43,6 +53,8 @@ export function validSearch(search) {
     search.pending.length > 0 &&
     search.pending.length <= MAXIMUM_PENDING &&
     search.pending.every(validEntry) &&
+    probedEntry(search) !== undefined &&
+    (search.red === undefined || validRed(search.red)) &&
     Array.isArray(search.passed) &&
     search.passed.every((commit) => COMMIT.test(commit))
   );
@@ -58,12 +70,21 @@ function waiting(commit) {
   return { commit, runId: null, dispatchedAt: null, failures: [] };
 }
 
+/** `commits`, oldest first, with the one dispatched whose probe leaves the fewest whatever it says. */
+function halved(commits, now) {
+  // The commit above them is red, so `commits.length + 1` may be the first red one.
+  const middle = Math.floor((commits.length + 1) / 2) - 1;
+  return commits.map((commit, index) =>
+    index === middle ? dispatched(commit, [], now) : waiting(commit),
+  );
+}
+
 /**
  * The search to record with a new red head, or null when there is nothing to search. `stretch` is
  * the first-parent commits below the head, newest first, each with its newest push run's verdict:
- * `passed`, `superseded`, or `other` (failed, running, or missing). The search covers the
- * superseded commits above the newest pass; any other verdict among them speaks for itself, so no
- * search starts.
+ * `passed` for the whole suite, `superseded`, `partial` for a pass without the whole suite, or
+ * `other` (failed, running, or missing). The search covers the superseded and partial commits above
+ * the newest whole pass; any other verdict among them speaks for itself, so no search starts.
  */
 export function startSearch(stretch, now) {
   const pending = [];
@@ -72,12 +93,11 @@ export function startSearch(stretch, now) {
       return pending.length === 0
         ? null
         : {
-            pending: pending
-              .reverse()
-              .map((entry, index) => (index === 0 ? dispatched(entry, [], now) : waiting(entry))),
+            pending: halved(pending.reverse(), now),
             passed: [commit],
           };
-    if (verdict !== "superseded" || pending.length >= MAXIMUM_PENDING) return null;
+    if (!["superseded", "partial"].includes(verdict) || pending.length >= MAXIMUM_PENDING)
+      return null;
     pending.push(commit);
   }
   return null;
@@ -97,16 +117,19 @@ export function probeFailedInTests(jobs) {
  * inTests }`. Actions:
  * - `none`: no search, the probe still runs within its limit, or its failure is already counted;
  * - `fill`: record the run of the head entry's dispatch;
- * - `claim`: record the next dispatch (`dispatch` names its commit) and remove a passed entry;
- * - `name`: `commit` is the red commit, and its first parent has a full pass: the search's base or a
- *   probe that passed before it. `probe` is the failed probe run, or null when every superseded
- *   commit passed and the red head itself is named;
+ * - `claim`: record the next dispatch (`dispatch` names its commit) and remove the entries the probe
+ *   settled; `search.red` keeps the oldest commit a probe failed, with that run;
+ * - `name`: `commit` is the red commit, and what failed passed on its first parent: the search's base
+ *   or a probe. `probe` is the failed probe run, or null when every pending commit passed and the red
+ *   head itself is named;
  * - `unattributed`: end the search without naming a commit.
  */
 export function decideSearch({ marker, probe, now }) {
   const search = marker?.search;
   if (!search) return { action: "none" };
-  const [head, ...rest] = search.pending;
+  const head = probedEntry(search);
+  const at = search.pending.indexOf(head);
+  const commitsOf = (entries) => entries.map(({ commit }) => commit);
   const elapsed = now.getTime() - Date.parse(head.dispatchedAt);
   const counted = (run) =>
     head.failures.some(
@@ -123,13 +146,14 @@ export function decideSearch({ marker, probe, now }) {
   if (!finished) return elapsed > PROBE_LIMIT_MS ? { action: "unattributed" } : { action: "none" };
   if (probe.conclusion === "success") {
     const passed = [...search.passed, head.commit];
-    // Every superseded commit passed, so the red head itself broke `main`, on a passing parent.
-    if (rest.length === 0) return { action: "name", commit: marker.redCommit, probe: null };
-    return {
-      action: "claim",
-      dispatch: rest[0].commit,
-      search: { pending: [dispatched(rest[0].commit, [], now), ...rest.slice(1)], passed },
-    };
+    const above = search.pending.slice(at + 1);
+    if (above.length > 0) return claim({ ...search, passed }, commitsOf(above), now);
+    if (search.red) {
+      const { commit, runId, runAttempt } = search.red;
+      return { action: "name", commit, probe: { runId, attempt: runAttempt } };
+    }
+    // Every pending commit passed, so the red head itself broke `main`, on a passing parent.
+    return { action: "name", commit: marker.redCommit, probe: null };
   }
   if ((probe.conclusion === "failure" || probe.conclusion === "timed_out") && probe.inTests) {
     if (counted(probe)) return { action: "none" };
@@ -142,14 +166,25 @@ export function decideSearch({ marker, probe, now }) {
           dispatched(head.commit, [{ runId: probe.runId, runAttempt: probe.attempt }], now),
         ),
       };
-    return { action: "name", commit: head.commit, probe };
+    const below = search.pending.slice(0, at);
+    if (below.length === 0) return { action: "name", commit: head.commit, probe };
+    const red = { commit: head.commit, runId: probe.runId, runAttempt: probe.attempt };
+    return claim({ ...search, red }, commitsOf(below), now);
   }
   // Cancelled, never started, or failed outside the tests: no commit can be named.
   return { action: "unattributed" };
 }
 
+/** The claim of the next probe among `commits`, oldest first. */
+function claim(search, commits, now) {
+  const next = { ...search, pending: halved(commits, now) };
+  return { action: "claim", dispatch: probedEntry(next).commit, search: next };
+}
+
+/** The search with `head` in the place of its commit's entry. */
 function replaceHead(search, head) {
-  return { ...search, pending: [head, ...search.pending.slice(1)] };
+  const pending = search.pending.map((entry) => (entry.commit === head.commit ? head : entry));
+  return { ...search, pending };
 }
 
 /** The marker after the search ended without naming a commit. */

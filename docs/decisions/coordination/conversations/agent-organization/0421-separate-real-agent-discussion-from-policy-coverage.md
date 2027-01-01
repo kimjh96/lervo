@@ -7,7 +7,13 @@ Superseded by [ADR-0673](../../../execution/applications/0673-make-the-ade-the-r
 
 ## Context
 
-The installed formal-deliberation surface presented five configured policy perspectives as five speakers, although only one was bound to a hired agent. The coordinating application bot published the other four under operations, security, observability, or core knowledge reviewer headings. This made one agent appear to have several personalities, ignored installed agents' roles and accumulated context, required manual policy-seat routes, centralized execution, and consumed the exact best-case call ceiling before final verification and decision.
+The installed formal-deliberation surface presented five configured policy perspectives as five speakers, although only one was bound to a hired agent. The coordinating application bot published the other four under operations, security, observability, or core knowledge reviewer headings. This:
+
+- Made one agent appear to have several personalities.
+- Ignored installed agents' roles and accumulated context.
+- Required manual policy-seat routes.
+- Centralized execution.
+- Consumed the exact best-case call ceiling before final verification and decision.
 
 Policy coverage, agent identity, discussion participation, and execution allocation are separate concerns. Coverage can require security or repository evidence without inventing a reviewer; one real agent can challenge several concerns without changing identity. Every visible speaker must be an authenticated deployed participant.
 
@@ -15,7 +21,14 @@ Policy coverage, agent identity, discussion participation, and execution allocat
 
 ### Select agents; do not cast personas
 
-Natural multi-agent discussion selects current exact peer and organization bindings. Eligibility requires active membership and conversation deployment, current role version and hashes, accepted source and target routes, and an available receiver runtime. Selection ranks the smallest sufficient set by durable role capabilities, repository and context ownership, provider independence where useful, current workload, and remaining execution budget. Display names, role-name similarity, and static stakeholder titles cannot create eligibility.
+Natural multi-agent discussion selects current exact peer and organization bindings. Eligibility requires:
+
+- Active membership and conversation deployment.
+- Current role version and hashes.
+- Accepted source and target routes.
+- An available receiver runtime.
+
+Selection ranks the smallest sufficient set by durable role capabilities, repository and context ownership, provider independence where useful, current workload, and remaining execution budget. Display names, role-name similarity, and static stakeholder titles cannot create eligibility.
 
 Each selected agent keeps its durable identity, verified role profile, context policy, retained session rules, and local knowledge. A discussion request adds a bounded assignment without replacing the agent's personality with a temporary reviewer persona. The visible author is the existing application bot or authorized webhook bound to that participant.
 
@@ -50,7 +63,9 @@ Model allocation follows responsibility:
 
 Configuration records eligibility; actual run telemetry proves selection and usage.
 
-Each provider route may bind its own execution timeout. The receiver applies it to the same managed plan that selected provider, model, and effort; a routine response timeout must not terminate a slower high-effort review. Read-only discussion generation publishes only after a verified terminal result, allowing one policy-bounded retry for a provider start or terminal-turn failure. Protocol, stream, publication, and state-ambiguity failures remain terminal to prevent uncertain replay.
+Each provider route may bind its own execution timeout. The receiver applies it to the same managed plan that selected provider, model, and effort; a routine response timeout must not terminate a slower high-effort review.
+
+Read-only discussion generation publishes only after a verified terminal result, allowing one policy-bounded retry for a provider start or terminal-turn failure. Protocol, stream, publication, and state-ambiguity failures remain terminal to prevent uncertain replay.
 
 ### Fail before visible work when identity is insufficient
 

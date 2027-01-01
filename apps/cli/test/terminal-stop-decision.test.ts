@@ -25,6 +25,7 @@ import {
   sessionOf,
   useSessionFixture,
 } from "./agent-session-fixture.js";
+import { limitedTo } from "./hook-delivery-fixture.js";
 
 useSessionFixture();
 
@@ -251,6 +252,17 @@ describe("a Stop after a notification came inside the turn (pli_d3935de6)", () =
     await prompt("What is next?");
     expect((await stop("Nothing."))?.reason).toContain("named no next step");
   }, 60_000);
+
+  // pli_c3162d6f: a check past its limit holds the turn, so the tests above fail on a slow machine
+  // when a limit stands outside the table that gives tests ample ones.
+  it.each([
+    ["the names it checks", { textHandoff: 0 }, "(text_handoff_deadline)"],
+    ["the next steps it checks", { nextSteps: 0 }, "(next_steps_deadline)"],
+  ])("takes the limit of %s from the hook limits", async (_what, limits, code) => {
+    const { name, stop } = await turnWithNotification(true);
+    limitedTo(limits);
+    expect((await stop(`@${name} has the review.`))?.reason).toContain(code);
+  });
 
   // Bora, 150a7ac3cb: a notification's marker held the turn's start and stayed at the second Stop.
   it.each([

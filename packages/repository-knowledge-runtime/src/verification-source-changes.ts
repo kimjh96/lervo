@@ -1,6 +1,10 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { captureRepositorySnapshot, type RepositorySnapshot } from "@lervo/orchestrator";
+import {
+  captureRepositorySnapshot,
+  entriesOfCheckout,
+  type RepositorySnapshot,
+} from "@lervo/orchestrator";
 import type { ProjectStorage } from "@lervo/project-storage";
 import {
   canonicalJson,
@@ -55,7 +59,7 @@ export async function captureGitKeptSnapshot(root: string): Promise<RepositorySn
     ),
   ]);
   const files = Object.fromEntries(
-    Object.entries(snapshot.files).filter(([path]) => !ignoredByGit(ignored, path)),
+    Object.entries(entriesOfCheckout(snapshot)).filter(([path]) => !ignoredByGit(ignored, path)),
   );
   return { revision: sha256(canonicalJson({ head, files })), files };
 }

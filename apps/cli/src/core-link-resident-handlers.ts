@@ -1,3 +1,5 @@
+import type { RepositoryRegistration } from "@lervo/repository-registry";
+
 import type { CoreLinkHandlers } from "./core-link-handlers.js";
 import { watchListChanges } from "./core-link-list-changes.js";
 import { withLervoCall } from "./lervo-command-detail.js";
@@ -19,6 +21,7 @@ export function residentCoreLinkHandlers(
   shared: CoreLinkHandlers,
   commands: ReadonlySet<string>,
   report: (message: string) => void,
+  repositories: () => Promise<readonly RepositoryRegistration[]>,
 ): CoreLinkHandlers {
   // A refused join keeps its stage and cause for the call's delivery report (pli_4754061d).
   const joinFailures = new RoomJoinFailures();
@@ -28,7 +31,7 @@ export function residentCoreLinkHandlers(
     ...shared,
     listWorkspaces: async () => {
       const { workspaces } = await shared.listWorkspaces();
-      return { workspaces: handed.shownIn(workspaces) };
+      return { workspaces: handed.shownIn(workspaces, handed.lacks() ? await repositories() : []) };
     },
     joinRoom: notingJoinFailures(joinWorkspaceRoom, joinFailures),
     annotate: (content) => withLervoCall(content, commands),

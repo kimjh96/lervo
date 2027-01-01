@@ -112,9 +112,9 @@ apps/ade/src/i18n/generated/
 /docs/decisions/coordination/conversations/0140-authoritative-conversation-deliberation-reconciliation.md
 # sha256:899c6cc20c56bf6b04f552dd43d29c7f917a86a40e242532bf31fb80da1438b0
 /docs/decisions/coordination/conversations/0143-execution-and-conversation-boundary-hardening.md
-# sha256:656d891712bedbfc9b6782195b9f35be8b8613bcc5177405c4df0f81c479066b
+# sha256:f0481c6ad35c7c83c5ef975ebe0943dbc6efc69cb51cf2f4bf967d14a81a67bb
 /docs/decisions/coordination/conversations/0381-discord-first-remote-continuation-intake.md
-# sha256:cda12c5abb60b159e10e67fa062e968910e93e253867a1223761e04e9352d1a7
+# sha256:713fec49d7c89a309fc411a81ce3cfb5065cd439c9f52c4c0f7fb6103f05c55d
 /docs/decisions/coordination/conversations/0382-node-hosted-discord-conversation-service.md
 # sha256:f009c13e40c8649478f2fec57418a1338f7dfb6c2fcb4d6aea2cc9f5958c62b4
 /docs/decisions/coordination/conversations/0383-durable-conversation-execution-result-return.md
@@ -148,11 +148,11 @@ apps/ade/src/i18n/generated/
 /docs/decisions/coordination/conversations/0415-natural-deliberation-and-consistent-failure-evidence.md
 # sha256:ee31156d11db089566107965aefedac4798debea5bd19665f0a3b6a099a2d80d
 /docs/decisions/coordination/conversations/0419-preserve-human-focus-and-real-agent-authorship.md
-# sha256:01eef458d0fe1372fe9fd6ebf946c6fbe5891c681157bb3b5f0335f6803142e5
+# sha256:f96d3f260705f9fa9f435cb52ef577e52c620dbc69c2fad738f1c74ea1096ca7
 /docs/decisions/coordination/conversations/agent-organization/0412-expand-the-owner-proxy-ceo-through-installed-capabilities.md
-# sha256:eed90cb1479c94dbfba29327346f986d3bd8a02c6b60590598519965a5d5ffb7
+# sha256:ffddfca481a01fdb9671833520f49d36b52464040334cccdc74f56445878ec45
 /docs/decisions/coordination/conversations/agent-organization/0420-bound-agent-conversation-and-deliberation-routes.md
-# sha256:2c4911a600441bfe31db7b3f53879e46b51eac2b1281ee560dfa3d9f99fbb2d9
+# sha256:005c44559f2b8e40f10c94ddf1c9535fdb3d6de1367a7c51625160f58278691d
 /docs/decisions/coordination/conversations/agent-organization/0421-separate-real-agent-discussion-from-policy-coverage.md
 # sha256:dc83140eef29e42aeaeea0bfe3e101d8670bff8520b4daf786222cc31ecc67c6
 /docs/decisions/coordination/conversations/agent-organization/0453-act-for-the-owner-through-a-principal-mandate.md
@@ -1910,8 +1910,6 @@ apps/ade/src/i18n/generated/
 /docs/specifications/execution/authority-and-repository/entrypoints-and-language/instruction-bridge-upgrades.md
 # sha256:77a288235b05a86654e10d7c65ab9cc0c584d01daf4da2370565f229a06a3d1c
 /docs/specifications/execution/authority-and-repository/entrypoints-and-language/publication-language.md
-# sha256:d8874b02b23e8213d2ba05e9014a05e7523772a57faff67e58d2d5da230d8b5e
-/docs/specifications/execution/authority-and-repository/repository-changes.md
 # sha256:4fce6d4c834f6a9810c30817e32253ea98c2b12fdf16044dc392d57f0c43951d
 /docs/specifications/execution/authority-and-repository/repository-knowledge.md
 # sha256:db34e6aef50d47390769c7fa92b67cfaa5d677bdc4faaabd1bcdf944e7ae7da3

@@ -8,10 +8,11 @@ import { dirname, relative, resolve } from "node:path";
 import { describe, it } from "vitest";
 import { parse } from "yaml";
 
-import { ADE_JOB_NAMES } from "../lib/ci-ade-scope.mjs";
+import { ADE_JOB_NAMES, ADE_TESTED_UNITS } from "../lib/ci-ade-scope.mjs";
 import { BASE_CHANGE_HOLD_TITLE } from "../lib/ci-main-moved-gate.mjs";
 import { MAIN_MOVED_WORKFLOW } from "../lib/ci-main-moved-sweep.mjs";
 import { MAIN_BRANCH } from "../lib/ci-main-moved.mjs";
+import { WHOLE_MAIN_ARTIFACT } from "../lib/ci-main-whole-run.mjs";
 import { PASSED_BASE_STEP } from "../lib/ci-passed-base.mjs";
 import { CI_TEST_SHARD_COUNT, ciTestShardJobName } from "../lib/ci-test-shard-jobs.mjs";
 import { CI_VERIFICATION_CONTRACT } from "../lib/ci-verification-plan.mjs";
@@ -19,6 +20,11 @@ import { NEEDED_JOBS } from "../lib/landing-run.mjs";
 import { STATUS_DESCRIPTION_LIMIT } from "./fixtures/github-commit-status.mjs";
 import { evaluateWorkflowValue, workflowConditionHolds } from "./fixtures/workflow-expression.mjs";
 
+/** The last steps of the verification job, which only a dispatched run takes (ADR-1193). */
+const DISPATCHED_ENDING = [
+  "Report the verdict of a landing on its commit",
+  "Dispatch the landing step for this run",
+];
 const repositoryRoot = resolve(import.meta.dirname, "../../..");
 const workflowPath = resolve(repositoryRoot, ".github/workflows/code-quality.yml");
 
@@ -48,13 +54,17 @@ describe("code-quality workflow", () => {
     // The default queue holds one waiting run and drops it for a newer one.
     assert.deepEqual(rest, {});
     const expression = /^code-quality-(\$\{\{.*\}\})$/u.exec(group)[1];
-    const groupOf = (event_name, run_attempt = "1") =>
-      evaluateWorkflowValue(expression, { github: { event_name, run_attempt, run_id: "42" } });
-    assert.equal(groupOf("push"), "main");
-    // No later push may drop a rerun that someone asked for.
-    assert.equal(groupOf("push", "2"), "42");
-    for (const event of ["pull_request", "workflow_dispatch"]) assert.equal(groupOf(event), "42");
-    assert.equal(groupOf("schedule"), "schedule");
+    const groupOf = (event_name, ref, run_attempt = "1") =>
+      evaluateWorkflowValue(expression, { github: { event_name, ref, run_attempt, run_id: "42" } });
+    // The landing step dispatches the check of its own merge, which counts as a push (ADR-1192).
+    for (const event of ["push", "workflow_dispatch"]) {
+      assert.equal(groupOf(event, "refs/heads/main"), "main");
+      // No later push may drop a rerun that someone asked for.
+      assert.equal(groupOf(event, "refs/heads/main", "2"), "42");
+    }
+    assert.equal(groupOf("pull_request", "refs/pull/7/merge"), "42");
+    assert.equal(groupOf("workflow_dispatch", "refs/heads/lervo/release-cli"), "42");
+    assert.equal(groupOf("schedule", "refs/heads/main"), "schedule");
     // A main run in progress goes on to its verdict; only the daily run replaces the one before it.
     const cancelsIn = (event_name) => evaluateWorkflowValue(cancels, { github: { event_name } });
     assert.equal(cancelsIn("schedule"), true);
@@ -69,10 +79,11 @@ describe("code-quality workflow", () => {
     assert.equal(steps[at - 1].name, "Set up Node");
     assert.equal(steps[at + 1].id, "merge");
     // A push to main keeps its check, so it neither cancels nor is cancelled here.
-    assert.equal(
-      steps[at].if,
-      "github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'",
-    );
+    const runs = (event_name, ref) => holds(steps[at].if, { github: { event_name, ref } });
+    assert.equal(runs("pull_request", "refs/pull/7/merge"), true);
+    assert.equal(runs("workflow_dispatch", "refs/heads/lervo/release-cli"), true);
+    for (const event of ["push", "workflow_dispatch", "schedule"])
+      assert.equal(runs(event, "refs/heads/main"), false, event);
     assert.equal(steps[at]["continue-on-error"], true);
     assert.ok(steps[at]["timeout-minutes"] < workflow.jobs.plan["timeout-minutes"]);
     assert.equal(steps[at].env.BRANCH, "${{ github.head_ref || github.ref_name }}");
@@ -103,10 +114,34 @@ describe("code-quality workflow", () => {
     const commands = workflow.jobs.ade.steps.map((step) => step.run ?? "");
     for (const command of [
       "node scripts/release/commands/check-ade-release.mjs",
-      "pnpm ade:check",
+      "pnpm --filter @lervo/ade run check:interface",
+      "pnpm --filter @lervo/ade run check:shell",
       "pnpm --filter @lervo/catalog run check",
     ])
       assert.ok(commands.includes(command), command);
+  });
+
+  it("runs the ADE's tests once, in the shards or, without shards, in the ADE checks job (ADR-1183)", async () => {
+    const workflow = parse(await readFile(workflowPath, "utf8"));
+    const { scripts } = JSON.parse(
+      await readFile(resolve(repositoryRoot, "apps/ade/package.json"), "utf8"),
+    );
+    // The job's three steps are the whole of `pnpm ade:check`, which a person runs.
+    assert.equal(scripts.check, "pnpm check:interface && pnpm test && pnpm check:shell");
+    // The plan adds exactly the units those tests are in to the shards' selection.
+    const [vitest, run, root, at, ...units] = scripts.test.split(" ");
+    assert.deepEqual([vitest, run, root, at], ["vitest", "run", "--root", "../.."]);
+    assert.deepEqual(units.toSorted(), [...ADE_TESTED_UNITS].toSorted());
+    const { ade, test } = workflow.jobs;
+    const tests = ade.steps.find((step) => step.run === "pnpm --filter @lervo/ade run test");
+    // An ADE verdict is taken only from a run that passed whole, its shards included (ADR-1120).
+    for (const coverage of ["full", "documentation_only"]) {
+      const build = { result: coverage === "full" ? "success" : "skipped" };
+      const needs = { plan: { outputs: { coverage } }, "release-artifacts": build };
+      const inJob = holds(tests.if, { needs, env: { REUSED_RUN: "" } });
+      const inShards = holds(test.if, { needs, functions: { cancelled: () => false } });
+      assert.deepEqual([inJob, inShards], [coverage !== "full", coverage === "full"]);
+    }
   });
 
   it("runs the catalog's accessibility pass in the ADE layout job after WebKit installs", async () => {
@@ -175,12 +210,12 @@ describe("code-quality workflow", () => {
       );
       assert.equal(
         workflow.concurrency.group,
-        `${prefix}\${{ github.event_name == 'push' && github.sha || github.ref }}`,
+        `${prefix}\${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}`,
         file,
       );
       assert.equal(
         workflow.concurrency["cancel-in-progress"],
-        "${{ github.event_name != 'push' }}",
+        "${{ github.ref != 'refs/heads/main' }}",
       );
     }
   });
@@ -200,28 +235,26 @@ describe("code-quality workflow", () => {
     assert.match(pullRequest.run, /release:completion:check --base/u);
     assert.equal(pullRequest.env.BASE_SHA, "${{ needs.plan.outputs.base }}");
     assert.match(pullRequest.run, /--base "\$BASE_SHA"/u);
-    assert.equal(directMain.if, "github.event_name == 'push'");
-    assert.match(directMain.run, /release:completion:check --base/u);
-    assert.match(directMain.run, /github\.event\.before/u);
+    assert.equal(directMain.if, "env.MAIN_BEFORE != ''");
+    assert.equal(directMain.run, 'pnpm release:completion:check --base "$MAIN_BEFORE"');
     // ADR-0615 (pli_62a6bf82): an ADE behavior change without an ADE intent fails both runs.
     const adePullRequest = steps.find(
       ({ name }) => name === "Check pull-request ADE release intent",
     );
+    // ADR-1193: a landing's dispatched check asks what its pull request's run would.
+    const landingToo = "needs.plan.outputs.plannedEvent == 'pull_request'";
     const adeDirectMain = steps.find(({ name }) => name === "Check direct-main ADE release intent");
-    assert.equal(adePullRequest.if, "github.event_name == 'pull_request'");
+    assert.equal(adePullRequest.if, landingToo);
     assert.equal(adePullRequest.env.BASE_SHA, "${{ needs.plan.outputs.base }}");
     assert.equal(adePullRequest.run, 'pnpm release:ade:intent:check --base "$BASE_SHA"');
-    assert.equal(adeDirectMain.if, "github.event_name == 'push'");
-    assert.equal(
-      adeDirectMain.run,
-      'pnpm release:ade:intent:check --base "${{ github.event.before }}"',
-    );
+    assert.equal(adeDirectMain.if, "env.MAIN_BEFORE != ''");
+    assert.equal(adeDirectMain.run, 'pnpm release:ade:intent:check --base "$MAIN_BEFORE"');
     // ADR-0615 (pli_d7d28797): a pull request run fails between a release merge and its tag.
     const gap = steps.find(
       ({ name }) => name === "Hold merges until the prepared release is tagged",
     );
-    assert.equal(gap.if, "github.event_name == 'pull_request'");
-    assert.equal(gap.env.HEAD_REF, "${{ github.head_ref }}");
+    assert.equal(gap.if, landingToo);
+    assert.equal(gap.env.HEAD_REF, "${{ github.head_ref || github.ref_name }}");
     assert.equal(gap.run, 'pnpm release:gap:check --head-ref "$HEAD_REF"');
   });
 
@@ -398,14 +431,14 @@ it("verifies a pull request again when its base changes, and only then", async (
   );
   assert.match(settle.steps[0].run, /^ *success:\*\) conclusion=success ;;$/mu);
   assert.match(settle.steps[0].run, /^ *\*\) conclusion=failure ;;$/mu);
-  // Only the hold settlement follows the verdict (ADR-0786).
+  // Only the hold settlement follows the verdict (ADR-0786), and what a dispatched run alone does.
   const [outcome, ...after] = verification.steps.slice(
     verification.steps.findIndex((step) => step.id === "outcome"),
   );
   assert.equal(outcome.id, "outcome");
   assert.deepEqual(
     after.map((step) => step.name),
-    ["Settle the holds a newer main opened on this head"],
+    ["Settle the holds a newer main opened on this head", ...DISPATCHED_ENDING],
   );
   assert.equal(outcome.if, "always()");
   assert.equal(outcome.run, 'echo "result=${{ job.status }}" >>"${GITHUB_OUTPUT}"');
@@ -794,7 +827,27 @@ it("reuses only components that an earlier run executed for identical content", 
       "lervo-ci-tests-${{ needs.plan.outputs.testDigest }}",
       "lervo-ci-distribution-${{ needs.plan.outputs.tree }}",
       "lervo-ci-ade-${{ needs.plan.outputs.adeDigest }}",
+      "lervo-ci-landing-${{ needs.plan.outputs.tree }}",
+      WHOLE_MAIN_ARTIFACT,
     ],
+  );
+  // A superseded run ends without failing, so its result has to say that it passed (ADR-1187).
+  for (const [upload, output] of [
+    [uploads[4], "landing"],
+    [uploads[5], "whole"],
+  ])
+    assert.equal(
+      upload.if,
+      `steps.receipts.outputs.${output} == 'true' && steps.disposition.outputs.status == 'passed'`,
+    );
+  assert.equal(plan.outputs.landedRun, "${{ steps.plan.outputs.landedRun }}");
+  assert.equal(plan.permissions.statuses, "read");
+  const landed = workflow.jobs.verification.steps.find(
+    ({ name }) => name === "Passed by the landing of this tree",
+  );
+  assert.equal(
+    landed.if,
+    "needs.plan.outputs.coverage == 'landed' && steps.disposition.outputs.status == 'passed'",
   );
   // The reuse takes an ADE verdict only when every job of these names passed.
   const { ade, "ade-browser": browser } = workflow.jobs;
@@ -1059,7 +1112,6 @@ it("places shards by the times recent main runs measured, never changing what ru
   for (const condition of [
     "!cancelled()",
     "github.ref == 'refs/heads/main'",
-    "(github.event_name == 'push' || github.event_name == 'schedule')",
     "needs.plan.outputs.coverage == 'full'",
     "needs.plan.outputs.testSelection == 'full'",
     "needs.plan.outputs.reuseTests == ''",
@@ -1315,7 +1367,8 @@ it("marks a run that a base change superseded and keeps its receipts back (ADR-0
   // The receipts after the mark keep the default condition: a run that failed or was cancelled
   // publishes no receipt for later runs to reuse. The outcome step only writes the job's status to
   // an output for the base-change caller, which must hear a failure too, and the last step settles
-  // the holds a newer main opened with that status (ADR-0786), so those two alone run always.
+  // the holds a newer main opened with that status (ADR-0786), so those two alone run always, and
+  // the two that only a dispatched run takes.
   const outcomeAt = verification.steps.findIndex(({ id }) => id === "outcome");
   const after = verification.steps.slice(verification.steps.indexOf(baseChange) + 1, outcomeAt);
   assert.deepEqual(
@@ -1323,6 +1376,7 @@ it("marks a run that a base change superseded and keeps its receipts back (ADR-0
     [
       "Report this job's outcome to a calling workflow",
       "Settle the holds a newer main opened on this head",
+      ...DISPATCHED_ENDING,
     ],
   );
   assert.ok(after.some(({ name }) => name === "Record receipts for components this run executed"));
@@ -1401,22 +1455,44 @@ it("gives every main push its own commit and release intent checks (ADR-1044)", 
   for (const check of ["release:completion:check", "release:ade:intent:check"]) {
     const step = steps.find(({ run }) => run?.includes(check));
     assert.equal(step.run, `pnpm ${check} --base "$BASE_SHA"`);
-    assert.equal(step.env.BASE_SHA, "${{ github.event.before }}");
-    assert.equal(holds(step.if, { github: { event_name: "push" } }), true);
+    // The landing step dispatches these for its own merge (ADR-1192).
+    assert.equal(step.env.BASE_SHA, "${{ github.event.before || inputs.before }}");
+    for (const event_name of ["push", "workflow_dispatch"])
+      assert.equal(holds(step.if, { github: { event_name } }), true);
     assert.equal(holds(step.if, { github: { event_name: "pull_request" } }), false);
     // It reports even when the commit message check before it failed.
     assert.match(step.if, /!cancelled\(\)/u);
   }
   // The plan reaches back to the last pass, but lint reads only the push's own messages.
   const { jobs } = parse(await readFile(workflowPath, "utf8"));
-  const lint = jobs.quality.steps.find(({ name }) => name === "Check introduced commits");
-  const base = (event_name) =>
-    evaluateWorkflowValue(lint.env.BASE_SHA, {
-      github: { event_name, event: { before: "before" } },
+  const named = (name) => jobs.quality.steps.find((step) => step.name === name);
+  const read = ({ ref = "refs/heads/main", before, base_sha }) => {
+    const context = {
+      github: { ref, event: { before } },
+      inputs: { base_sha },
       needs: { plan: { outputs: { base: "last-pass" } } },
-    });
-  assert.equal(base("push"), "before");
-  assert.equal(base("pull_request"), "last-pass");
+    };
+    const env = { MAIN_BEFORE: evaluateWorkflowValue(jobs.quality.env.MAIN_BEFORE, context) };
+    return {
+      base: evaluateWorkflowValue(named("Check introduced commits").env.BASE_SHA, {
+        ...context,
+        env,
+      }),
+      ownIntent: holds(named("Check direct-main release completion").if, { env }),
+    };
+  };
+  const ownChange = { base: "before", ownIntent: true };
+  const sinceLastPass = { base: "last-pass", ownIntent: false };
+  assert.deepEqual(read({ before: "before" }), ownChange);
+  // The landing step names what `main` was before its merge (ADR-1192).
+  assert.deepEqual(read({ base_sha: "before" }), ownChange);
+  assert.deepEqual(read({}), sinceLastPass);
+  // A pull request's push also names a commit before it, and a candidate's dispatch its base.
+  assert.deepEqual(read({ ref: "refs/pull/7/merge", before: "before" }), sinceLastPass);
+  assert.deepEqual(
+    read({ ref: "refs/heads/lervo/release-cli", base_sha: "before" }),
+    sinceLastPass,
+  );
 });
 
 it("compares a pull request with its base as it is now, never the commit its event keeps (ADR-0828)", async () => {

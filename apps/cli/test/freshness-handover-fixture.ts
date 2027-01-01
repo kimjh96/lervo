@@ -4,6 +4,7 @@ type Knowledge = typeof import("@lervo/repository-knowledge");
 type CommitCheck = Parameters<Knowledge["checkDocumentFreshnessAtCommit"]>[0];
 type TurnEndCheck = Parameters<Knowledge["checkDocumentFreshnessAtTurnEnd"]>[0];
 type TurnEndResult = Awaited<ReturnType<Knowledge["checkDocumentFreshnessAtTurnEnd"]>>;
+type CheckedTurnEnd = TurnEndCheck & { result: Extract<TurnEndResult, { status: "checked" }> };
 type UncheckedChange = Parameters<Knowledge["recordDocumentFreshnessUncheckedChange"]>[1];
 
 /** A check the knowledge package answered as not made, or one the CLI recorded there as such. */
@@ -14,6 +15,8 @@ interface HandedMiss {
   baseRevision?: string | undefined;
   /** The step the CLI named. The knowledge package names its own steps, which its tests cover. */
   failedStep?: string | undefined;
+  /** What a listing of a commit's paths said when it failed. */
+  failure?: string | undefined;
   checkoutDigest?: string | undefined;
 }
 
@@ -39,6 +42,7 @@ export function notingFreshnessHandover(knowledge: Knowledge): Knowledge {
             reasonCode: result.reasonCode,
             baseRevision: input.startRevision,
             failedStep: input.callerStep,
+            failure: "reasonCode" in input.stagedPaths ? input.stagedPaths.failure : undefined,
             checkoutDigest: knowledge.documentFreshnessCheckoutDigest(input.root),
           },
         });
@@ -84,7 +88,7 @@ export const handedMisses = (stateRoot: string): HandedMiss[] =>
   misses.filter((note) => sameRoot(note.stateRoot, stateRoot)).map(({ miss }) => miss);
 
 /** The recording turn ends that were checked under `stateRoot`, oldest first. */
-export const checkedTurnEnds = (stateRoot: string) =>
+export const checkedTurnEnds = (stateRoot: string): CheckedTurnEnd[] =>
   turnEnds.flatMap(({ stateRoot: at, input, result }) =>
     result.status === "checked" && sameRoot(at, stateRoot) ? [{ ...input, result }] : [],
   );

@@ -1,13 +1,13 @@
-// The newest `main` commit below this push whose Code quality push run passed (ADR-1044). GitHub
+// The newest `main` commit below this push whose Code quality check passed (ADR-1044). GitHub
 // drops a waiting run that a newer push overtakes, so a push verifies what `main` changed since the
 // last pass, not only its own commits.
 import { PAGE_SIZE } from "./ci-github-rest.mjs";
-import { isRevision } from "./ci-main-moved.mjs";
+import { isMainCheck } from "./ci-main-check.mjs";
+import { isRevision, MAIN_BRANCH } from "./ci-main-moved.mjs";
 import { CODE_QUALITY_WORKFLOW } from "./ci-main-moved-head-runs.mjs";
 
 const passedPush = (run, repository) =>
-  run.event === "push" &&
-  run.head_branch === "main" &&
+  isMainCheck(run) &&
   run.head_repository?.full_name === repository &&
   run.status === "completed" &&
   run.conclusion === "success" &&
@@ -23,7 +23,7 @@ export async function readMainPassedPush({ api, repository, revision, isAncestor
   let page;
   try {
     page = await api(
-      `repos/${repository}/actions/workflows/${CODE_QUALITY_WORKFLOW}/runs?branch=main&event=push&status=success&per_page=${PAGE_SIZE}`,
+      `repos/${repository}/actions/workflows/${CODE_QUALITY_WORKFLOW}/runs?branch=${MAIN_BRANCH}&status=success&per_page=${PAGE_SIZE}`,
     );
   } catch (error) {
     return { status: "unread", detail: error.message };

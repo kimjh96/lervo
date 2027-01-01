@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -140,6 +140,27 @@ describe("observed document normalization compilation", () => {
       },
     });
     expect(calls).toEqual([]);
+  });
+
+  // The answers are kept before the candidate's source fence, so none may answer for other bytes.
+  it("asks again for an edited document alone, not from the answer kept for its old bytes", async () => {
+    const root = await repository(3);
+    const calls: string[][] = [];
+    const compile = () =>
+      compileConfiguredDocumentNormalizationCandidateObserved({
+        repositoryRoot: root,
+        compiler: compiler(calls),
+        signal: new AbortController().signal,
+      });
+    const first = await compile();
+    const edited = first.candidate.items[1]!.sourcePath;
+    calls.length = 0;
+
+    await appendFile(resolve(root, edited), "\nA requirement added later.\n");
+    const second = await compile();
+
+    expect(calls).toEqual([[edited]]);
+    expect(second.candidate.candidateId).not.toBe(first.candidate.candidateId);
   });
 
   it("serializes metered work and stops before the next envelope after exhaustion", async () => {

@@ -2,10 +2,13 @@ import { appendFile, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { githubApi, retryTransient } from "./lib/ci-github-rest.mjs";
+import { readLandedPush } from "./lib/ci-landed-push.mjs";
+import { checksLanding, landingAsPullRequest } from "./lib/ci-landing-check.mjs";
+import { checksMain, MAIN_CHECK_PLANS_AS } from "./lib/ci-main-check.mjs";
 import { readMainPassedPush } from "./lib/ci-main-passed-push.mjs";
 import { readPassedBase } from "./lib/ci-passed-base.mjs";
 import { createCiVerificationPlan } from "./lib/ci-verification-plan.mjs";
-import { contains, gitPort } from "./lib/main-red-marker.mjs";
+import { contains, gitPort, readMainRed } from "./lib/main-red-marker.mjs";
 
 const repositoryRoot = resolve(import.meta.dirname, "../..");
 
@@ -25,15 +28,19 @@ if (passed.status === "unread")
     `::notice::ci_passed_base_unread: ${passed.detail}. This rerun verifies the whole selection of the pull request.\n`,
   );
 const git = gitPort(repositoryRoot);
-const mainPassedPush =
-  process.env.GITHUB_EVENT_NAME === "push" && process.env.GITHUB_REF === "refs/heads/main"
-    ? await readMainPassedPush({
-        api: retryTransient(githubApi()),
-        repository: process.env.GITHUB_REPOSITORY,
-        revision: event.after,
-        isAncestor: (commit, revision) => contains(git, commit, revision) === true,
-      })
-    : null;
+// The check that the landing step dispatches for its merge plans as the push's own does (ADR-1192).
+const pushesMain = checksMain({
+  event: process.env.GITHUB_EVENT_NAME,
+  ref: process.env.GITHUB_REF,
+});
+const mainPassedPush = pushesMain
+  ? await readMainPassedPush({
+      api: retryTransient(githubApi()),
+      repository: process.env.GITHUB_REPOSITORY,
+      revision: git(["rev-parse", "HEAD"]).stdout.trim(),
+      isAncestor: (commit, revision) => contains(git, commit, revision) === true,
+    })
+  : null;
 // Without a known earlier pass, this push may carry pushes that were never verified (ADR-1044).
 if (mainPassedPush?.status === "unread")
   process.stdout.write(
@@ -43,16 +50,40 @@ if (mainPassedPush?.status === "none")
   process.stdout.write(
     "::notice::ci_main_pass_not_found: no listed main check passed on an earlier commit of this push. This push runs every check.\n",
   );
+const landedPush = pushesMain
+  ? await readLandedPush({
+      api: retryTransient(githubApi()),
+      repository: process.env.GITHUB_REPOSITORY,
+      tree: git(["rev-parse", "HEAD^{tree}"]).stdout.trim(),
+      red: readMainRed(git).status,
+      attempt: Number(process.env.GITHUB_RUN_ATTEMPT ?? "1"),
+      now: Date.now(),
+    })
+  : null;
+if (landedPush?.detail)
+  process.stdout.write(
+    `::notice::ci_landing_unread: ${landedPush.detail}. This push verifies itself.\n`,
+  );
+const ref = process.env.GITHUB_REF;
+/** The event this run plans as: a landing's check as its pull request's (ADR-1193). */
+const plannedAs = checksLanding({ event: process.env.GITHUB_EVENT_NAME, ref })
+  ? landingAsPullRequest({
+      ref,
+      head: git(["rev-parse", "HEAD"]).stdout.trim(),
+      main: event.inputs?.base_sha,
+    })
+  : { eventName: pushesMain ? MAIN_CHECK_PLANS_AS : process.env.GITHUB_EVENT_NAME };
 const plan = createCiVerificationPlan({
   repositoryRoot,
-  event: { ...event, eventName: process.env.GITHUB_EVENT_NAME },
+  event: { ...event, ...plannedAs },
   expectedRevision: process.env.EXPECTED_REVISION ?? "",
   passedBase: passed.base ?? null,
   mainPassedPush,
+  landedPush,
 });
 await appendFile(
   process.env.GITHUB_OUTPUT,
-  Object.entries(plan)
+  Object.entries({ ...plan, plannedEvent: plannedAs.eventName })
     .map(([key, value]) => `${key}=${value}\n`)
     .join(""),
 );

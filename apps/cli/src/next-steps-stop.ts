@@ -41,9 +41,6 @@ export const defaultNextStepsPorts: NextStepsPorts = {
   },
 };
 
-/** The check reads the launch records and the work ledger; past this it says it could not check. */
-export const NEXT_STEPS_CHECK_MS = 3_000;
-
 export interface NextStepsInput {
   readonly root: string;
   readonly provider: TerminalIntegrationProvider;

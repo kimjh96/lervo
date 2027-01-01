@@ -1,5 +1,5 @@
 import type { ClientMessage, HostMessage } from "@lervo/session-host-contract";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import {
   bindWorkspaces,
@@ -181,7 +181,7 @@ describe("the workspace binding", () => {
       "repository.list": { repositories: [{ projectId: "prj_1", name: "web" }] },
     });
     const notified: string[] = [];
-    bindWorkspaces({
+    const unbind = bindWorkspaces({
       client: host.client,
       commands: host.commands,
       lists: keptLists(),
@@ -189,6 +189,7 @@ describe("the workspace binding", () => {
       text: (kind, title) => ({ title, body: kind }),
       isFocused: () => true,
     });
+    onTestFinished(unbind);
     await flush();
     expect(host.sent.some((message) => message.kind === "sessions.watch")).toBe(true);
     expect(useWorkspaceStore.getState().workspaces).toEqual(listed);
@@ -398,6 +399,108 @@ describe("the lists kept from the last launch", () => {
     await reloadWorkspaces(host.commands, cache);
     expect(useWorkspaceStore.getState().workspaces[0]?.sessions?.[0]?.waits).toEqual([wait]);
     expect(cache.saved).toEqual([{ workspaces: listed([session]), repositories }]);
+  });
+
+  describe("while a core that just started has not read what agents wait for (pli_93691775)", () => {
+    const eren = { agentId: "agt_eren", sessionId: "session-a", access: "write" as const };
+    const bora = { agentId: "agt_bora", sessionId: "session-b", access: "read" as const };
+    const waitFrom = (itemId: string, until: string) => ({
+      itemId,
+      title: "Run the checks",
+      on: "run" as const,
+      since: "2026-12-29T09:00:00.000Z",
+      until,
+    });
+    const first = waitFrom("pli_1", "2026-12-29T11:00:00.000Z");
+    const second = waitFrom("pli_2", "2026-12-29T21:00:00.000Z");
+    const cache = keptLists();
+    const load = async (sessions: Workspace["sessions"]) => {
+      const workspaces = [{ ...workspace("a", "web", "2026-12-29T01:00:00Z"), sessions }];
+      const run = async (command: string) =>
+        command === "workspace.list" ? { workspaces } : { repositories };
+      await reloadWorkspaces({ run } as unknown as ApplicationCommands, cache);
+      return shown();
+    };
+    const shown = () =>
+      useWorkspaceStore
+        .getState()
+        .workspaces[0]?.sessions?.map(({ waits }) => (waits ?? []).map(({ itemId }) => itemId));
+    const unread = [eren, bora].map((session) => ({ ...session, waitsUnread: true as const }));
+    /** Follows the lists as the app does, over a host that is not reached. */
+    const follows = () =>
+      bindWorkspaces({
+        client: {
+          connection: "connecting",
+          onState: () => () => undefined,
+          onMessage: () => () => undefined,
+        } as unknown as Parameters<typeof bindWorkspaces>[0]["client"],
+        commands: {} as ApplicationCommands,
+        lists: cache,
+        notifier: { notify: () => undefined } as never,
+        text: () => ({ title: "", body: "" }),
+        isFocused: () => true,
+      });
+
+    beforeEach(() => vi.useFakeTimers({ now: Date.parse("2026-12-29T10:00:00.000Z") }));
+    afterEach(() => vi.useRealTimers());
+
+    it("holds each agent's own waits until the core has read them, and keeps none", async () => {
+      expect(await load(unread)).toEqual([[], []]);
+      expect(await load([eren, { ...bora, waits: [first] }])).toEqual([[], ["pli_1"]]);
+      expect(await load(unread)).toEqual([[], ["pli_1"]]);
+      expect(await load(unread)).toEqual([[], ["pli_1"]]);
+      expect(cache.saved.at(-1)?.workspaces[0]?.sessions).toEqual([eren, bora]);
+      expect(await load([eren, bora])).toEqual([[], []]);
+    });
+
+    it("lets each go as its time passes, though no list comes, and none comes back", async () => {
+      const unbind = follows();
+      await load([{ ...eren, waits: [first, second] }, bora]);
+      await load(unread);
+      await vi.advanceTimersByTimeAsync(3_600_000 - 1);
+      expect(shown()).toEqual([["pli_1", "pli_2"], []]);
+      await vi.advanceTimersByTimeAsync(2);
+      expect(shown()).toEqual([["pli_2"], []]);
+      expect(await load(unread)).toEqual([["pli_2"], []]);
+      await vi.advanceTimersByTimeAsync(36_000_000);
+      expect(shown()).toEqual([[], []]);
+      expect(vi.getTimerCount()).toBe(0);
+      unbind();
+    });
+
+    it("holds them for no session the core did read, beside one it did not", async () => {
+      await load([
+        { ...eren, waits: [first] },
+        { ...bora, waits: [second] },
+      ]);
+      expect(await load([eren, { ...bora, waitsUnread: true }])).toEqual([[], ["pli_2"]]);
+    });
+
+    it("sets no timer past what a browser keeps, for a wait that ends in a month", async () => {
+      const unbind = follows();
+      const month = 30 * 86_400_000;
+      const until = new Date(Date.now() + month).toISOString();
+      await load([{ ...eren, waits: [waitFrom("pli_3", until)] }, bora]);
+      await load(unread);
+      const changed = vi.fn();
+      const unsubscribe = useWorkspaceStore.subscribe(changed);
+      // A longer timer runs at once.
+      await vi.advanceTimersByTimeAsync(5);
+      expect(changed).not.toHaveBeenCalled();
+      unsubscribe();
+      await vi.advanceTimersByTimeAsync(month);
+      expect(shown()).toEqual([[], []]);
+      unbind();
+    });
+
+    it("leaves no timer behind when it stops", async () => {
+      const unbind = follows();
+      await load([{ ...eren, waits: [first] }, bora]);
+      await load(unread);
+      expect(vi.getTimerCount()).toBe(1);
+      unbind();
+      expect(vi.getTimerCount()).toBe(0);
+    });
   });
 
   it("on screen, move only by what the core's answer changes", async () => {
