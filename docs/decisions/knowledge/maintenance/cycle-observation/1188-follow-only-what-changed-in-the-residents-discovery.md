@@ -6,6 +6,9 @@ Amends: [ADR-1045](1045-keep-what-each-document-came-to-between-convergence-disc
 Amends: [ADR-1038](1038-read-the-repository-once-in-one-convergence-discovery-and-name-what-it-waits-for.md) (what the first and the closing scan of a discovery read)
 Amends: [ADR-1150](../preparation/1150-answer-whether-structural-knowledge-is-current-without-making-it.md) (the answer names the entrypoints a plan would create)
 Amends: [ADR-1163](../preparation/1163-follow-the-changes-of-a-kept-scan-in-an-inspection.md) (the resident follows a kept scan too, and its run can abandon it)
+Amends: [ADR-0825](../admission/0825-abandon-a-repository-observation-for-a-waiting-upgrade.md) (a discovery also writes the kept caches, so an abandoned one can leave entries there, and the next one follows the kept scan)
+Amends: [ADR-1081](../preparation/1081-judge-an-unchanged-document-from-the-facts-an-earlier-lint-read.md) (the resident's discovery uses and keeps the stored facts too)
+Amends: [ADR-1107](../preparation/1107-inspect-a-changed-repository-from-the-readings-a-lint-keeps.md) (the resident's discovery is one more that keeps its readings)
 Related: [ADR-0832](../admission/0832-yield-every-long-resident-stage-to-a-waiting-upgrade.md), [ADR-0838](../preparation/0838-keep-a-stopped-querys-file-readings-and-extractions.md), [ADR-0872](../../repository/entrypoints/0872-plan-the-instruction-bridge-after-migration-creates-agents.md)
 Work record: `pli_bb68d143f0fc2ec7c1941eb0`
 
