@@ -2,7 +2,7 @@
 // session's next claim hook or `Stop`, Lervo judges the branch each one recorded before its call
 // ran: who holds it now, and which commits its push dropped that the worktree never had. It tells
 // the agent what it found, and keeps an entry it could not check.
-import { listWorkspaces } from "@lervo/agent-workforce";
+import { listLiveWorkspaces } from "@lervo/agent-workforce";
 import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 
 import { boundedRecheck } from "./branch-claim-deferral.js";
@@ -62,7 +62,7 @@ async function heldFinding(
   claimant: BranchClaimant,
   branch: ClaimBranch & { readonly name: string },
   holderOf: (agentId: string, conversationId: string, worktree: string) => Promise<ClaimHolder>,
-  workspaces: Awaited<ReturnType<typeof listWorkspaces>>,
+  workspaces: Awaited<ReturnType<typeof listLiveWorkspaces>>,
 ): Promise<string | null> {
   const [held] = await findBranchHolders({
     repositoryRoot: claimant.repositoryRoot,
@@ -92,7 +92,7 @@ async function pushFinding(
   entry: ClaimLogEntry,
   branch: ClaimBranch & { readonly name: string; readonly remote: string },
   holderOf: (agentId: string, conversationId: string, worktree: string) => Promise<ClaimHolder>,
-  workspaces: Awaited<ReturnType<typeof listWorkspaces>>,
+  workspaces: Awaited<ReturnType<typeof listLiveWorkspaces>>,
 ): Promise<string | null | { readonly kept: string }> {
   const directory = branch.target.directory;
   // Git answering that the branch does not exist settles it; a Git failure throws instead.
@@ -144,7 +144,7 @@ async function judge(
   if (name === null) return { kind: "kept", reason: "branch_unrecorded" };
   if (bases.has(name)) return { kind: "checked", finding: null };
   try {
-    const workspaces = await listWorkspaces(claimant.repositoryRoot);
+    const workspaces = await listLiveWorkspaces(claimant.repositoryRoot);
     const holderOf = async (agentId: string, workspaceId: string, worktree: string) =>
       ({
         ...(await describeHolder({
