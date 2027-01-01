@@ -57,6 +57,19 @@ it("passes what came while it held on in order, all at once, and holds no more",
   expect(heard).toEqual(["row", "words", "later"]);
 });
 
+it("passes what comes while the held messages go on after them", () => {
+  const { held, heard, say } = listening();
+  const stop = held.onMessage((message) => {
+    if (nameOf(message) === "row") say("told meanwhile");
+  });
+  held.hold();
+  say("row");
+  say("words");
+  held.release();
+  expect(heard).toEqual(["row", "words", "told meanwhile"]);
+  stop();
+});
+
 // A page read past a message that waits would take that message twice.
 it("gives an answer after the messages that came before it", async () => {
   const { held, heard, say, ask } = listening();

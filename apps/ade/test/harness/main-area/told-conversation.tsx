@@ -17,8 +17,11 @@ import { itemsOf, words } from "./conversation-items";
 
 type StatusMessage = Extract<HostMessage, { kind: "session.status" }>;
 
-/** What can reach a conversation: a row, more of the reply it ends with, its agent at work, a question. */
-export type Told = "row" | "words" | "working" | "question";
+/**
+ * What can reach a conversation: a row, the row before it word for word, more of the reply it ends with, its agent at work, a question,
+ * or two of them in one card, the second with more to choose from.
+ */
+export type Told = "row" | "again" | "words" | "working" | "question" | "questions";
 
 const listeners = new Set<(message: HostMessage) => void>();
 const sessionOf = (view: string) => `ses_${view}`;
@@ -58,9 +61,10 @@ const hostOf = (messages: number): SessionHost => ({
   onState: () => () => undefined,
 });
 
-/** No session host was reached that names its version, so nothing asks it for more than it knows. */
+/** The session host's version: the first that takes answers, so nothing asks it for more than that. */
+const VERSION = "0.10.0";
 const REPLACEMENT: Pick<HostReplacement, "identity" | "onIdentity"> = {
-  identity: null,
+  identity: { hostVersion: VERSION, appVersion: VERSION, hostBuild: null, replaceable: false },
   onIdentity: () => () => undefined,
 };
 
@@ -88,11 +92,14 @@ export function ToldConversation(props: { view: string; messages: number; adapte
 
 let following: (() => void) | undefined;
 
-/** Has the app follow what the told sessions' agents do. Its lists are never answered, so they stay. */
+/** Lists that hold nothing, from a core whose questions the app can answer. */
+const LISTS = { workspaces: [], repositories: [], commands: ["decoder.questions"] };
+
+/** Has the app follow what the told sessions' agents do. */
 function followStatuses(): void {
   following ??= bindWorkspaces({
     client: hostOf(0),
-    commands: { run: () => new Promise(() => undefined) },
+    commands: { run: async () => LISTS as never },
     lists: { load: () => null, save: () => undefined },
     notifier: { notify: () => undefined },
     text: () => ({ title: "", body: "" }),
@@ -121,13 +128,18 @@ function tell(view: string, messages: number, told: Told, at: number): void {
   sequence += 1;
   const from = { sessionId, sequence };
   const base = { itemId: `item_${messages + at}`, createdAtMs: messages + at, state: "complete" };
-  const question = { question: "Which list first?", header: "List", multiSelect: false };
-  const options = ["The agents", "The conversations"].map((label) => ({ label, description: "" }));
-  const choices = { requestId: "req_which", questions: [{ ...question, options }] };
+  const asks = (question: string, labels: readonly string[]) => {
+    const options = labels.map((label) => ({ label, description: "" }));
+    return { question, header: "List", multiSelect: false, options };
+  };
+  const first = asks("Which list first?", ["The agents", "The conversations"]);
+  const second = asks("Which one last?", ["The agents", "The projects", "The team", "None"]);
+  const questions = told === "questions" ? [first, second] : [first];
+  const choices = { requestId: "req_which", questions };
   const item =
-    told === "question"
-      ? { ...base, kind: "question", text: question.question, choices }
-      : { ...base, kind: "agent_message", text: words(messages + at) };
+    told === "question" || told === "questions"
+      ? { ...base, kind: "question", text: first.question, choices }
+      : { ...base, kind: "agent_message", text: words(messages + at - (told === "again" ? 1 : 0)) };
   const message =
     told === "words"
       ? { kind: "conversation.delta", ...from, itemId: `item_${messages}`, append: words(6) }

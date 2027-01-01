@@ -2,16 +2,15 @@
 // a process starts a work command from the newest kept head without reading every record ever
 // made, and a keep writes only what changed since. The database is a rebuildable projection of the
 // store (invariant 4): a missing, foreign, or unreadable one is folded again from the store's
-// events. This module owns what the rows hold and how a read takes them; the file they live in is
-// work-ledger-fold-database's, and when a fold is kept is work-ledger-read's.
-import type { DatabaseSync, StatementSync } from "node:sqlite";
+// events. This module owns which heads are kept, what a keep writes, and what it prunes; how a read
+// takes the rows is work-ledger-fold-reads', the file they live in is work-ledger-fold-database's,
+// and when a fold is kept is work-ledger-read's.
+import type { DatabaseSync } from "node:sqlite";
 
 import {
   workLedgerChanges,
   workLedgerOver,
   type KeptLedgerRows,
-  type KeptMapRows,
-  type KeptRow,
   type WorkLedger,
 } from "@lervo/repository-knowledge";
 import { isSqliteLockContention } from "@lervo/sqlite-connection";
@@ -28,6 +27,7 @@ import {
   openFoldDatabase,
   type OpenFoldDatabase,
 } from "./work-ledger-fold-database.js";
+import { foldKeyOf, WorkLedgerFoldReads, type FoldHeadMap } from "./work-ledger-fold-reads.js";
 import { sqliteRow, sqliteRows } from "./sqlite-row.js";
 
 /**
@@ -35,15 +35,6 @@ import { sqliteRow, sqliteRows } from "./sqlite-row.js";
  * at the head it adopted: past it, the rows only that head needed may be pruned.
  */
 export const KEPT_HEAD_READABLE_MS = 60 * 60 * 1000;
-/** The rows a read keeps of each map once looked up, so repeated lookups of one key read it once. */
-const ROWS_REMEMBERED = 4096;
-/**
- * Keys are read back as their stored bytes: node:sqlite on Node 22.13, the oldest Node Lervo runs
- * on, ends a text column at its first NUL, and some keys join their parts with one, as reached's
- * agent and workspace do.
- */
-const KEY_TEXT = new TextDecoder("utf-8", { fatal: true });
-
 /** The work event a kept head folds to, named by its ID and hash. */
 export interface KeptWorkHead {
   readonly seq: number;
@@ -66,33 +57,18 @@ export class WorkLedgerFoldPrunedError extends Error {
  */
 export type KeptRowsWrite = KeptFoldWrite | "moved";
 
-interface HeadMap {
-  readonly size: number;
-  readonly nextPosition: number;
-  readonly members: Readonly<Record<string, readonly string[]>>;
-}
-
 interface HeadContent {
   readonly changes: number;
-  readonly maps: Readonly<Record<string, HeadMap>>;
+  readonly maps: Readonly<Record<string, FoldHeadMap>>;
 }
 
 function encodeValue(value: unknown): string {
   return JSON.stringify(value, refuseFlattened);
 }
 
-/** A key or item ID selected as `CAST(... AS BLOB)`, whole. */
-function keyOf(column: unknown): string {
-  if (column instanceof Uint8Array) return KEY_TEXT.decode(column);
-  throw new TypeError("A kept work ledger key was not read as bytes.");
-}
-
 /** The rows of the store's work ledger fold, open for this process. */
 export class WorkLedgerFoldRows {
-  private readonly lookup: StatementSync;
-  private readonly allRows: StatementSync;
-  private readonly links: StatementSync;
-  private readonly linksFrom: StatementSync;
+  private readonly reads: WorkLedgerFoldReads;
 
   private constructor(
     private readonly file: OpenFoldDatabase,
@@ -102,19 +78,7 @@ export class WorkLedgerFoldRows {
     /** Whether these rows were opened for reading only, so no keep may write them. */
     readonly readOnly: boolean,
   ) {
-    const database = file.database;
-    this.lookup = database.prepare(
-      "SELECT value, position FROM fold_entries WHERE map = ? AND key = ? AND seq <= ? ORDER BY seq DESC LIMIT 1",
-    );
-    this.allRows = database.prepare(
-      "SELECT CAST(key AS BLOB) AS key, value, position, max(seq) AS seq FROM fold_entries WHERE map = ? AND seq <= ? GROUP BY key",
-    );
-    this.links = database.prepare(
-      "SELECT CAST(item_id AS BLOB) AS item_id FROM fold_links WHERE kind = ? AND target = ?",
-    );
-    this.linksFrom = database.prepare(
-      "SELECT CAST(item_id AS BLOB) AS item_id FROM fold_links WHERE kind = ? AND target >= ? ORDER BY target",
-    );
+    this.reads = new WorkLedgerFoldReads(file.database);
   }
 
   /**
@@ -191,7 +155,7 @@ export class WorkLedgerFoldRows {
     };
     const rows: KeptLedgerRows = {
       changes: content.changes,
-      map: (name) => this.mapAt(name, head.seq, content.maps[name], readable),
+      map: (name) => this.reads.mapAt(name, head.seq, content.maps[name], readable),
     };
     return workLedgerOver(rows);
   }
@@ -333,64 +297,9 @@ export class WorkLedgerFoldRows {
       "DELETE FROM fold_entries WHERE map = ? AND key = ? AND (seq < ? OR (seq = ? AND value IS NULL))",
     );
     for (const { map, key, seq } of replacing)
-      older.run(String(map), keyOf(key), Number(seq), Number(seq));
+      older.run(String(map), foldKeyOf(key), Number(seq), Number(seq));
     this.database
       .prepare("UPDATE fold_meta SET value = ? WHERE name = 'pruned_to'")
       .run(String(oldest));
-  }
-
-  private mapAt(
-    name: string,
-    seq: number,
-    head: HeadMap | undefined,
-    readable: () => void,
-  ): KeptMapRows<unknown> {
-    if (head === undefined) throw new TypeError(`The kept head at ${seq} has no ${name}.`);
-    const remembered = new Map<string, KeptRow<unknown> | null>();
-    return {
-      size: head.size,
-      nextPosition: head.nextPosition,
-      get: (key) => {
-        readable();
-        const known = remembered.get(key);
-        if (known !== undefined) return known ?? undefined;
-        const row = sqliteRow(this.lookup.get(name, key, seq));
-        const found =
-          row === undefined || row.value === null
-            ? null
-            : {
-                key,
-                value: JSON.parse(String(row.value)) as unknown,
-                position: Number(row.position),
-              };
-        if (remembered.size >= ROWS_REMEMBERED) remembered.clear();
-        remembered.set(key, found);
-        return found ?? undefined;
-      },
-      rows: () => {
-        readable();
-        return sqliteRows(this.allRows.all(name, seq))
-          .filter(({ value }) => value !== null)
-          .map(({ key, value, position }) => ({
-            key: keyOf(key),
-            value: JSON.parse(String(value)) as unknown,
-            position: Number(position),
-          }))
-          .toSorted((a, b) => a.position - b.position);
-      },
-      members: (index) => head.members[index] ?? [],
-      linked: (link, target) => {
-        readable();
-        return sqliteRows(this.links.all(`${name}:${link}`, target)).map(({ item_id }) =>
-          keyOf(item_id),
-        );
-      },
-      linkedFrom: (link, from) => {
-        readable();
-        return sqliteRows(this.linksFrom.all(`${name}:${link}`, from)).map(({ item_id }) =>
-          keyOf(item_id),
-        );
-      },
-    };
   }
 }
