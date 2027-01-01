@@ -21,6 +21,7 @@ import { endRest } from "./end-rest";
 import { judgeHeight } from "./first-height";
 import { measureMounted, measureNow, useDrawnInFrame } from "./growth-in-frame";
 import { useKeyScroll } from "./key-scroll";
+import { useKnownToThread } from "./known-to-thread";
 import { type ReadersScroll, readersScroll } from "./live-end";
 import { useMeasuredAbove } from "./measure-above";
 import { useEdges } from "./page-edges";
@@ -160,8 +161,9 @@ export function useConversationList<W extends ShownWindow>(input: ListInput<W>):
   const endRoom = useDockRoom(input.dock, live);
   const [reader] = useState(readersScroll);
   const [toldPlace, doubt] = useToldPlace();
+  const isKnownToThread = useKnownToThread();
   const [scroll] = useState(() => {
-    const options = distanceScroll(doubt);
+    const options = distanceScroll(doubt, isKnownToThread);
     return { ...options, scrollToFn: reader.writes(input.writes(options.scrollToFn)) };
   });
   const drawing = useDrawnInFrame(live);
