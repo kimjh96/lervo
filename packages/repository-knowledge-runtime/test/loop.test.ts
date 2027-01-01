@@ -99,19 +99,22 @@ it(
       await until(() => cycles.length >= 2);
       // Asleep, the resident arms no timer at all: nothing is polled or re-armed. The look after a
       // watch opened or closed comes up to two seconds later and may wake it once more (ADR-1166),
-      // so the first stretch may still hold one. A resident that wakes itself never has a quiet one.
+      // so the first stretches may still hold one. Once one was quiet, a longer one has to be too:
+      // a resident that wakes itself now and then has short quiet stretches as well.
       const wait = setTimeout;
-      await until(async () => {
+      const quietFor = async (milliseconds: number) => {
         const timeouts = vi.spyOn(globalThis, "setTimeout");
         const intervals = vi.spyOn(globalThis, "setInterval");
         try {
-          await new Promise((resolveDelay) => wait(resolveDelay, 3_000));
+          await new Promise((resolveDelay) => wait(resolveDelay, milliseconds));
           return timeouts.mock.calls.length + intervals.mock.calls.length === 0;
         } finally {
           timeouts.mockRestore();
           intervals.mockRestore();
         }
-      });
+      };
+      await until(() => quietFor(3_000));
+      expect(await quietFor(9_000)).toBe(true);
       const settledState = await state();
       const settled = cycles.length;
       // The records an idle owner appended every two minutes on 2026-11-20.
