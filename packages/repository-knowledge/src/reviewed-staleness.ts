@@ -1,5 +1,6 @@
 // What a review's answer says of a document that was judged stale without it (ADR-0562). The
-// judgment itself knows of no review, so it stays true when an answer comes, ends, or goes.
+// judgment itself knows of no review, so it stays true when an answer comes, ends, or goes
+// (ADR-1197).
 import {
   documentFreshnessAssessmentCovers,
   documentFreshnessAssessmentEndsAt,

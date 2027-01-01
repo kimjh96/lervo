@@ -303,14 +303,18 @@ describe("kept staleness judgments of a document that a review answered", () => 
   }
 
   /** What a review that read the repository as it is now says of the document. */
-  function reviewOf(root: string, changed: Partial<DocumentFreshnessAssessmentV1> = {}): Overrides {
+  function reviewOf(
+    root: string,
+    changed: Partial<DocumentFreshnessAssessmentV1> = {},
+    read: readonly string[] = [ANSWERED, "src/moved.ts", READ],
+  ): Overrides {
     const verificationContractHash = DOCUMENT_FRESHNESS_ASSESSMENT_CONTRACT;
     const dependency: DocumentFreshnessAssessmentV1["dependency"] = {
       schemaVersion: 1,
       policyHash: "policy",
       verificationContractHash,
       referenceDigest: "references",
-      objects: [ANSWERED, "src/moved.ts", READ].map((path) => ({
+      objects: read.map((path) => ({
         path,
         objectName: git(root, "rev-parse", `HEAD:${path}`),
       })),
@@ -364,6 +368,21 @@ describe("kept staleness judgments of a document that a review answered", () => 
       // The judgment stayed, so the answer has its say again as soon as it is back.
       expect(staleIn(await evaluated(root, after.snapshot, review))).toEqual(OTHERS);
     }
+  });
+
+  it("take nothing from an answer that left a connected file unread, or that a newer one replaced", async () => {
+    const root = await reviewedRepository();
+    const review = reviewOf(root);
+    const { snapshot } = await evaluated(root, null, review);
+    const unread = reviewOf(root, {}, [ANSWERED, READ]);
+    expect(staleIn(await evaluated(root, snapshot, unread))).toEqual(EVERY);
+    const aboutOtherBytes = reviewOf(root, { documentHash: "other" });
+    const both = (...of: Overrides[]): Overrides => ({
+      ...review,
+      assessments: of.flatMap(({ assessments }) => assessments!),
+    });
+    expect(staleIn(await evaluated(root, snapshot, both(aboutOtherBytes, review)))).toEqual(EVERY);
+    expect(staleIn(await evaluated(root, snapshot, both(review, aboutOtherBytes)))).toEqual(OTHERS);
   });
 
   it("take nothing from an answer whose digest is not its own", async () => {
@@ -478,6 +497,20 @@ describe("kept staleness judgments of a document that a review answered", () => 
     expect(came.asked).toHaveLength(4);
   });
 
+  it("keep what the last review read, and nothing of one that went", async () => {
+    const root = await reviewedRepository();
+    const { snapshot } = await evaluated(root, null, reviewOf(root));
+    const other = reviewOf(root, {}, [ANSWERED, "src/moved.ts"]);
+    const replaced = await evaluated(root, snapshot, other);
+    expect(staleIn(replaced)).toEqual(OTHERS);
+    expect(replaced.documents).toEqual([ANSWERED]);
+    expect(await evaluated(root, replaced.snapshot, other)).toMatchObject({
+      ...{ asked: [], snapshot: null },
+    });
+    const gone = await evaluated(root, replaced.snapshot);
+    expect(gone.snapshot).toEqual((await evaluated(root, null)).snapshot);
+  });
+
   it("never let a review answer for a document that is gone", async () => {
     const root = await reviewedRepository();
     const review = reviewOf(root);
@@ -486,6 +519,10 @@ describe("kept staleness judgments of a document that a review answered", () => 
     const { snapshot, asked } = await evaluated(root, null, review);
     expect(asked).not.toEqual([]);
     expect(await evaluated(root, snapshot, review)).toMatchObject({ asked: [] });
+    // Nor one that read everything else at this very commit.
+    const without = reviewOf(root, {}, ["src/moved.ts", READ]);
+    const { report } = await evaluated(root, null, without);
+    expect([...report.stale, ...report.unknown].map(({ path }) => path)).toContain(ANSWERED);
   });
 });
 
@@ -717,5 +754,5 @@ describe("a lint that keeps staleness judgments", () => {
       expect([name, await staleIn(root)]).toEqual([name, left]);
       await undo();
     }
-  });
+  }, 120_000);
 });

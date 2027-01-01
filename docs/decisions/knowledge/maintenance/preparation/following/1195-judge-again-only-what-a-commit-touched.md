@@ -57,7 +57,7 @@ These are known defects, not accepted costs.
 
 - The staleness part still grows with the repository, by 20 and 22 ms between the two clones, and the whole lint by more. The list of documents is walked once, and each document's references are looked up in the touched paths. `pli_60cdaa13866bfbabaf4ad207` holds the rest of that growth.
 - When a commit is tied to any document, the kept history of all documents is read and stored again as one entry (`packages/repository-knowledge/src/stored-document-revisions.ts`). It is under the same record.
-- Documents with a review answer are still judged on every lint (`pli_7205ca9b57a1fcd55a06ab93`).
+- At the time of this decision documents with a review answer were still judged on every lint. [ADR-1197](1197-keep-the-judgment-of-a-reviewed-document-apart-from-its-review.md) ended that.
 - A change of the excluded paths, a generated path, or a name at the root still has every document judged again (`pli_60cdaa13866bfbabaf4ad207`).
 
 ## Alternatives

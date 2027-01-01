@@ -20,7 +20,7 @@ const KEY_SEPARATOR = "\0";
 const RECORD_SEPARATOR = "\n";
 /** Starts the key of the one entry that names the commit; no path is empty. */
 const COMMIT_KEY = `${KEY_SEPARATOR}commit${KEY_SEPARATOR}`;
-/** Starts the key of an entry that says whether the files a review read are still the same. */
+/** Starts the key of an entry that says whether the files a review read still stand (ADR-1197). */
 const REVIEW_KEY = `${KEY_SEPARATOR}review${KEY_SEPARATOR}`;
 
 /** Whether the review interval had elapsed when the document was judged. */
