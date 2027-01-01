@@ -247,9 +247,8 @@ async function inspectAndRecord(
     (error: unknown) => ({ reading: undefined, unread: notRecorded(error) }),
   );
   const preparedScan = reading?.scan;
-  const [structuralIssues, { holdsUntil, ...validationIssues }] = await inspectionHistory(
-    input,
-    (stalenessGit) => {
+  const [structuralIssues, { holdsUntil, answersUnread, ...validationIssues }] =
+    await inspectionHistory(input, (stalenessGit) => {
       const documentFacts = reading?.documentFacts;
       const preparedConcepts = reading?.preparedConcepts;
       const inspected = { root, preparedScan, preparedConcepts };
@@ -264,15 +263,19 @@ async function inspectAndRecord(
           ...{ stalenessGit, documentFacts, keepReadings },
         }),
       ]);
-    },
-  );
+    });
   const issues = [...structuralIssues.issues, ...validationIssues.issues];
   const advisories = [...structuralIssues.advisories, ...validationIssues.advisories];
   const entry = { issues, advisories };
   let recording = await readOnlyTheRevision(root, { repository, moment, scan: preparedScan });
   if (recording.status === "recorded")
     recording =
-      unread ?? unfinishedStep(issues) ?? (await store({ ...recordedFor, ...entry, holdsUntil }));
+      unread ??
+      unfinishedStep(issues) ??
+      // Without them the drift may name documents a review settled, so the next one asks again.
+      (answersUnread === null
+        ? await store({ ...recordedFor, ...entry, holdsUntil })
+        : { status: "not_recorded", code: answersUnread });
   return { entry, recording };
 }
 

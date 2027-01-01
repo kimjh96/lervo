@@ -6,8 +6,20 @@ import { dirname, resolve } from "node:path";
 
 import { afterEach, expect, it } from "vitest";
 
-import { applyInitPlan, createInitPlan, loadDecisionTaxonomy } from "@lervo/project";
 import {
+  applyInitPlan,
+  createInitPlan,
+  loadDecisionTaxonomy,
+  resolveProjectPaths,
+} from "@lervo/project";
+import { openProjectStorage } from "@lervo/project-storage";
+import {
+  canonicalJson,
+  DOCUMENT_ANSWERS_UNREAD,
+  DOCUMENT_FRESHNESS_ASSESSMENT_CONTRACT,
+  documentFreshnessDependencyDigest,
+  type DocumentFreshnessAssessmentV1,
+  type DocumentFreshnessDependencyWitness,
   createDocumentRouteClassificationRequest,
   createRepositoryLayoutMigrationPlan,
   createDocumentRouteClassificationRecords,
@@ -181,6 +193,54 @@ it("records nothing that a verdict arrived during (ADR-1177)", async () => {
   });
   expect(outcome).toEqual({ status: "repository_changed" });
 });
+
+it("records nothing while the store that proves a review's answer cannot be read", async () => {
+  const root = await inspectedRepository();
+  await (await openProjectStorage(root)).close();
+  writeState(
+    root,
+    resolve(resolveProjectPaths(root).knowledgeState, "document-freshness-assessments.json"),
+    keptAnswerAbout("guide.md"),
+  );
+  const repository = await captureTerminalRepositorySnapshot(root);
+  const record = () =>
+    recordRepositoryKnowledgeLifecycle(root, repository.revision, () => undefined);
+  const history = resolveProjectPaths(root).data;
+  chmodSync(history, 0o000);
+  try {
+    expect(await record()).toEqual({
+      status: "not_recorded",
+      code: expect.stringMatching(
+        new RegExp(`^${DOCUMENT_ANSWERS_UNREAD}: [\\w.:-]+$`, "u"),
+      ) as string,
+    });
+    const { issues, advisories } = await inspectTerminalRepositoryKnowledge({ root, repository });
+    expect(issues.map(({ code }) => code)).not.toContain(DOCUMENT_ANSWERS_UNREAD);
+    expect(advisories.map(({ code }) => code)).toContain(DOCUMENT_ANSWERS_UNREAD);
+    expect(await readRecordedKnowledgeLifecycle({ root, repository })).toBeNull();
+  } finally {
+    chmodSync(history, 0o700);
+  }
+  expect(await record()).toEqual({ status: "recorded" });
+});
+
+/** The file of settled answers with one about `path`, as the background keeps it. */
+function keptAnswerAbout(path: string): string {
+  const contract = DOCUMENT_FRESHNESS_ASSESSMENT_CONTRACT;
+  const dependency: DocumentFreshnessDependencyWitness = {
+    ...{ schemaVersion: 1, policyHash: sha256("policy"), verificationContractHash: contract },
+    ...{ referenceDigest: sha256("references"), objects: [], evidence: [] },
+  };
+  const assessment: DocumentFreshnessAssessmentV1 = {
+    ...{ schemaVersion: 1, documentPath: path, documentHash: sha256("document") },
+    ...{ assessedRevision: "a".repeat(40), assessedAt: "2026-12-01T00:00:00.000Z" },
+    ...{ dependency, dependencyDigest: documentFreshnessDependencyDigest(dependency) },
+    ...{ evidenceBundleHash: sha256("evidence"), reviewerIdentity: "reviewer" },
+    ...{ verificationContractHash: contract, outcome: "verified_no_change" },
+  };
+  const record = { receiptHash: sha256(canonicalJson(assessment)), assessment };
+  return JSON.stringify({ schemaVersion: 1, records: [record] });
+}
 
 /** The gates of a declared turn's end, and whether they were inspected for it. */
 async function gates(root: string) {

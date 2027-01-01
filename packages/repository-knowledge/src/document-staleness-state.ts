@@ -9,9 +9,9 @@ import {
   type DocumentStalenessReport,
 } from "./document-staleness-evaluation.js";
 import { canonicalJson, sha256 } from "./integrity.js";
-import { readDocumentFreshnessAssessments } from "./document-freshness-assessment-store.js";
+import { SettledAnswersUnreadError } from "./document-freshness-assessment-store.js";
 import { loadRepositoryKnowledgePolicy } from "./policy.js";
-import { currentWorkingFreshnessAssessments } from "./document-freshness-assessment-working-state.js";
+import { workingFreshnessAnswers } from "./document-freshness-assessment-working-state.js";
 
 /** Rebuildable projection; never canonical and never tracked. */
 export const documentStalenessStatePath = ".lervo/state/knowledge/document-staleness.json";
@@ -112,6 +112,8 @@ export async function readRecordedDocumentStalenessCoordinate(
 /**
  * Returns the staleness report for the current documents, reusing the persisted projection when
  * its coordinate matches. Only `evaluate_and_record` writes, and only `.lervo/state/`.
+ * `answersUnread` is why the settled answers could not be read, or null. The report is then judged
+ * without them, so it may name documents they settle, and it is not recorded.
  */
 export async function observeRepositoryDocumentStaleness(
   input: DocumentStalenessInput & {
@@ -120,11 +122,14 @@ export async function observeRepositoryDocumentStaleness(
     /** ADR-0544 retention digest of the scan that supplied the documents. */
     retentionDigest?: string;
   },
-): Promise<DocumentStalenessReport> {
+): Promise<{ report: DocumentStalenessReport; answersUnread: string | null }> {
   const head = await input.git.headRevision().catch(() => null);
-  const assessmentRecords = await currentWorkingFreshnessAssessments(
-    input.root,
-    await readDocumentFreshnessAssessments(input.root),
+  const { assessmentRecords, answersUnread } = await workingFreshnessAnswers(input.root).then(
+    (records) => ({ assessmentRecords: records, answersUnread: null }),
+    (error: unknown) => {
+      if (!(error instanceof SettledAnswersUnreadError)) throw error;
+      return { assessmentRecords: [], answersUnread: error.reason };
+    },
   );
   const assessmentPolicyHash = sha256(
     canonicalJson(await loadRepositoryKnowledgePolicy(input.root)),
@@ -132,7 +137,9 @@ export async function observeRepositoryDocumentStaleness(
   // A recorded report stands for one text of every document, so an edit of any leaves it behind;
   // kept judgments answer for each document that did not change, and only a record needs its name.
   const coordinate =
-    head === null || (input.mode === "evaluate" && input.git.judgments !== undefined)
+    head === null ||
+    answersUnread !== null ||
+    (input.mode === "evaluate" && input.git.judgments !== undefined)
       ? null
       : observationCoordinate({
           coverage: input.coverage,
@@ -146,7 +153,7 @@ export async function observeRepositoryDocumentStaleness(
         });
   if (coordinate !== null) {
     const state = await readState(input.root);
-    if (state?.coordinate === coordinate) return state.report;
+    if (state?.coordinate === coordinate) return { report: state.report, answersUnread };
   }
   const report = await evaluateRepositoryDocumentStaleness({
     ...input,
@@ -160,5 +167,5 @@ export async function observeRepositoryDocumentStaleness(
     report.coverage === "complete"
   )
     await writeState(input.root, { schemaVersion: 1, coordinate, report }).catch(() => undefined);
-  return report;
+  return { report, answersUnread };
 }

@@ -1,11 +1,15 @@
+import { execFile } from "node:child_process";
 import { chmod, readFile, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { promisify } from "node:util";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { resolveProjectPaths } from "@lervo/project";
 import {
   canonicalJson,
+  DOCUMENT_ANSWERS_UNREAD,
   knowledgeStoreViewOf,
+  lintRepositoryKnowledge,
   observeDocumentFreshnessFindings,
   readDocumentFreshnessAssessments,
   readKnowledgeStoreViewRegistration,
@@ -18,6 +22,7 @@ import { recordFreshnessAssessment } from "../src/freshness-assessment-record.js
 import { freshnessFixture, type FreshnessFixture } from "./freshness-fixture.js";
 import { testNow } from "./utc-day-clock.js";
 
+const run = promisify(execFile);
 vi.setConfig({ testTimeout: 120_000 });
 
 const fixtures: FreshnessFixture[] = [];
@@ -409,6 +414,50 @@ describe("answers the stage settled in a view (ADR-1117)", () => {
     // The new one has no recorded event, so only the proven one is read.
     expect(await readDocumentFreshnessAssessments(f.root)).toHaveLength(1);
     expect(await observed(f)).toMatchObject({ findings: [], complete: true });
+  });
+
+  it.each<[string, (f: FreshnessFixture) => Promise<() => Promise<void>>]>([
+    [
+      "them",
+      async (f) => {
+        const { checkoutRoot } = (await knowledgeStoreViewOf(f.root))!;
+        const history = resolveProjectPaths(checkoutRoot).data;
+        await chmod(history, 0o000);
+        return () => chmod(history, 0o700);
+      },
+    ],
+    [
+      "what Git says of the files they were given for",
+      async (f) => {
+        const named = await run("git", ["-C", f.root, "rev-parse", "--git-path", "index"]);
+        const index = resolve(f.root, named.stdout.trim());
+        const bytes = await readFile(index);
+        await writeFile(index, "no index");
+        return () => writeFile(index, bytes);
+      },
+    ],
+  ])("says in a lint that it could not read %s", async (_what, close) => {
+    const f = await questioned(["one"]);
+    await settle(f, 1);
+    const linted = async () =>
+      (await lintRepositoryKnowledge(f.root, { documentStaleness: "evaluate" })).issues
+        .filter(
+          ({ code, path }) =>
+            code === DOCUMENT_ANSWERS_UNREAD ||
+            (code === "document_stale" && path === document("one")),
+        )
+        .map(({ code, reasons }) => ({ code, reasons }));
+    expect(await linted()).toEqual([]);
+    const open = await close(f);
+    try {
+      expect(await linted()).toEqual([
+        { code: DOCUMENT_ANSWERS_UNREAD, reasons: [expect.stringMatching(/^[\w.:-]+$/u)] },
+        { code: "document_stale", reasons: expect.any(Array) as string[] },
+      ]);
+    } finally {
+      await open();
+    }
+    expect(await linted()).toEqual([]);
   });
 
   it("takes a view whose registration is damaged for no ordinary root", async () => {
