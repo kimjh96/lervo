@@ -8,8 +8,6 @@ on:
 
 permissions:
   contents: read
-  # Reads the build of the base's own run.
-  actions: read
 
 concurrency:
   group: trial-planted-faults
@@ -53,15 +51,8 @@ jobs:
           git config --global init.defaultBranch main
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
-      - name: Download the base's build
-        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
-        with:
-          name: workspace-build
-          path: ${{ runner.temp }}/lervo-ci-build
-          run-id: 53124649192
-          github-token: ${{ github.token }}
-      - name: Restore the build
-        run: node scripts/quality/ci-build.mjs restore "${RUNNER_TEMP}/lervo-ci-build"
+      - name: Build the workspace
+        run: pnpm build
       - name: Plant the faults
         env:
           npm_config_verify_deps_before_run: "false"
