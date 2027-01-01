@@ -1,0 +1,132 @@
+import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+
+import { afterEach, beforeEach, expect, it } from "vitest";
+
+import { keepKnowledgeStores } from "../src/knowledge-store-keeper.js";
+import type {
+  KnowledgeStoreLocation,
+  KnowledgeStoreStorage,
+} from "../src/knowledge-store-storage.js";
+
+let home: string;
+beforeEach(async () => {
+  home = await mkdtemp(resolve(tmpdir(), "lervo-store-keeper-"));
+});
+afterEach(() => rm(home, { recursive: true, force: true }));
+
+/** A keeper over stores that only say when they were opened and closed. */
+function keeper() {
+  const log: string[] = [];
+  const state = { schema: 20, failing: false, opened: 0 };
+  const file = (root: string) => join(home, root, "events.sqlite");
+  const stores = keepKnowledgeStores({
+    locate: (root) =>
+      Promise.resolve({
+        directory: join(home, root),
+        writableEventSchemaVersion: state.schema,
+        manifest: { projectId: root },
+      } as unknown as KnowledgeStoreLocation),
+    open: async ({ directory, manifest }) => {
+      if (state.failing) throw new Error("no store");
+      await mkdir(directory, { recursive: true });
+      await writeFile(join(directory, "events.sqlite"), "", { flag: "a" });
+      const name = `${manifest.projectId}#${(state.opened += 1)}`;
+      log.push(`open ${name}`);
+      return {
+        name,
+        manifest,
+        close: () => Promise.resolve(void log.push(`close ${name}`)),
+      } as unknown as KnowledgeStoreStorage;
+    },
+  });
+  return { stores, log, state, file };
+}
+const nameOf = (storage: KnowledgeStoreStorage) => (storage as unknown as { name: string }).name;
+
+it("gives one open store to uses that follow each other and to uses at once", async () => {
+  const { stores, log } = keeper();
+  const first = await stores.open("a");
+  await first.close();
+  const both = await Promise.all([stores.open("a"), stores.open("a")]);
+  expect(both.map(nameOf)).toEqual(["a#1", "a#1"]);
+  await Promise.all(both.map((each) => each.close()));
+  expect(log).toEqual(["open a#1"]);
+});
+
+it("opens one store for uses at once that find none open", async () => {
+  const { stores, log } = keeper();
+  await (await stores.open("a")).close();
+  await stores.close();
+  const fresh = keeper();
+  await Promise.all([fresh.stores.open("a"), fresh.stores.open("a")]);
+  expect(log).toEqual(["open a#1", "close a#1"]);
+  expect(fresh.log).toEqual(["open a#1"]);
+});
+
+it("opens a database anew that was replaced or removed, and closes the old one", async () => {
+  const { stores, log, file } = keeper();
+  await (await stores.open("a")).close();
+  await writeFile(`${file("a")}.new`, "");
+  await rename(`${file("a")}.new`, file("a"));
+  expect(nameOf(await stores.open("a"))).toBe("a#2");
+  await rm(file("a"));
+  expect(nameOf(await stores.open("a"))).toBe("a#3");
+  // The second is still in use.
+  expect(log).toEqual(["open a#1", "close a#1", "open a#2", "open a#3"]);
+});
+
+it("closes a store that was replaced during its use when the last use ends, once", async () => {
+  const { stores, log, file } = keeper();
+  const [one, two] = [await stores.open("a"), await stores.open("a")];
+  await rm(file("a"));
+  await (await stores.open("a")).close();
+  await one.close();
+  await one.close();
+  expect(log).not.toContain("close a#1");
+  await two.close();
+  expect(log).toContain("close a#1");
+  expect(log).not.toContain("close a#2");
+});
+
+it("shares no store between two schemas or two waits for the write lock", async () => {
+  const { stores, state } = keeper();
+  const names = [
+    nameOf(await stores.open("a")),
+    nameOf(await stores.open("a", { busyTimeoutMs: 5 })),
+  ];
+  state.schema = 21;
+  names.push(nameOf(await stores.open("a")));
+  expect(names).toEqual(["a#1", "a#2", "a#3"]);
+});
+
+it("holds eight stores, and closes the one unused the longest for a ninth", async () => {
+  const { stores, log } = keeper();
+  for (let index = 0; index < 8; index += 1) await (await stores.open(`s${index}`)).close();
+  await (await stores.open("s0")).close();
+  expect(log.filter((line) => line.startsWith("close"))).toEqual([]);
+  await (await stores.open("s8")).close();
+  expect(log.filter((line) => line.startsWith("close"))).toEqual(["close s1#2"]);
+});
+
+it("keeps no store that failed to open", async () => {
+  const { stores, log, state } = keeper();
+  state.failing = true;
+  await expect(stores.open("a")).rejects.toThrow("no store");
+  state.failing = false;
+  expect(nameOf(await stores.open("a"))).toBe("a#1");
+  expect(log).toEqual(["open a#1"]);
+});
+
+it("closes what is unused at once, what is used at its end, and keeps nothing afterwards", async () => {
+  const { stores, log } = keeper();
+  await (await stores.open("idle")).close();
+  const used = await stores.open("used");
+  await stores.close();
+  expect(log).toContain("close idle#1");
+  expect(log).not.toContain("close used#2");
+  await used.close();
+  await (await stores.open("late")).close();
+  expect(log.slice(-3)).toEqual(["close used#2", "open late#3", "close late#3"]);
+});

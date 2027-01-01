@@ -3,7 +3,8 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { keepKnowledgeStores } from "@lervo/project-storage";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { runAgentCommand } from "../src/agent-command.js";
 import { runAgentMemoryCommand } from "../src/agent-memory-command.js";
@@ -25,6 +26,10 @@ import type { PreparedTerminalPromptContext } from "../src/terminal-prompt-conte
 import { DisabledTerminalStageObservation } from "../src/terminal-stage-observation.js";
 import { recordPreparedTerminalContext } from "../src/terminal-turn-observation.js";
 import { io, repository } from "./knowledge-delivery-fixture.js";
+
+/** What the context server holds open from one hook to the next. */
+const stores = keepKnowledgeStores();
+afterAll(() => stores.close());
 
 // The turn's record can be made to fail, as it does when the hook's time is over.
 vi.mock("../src/terminal-turn-observation.js", async (original) => {
@@ -224,7 +229,7 @@ describe("a prompt's marks beside another prompt of the session", () => {
 describe("a prompt's hook the context server runs", () => {
   /** One prompt as the server runs it, for a hook process that still waits or has ended. */
   async function serve(root: string, waits: boolean): Promise<string> {
-    const answer = await servedTerminalContextRun(resolve(root, "no-store"))(
+    const answer = await servedTerminalContextRun(resolve(root, "no-store"), stores)(
       {
         version: 1,
         kind: "prompt",
