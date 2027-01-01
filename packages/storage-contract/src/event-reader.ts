@@ -207,6 +207,8 @@ export function collectEventsOfTypesBounded(input: {
 export function visitEventsOfTypes(input: {
   events: Pick<EventStore, "list">;
   types: readonly string[];
+  /** Visits only the events after this sequence; every event when left out. */
+  afterSeq?: number;
   throughSeq: number;
   visit(event: EventEnvelope): void;
   pageSize?: number;
@@ -219,7 +221,7 @@ export function visitEventsOfTypes(input: {
   if (pageSize > maximumPageSize) throw new TypeError("pageSize must not exceed 1,000.");
   const types = new Set(input.types);
 
-  let afterSeq = 0;
+  let afterSeq = input.afterSeq ?? 0;
   while (afterSeq < input.throughSeq) {
     const page = input.events.list({ afterSeq, limit: pageSize, types: input.types });
     assertForwardPage(page, afterSeq);

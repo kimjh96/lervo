@@ -850,7 +850,7 @@ describe("the verified window carried forward with the anchor (ADR-0794)", () =>
         writeFileSync(windowFile(), "not a database, but long enough to look like a header.");
       },
       // A window of another build's shape: its tables would fail every write (Bora, #1837).
-      sql("ALTER TABLE members DROP COLUMN content_hash; PRAGMA user_version = 2"),
+      sql("ALTER TABLE members DROP COLUMN content_hash; PRAGMA user_version = 99"),
       // A window written before its shape was kept, with this build's tables.
       sql("PRAGMA user_version = 0"),
     ];
@@ -878,14 +878,14 @@ describe("the verified window carried forward with the anchor (ADR-0794)", () =>
         user_version: number;
       };
       const tables = db
-        .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' ORDER BY name")
+        .prepare("SELECT sql FROM sqlite_master WHERE sql IS NOT NULL ORDER BY name")
         .all()
         .map((row) => String((row as { sql: string }).sql).replace(/\s+/gu, " "))
         .join("\n");
       // Changed tables need a new WINDOW_SHAPE in execution-evidence-window-file.ts, then this pin.
       expect({ shape, tables: createHash("sha256").update(tables).digest("hex") }).toEqual({
-        shape: 1,
-        tables: "0cfe8f486e2276f61bda4b06cd4e63057c0a85fcd8993948dce076847f8232bc",
+        shape: 2,
+        tables: "e38da84f40e887e6bc3f1c36a131ff9fbd2b8d39a93d8a794d48306444f0bbc9",
       });
     } finally {
       db.close();
@@ -911,7 +911,7 @@ describe("the verified window carried forward with the anchor (ADR-0794)", () =>
     // Another build's tables, under another shape, while another collection has the file open.
     const other = new DatabaseSync(windowFile());
     try {
-      other.exec("ALTER TABLE members DROP COLUMN content_hash; PRAGMA user_version = 2");
+      other.exec("ALTER TABLE members DROP COLUMN content_hash; PRAGMA user_version = 99");
       const file = statSync(windowFile()).ino;
       expect(collect(2)).toBeGreaterThan(0);
       // The file stayed: the open connection reads this build's tables and the window just written.
@@ -920,7 +920,7 @@ describe("the verified window carried forward with the anchor (ADR-0794)", () =>
         n: number;
       };
       expect(Number(read.n)).toBeGreaterThan(0);
-      expect(other.prepare("PRAGMA user_version").get()).toEqual({ user_version: 1 });
+      expect(other.prepare("PRAGMA user_version").get()).toEqual({ user_version: 2 });
     } finally {
       other.close();
     }
@@ -939,7 +939,7 @@ describe("the verified window carried forward with the anchor (ADR-0794)", () =>
     collect(1);
     const other = new DatabaseSync(windowFile());
     try {
-      other.exec("ALTER TABLE members DROP COLUMN content_hash; PRAGMA user_version = 2");
+      other.exec("ALTER TABLE members DROP COLUMN content_hash; PRAGMA user_version = 99");
     } finally {
       other.close();
     }

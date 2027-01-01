@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { shardedKnowledgeArtifactPath } from "../src/artifact-paths.js";
 import {
   applyKnowledgeMigrationPlan,
+  type CitedEvidenceReads,
   createKnowledgeMigrationPlan,
   EvidenceWhenCited,
   lintRepositoryKnowledge,
@@ -14,6 +15,7 @@ import { sha256 } from "../src/integrity.js";
 import { supplementalEvidenceUnit } from "../src/repository-source-units.js";
 import { loadStoredConcepts } from "../src/store-reader.js";
 import { supplementalRepositorySource } from "../src/supplemental-evidence-source.js";
+import type { CitedUnits } from "../src/scan-unit-lookup.js";
 import type { RepositorySupplementalSource } from "../src/types.js";
 import {
   PROJECT,
@@ -40,6 +42,12 @@ const event = (name: string, text = "as recorded"): RepositorySupplementalSource
   locator: `event:${name}`,
   title: name,
   adapter: "lervo.event-store",
+});
+
+/** Evidence whose index cannot answer, so all of it is collected. */
+const unindexed = (collect: CitedEvidenceReads["collect"]): CitedEvidenceReads => ({
+  held: () => Promise.resolve(null),
+  collect,
 });
 
 const CLAIM = `claim_${"a".repeat(24)}`;
@@ -79,10 +87,13 @@ async function claimOn(root: string, cited: RepositorySupplementalSource): Promi
 /** A lint that asks for `window` only when it needs it, beside one whose scan holds `window`. */
 async function linted(root: string, window: RepositorySupplementalSource[]) {
   let collected = 0;
-  const evidence = new EvidenceWhenCited(root, () => {
-    collected += 1;
-    return Promise.resolve(window);
-  });
+  const evidence = new EvidenceWhenCited(
+    root,
+    unindexed(() => {
+      collected += 1;
+      return Promise.resolve(window);
+    }),
+  );
   const { issues } = await lintRepositoryKnowledge(root, { evidence, preparationCache: "reuse" });
   const whole = await lintRepositoryKnowledge(root, { supplementalSources: window });
   expect(issues).toEqual(whole.issues);
@@ -121,13 +132,34 @@ describe("evidence read when it is cited (ADR-1177)", () => {
     expect(gone.cited).toEqual(["claim_evidence_stale"]);
   });
 
+  it("is not collected while its index answers (ADR-1199)", async () => {
+    const root = await repository();
+    await claimOn(root, event("evt_cited"));
+    const lint = async (held: (asked: CitedUnits) => CitedUnits) => {
+      const { issues } = await lintRepositoryKnowledge(root, {
+        evidence: new EvidenceWhenCited(root, {
+          held: (asked) => Promise.resolve(held(asked)),
+          collect: () => Promise.reject(new Error("collected")),
+        }),
+      });
+      return issues.filter(({ path }) => path.includes(CLAIM)).map(({ code }) => code);
+    };
+    expect(await lint((asked) => asked)).toEqual([]);
+    expect(await lint(() => ({ versionIds: new Set(), unitIds: new Set() }))).toEqual([
+      "claim_evidence_stale",
+    ]);
+  });
+
   it("is collected once, however many ask", async () => {
     const root = await repository();
     let collected = 0;
-    const evidence = new EvidenceWhenCited(root, () => {
-      collected += 1;
-      return Promise.resolve([event("evt_cited")]);
-    });
+    const evidence = new EvidenceWhenCited(
+      root,
+      unindexed(() => {
+        collected += 1;
+        return Promise.resolve([event("evt_cited")]);
+      }),
+    );
     const asked = { versionIds: new Set(["version"]), unitIds: new Set(["unit"]) };
     await Promise.all([evidence.held(asked), evidence.held(asked)]);
     await evidence.held(asked);
@@ -139,7 +171,10 @@ describe("evidence read when it is cited (ADR-1177)", () => {
     const refusal = new Error("The event log is closed.");
     const lint = () =>
       lintRepositoryKnowledge(root, {
-        evidence: new EvidenceWhenCited(root, () => Promise.reject(refusal)),
+        evidence: new EvidenceWhenCited(
+          root,
+          unindexed(() => Promise.reject(refusal)),
+        ),
       });
     await expect(lint()).resolves.toBeDefined();
     await claimOn(root, event("evt_cited"));

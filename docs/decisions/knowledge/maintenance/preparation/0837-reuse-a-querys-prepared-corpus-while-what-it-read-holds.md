@@ -33,7 +33,7 @@ Only then are the entries read. An entry the witness names but the store lost ma
 
 ### Reads beyond the walk are observed before they are read
 
-`QueryReadRecorder` in `packages/repository-knowledge/src/query-read-observation.ts` lists and stamps the stored-knowledge roots before preparation reads them, and each publication outside the walk before it is read. A write after an observation therefore changes the next check instead of hiding behind it. A stamp within the racy window of its observation, or an entry that could not be observed, makes the record inexact, and an inexact record stores no corpus. The time of each observation is taken before its stat is asked for, from a clock the caller passes in, so a write that lands while the stat is pending still counts as recent.
+`packages/repository-knowledge/src/query-corpus-preparation.ts` prepares the corpus and keeps to this order. `QueryReadRecorder` in `packages/repository-knowledge/src/query-read-observation.ts` lists and stamps the stored-knowledge roots before preparation reads them, and each publication outside the walk before it is read. A write after an observation therefore changes the next check instead of hiding behind it. A stamp within the racy window of its observation, or an entry that could not be observed, makes the record inexact, and an inexact record stores no corpus. The time of each observation is taken before its stat is asked for, from a clock the caller passes in, so a write that lands while the stat is pending still counts as recent.
 
 ### The reuse check and a fresh scan share one observation
 
