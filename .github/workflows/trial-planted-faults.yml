@@ -66,7 +66,7 @@ jobs:
         env:
           npm_config_verify_deps_before_run: "false"
           MINUTES: "100"
-        run: node "${RUNNER_TEMP}/planted/run.mjs" . "${RUNNER_TEMP}/planted/faults.json" "${RUNNER_TEMP}/out" ${{ matrix.part }} 12
+        run: node "${RUNNER_TEMP}/planted/run.mjs" . "${RUNNER_TEMP}/planted/faults.json" "${RUNNER_TEMP}/out" ${{ matrix.part }} ${{ strategy.job-total }}
       - name: Publish the result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
