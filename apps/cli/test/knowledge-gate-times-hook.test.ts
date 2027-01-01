@@ -26,8 +26,23 @@ const WAIT_MS = WAIT_SECONDS * 1_000;
 const PAST_THE_HOOK_SECONDS = GATE_SECONDS + 1;
 /** How often a script of a scene looks whether what it waits for has come. */
 const CLOCK_LOOK_SECONDS = 0.1;
+/** How long a scene may take. */
+const SCENE_LIMIT_MS = 60_000;
+/**
+ * Waits in a script of a scene while `waiting` holds. It ends with the scene at the latest, so a
+ * gate that never ends leaves no script behind that looks for ever.
+ */
+const lookWhile = (waiting: string) =>
+  [
+    "looks=0",
+    `while ${waiting} && [ "$looks" -lt ${SCENE_LIMIT_MS / 1_000 / CLOCK_LOOK_SECONDS} ]; do`,
+    `/bin/sleep ${CLOCK_LOOK_SECONDS}; looks=$((looks + 1))`,
+    "done",
+  ].join("\n");
 const GATE_TIMES = ".lervo/terminal-hooks/gate-times";
 const roots: string[] = [];
+
+vi.setConfig({ testTimeout: SCENE_LIMIT_MS });
 
 afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
@@ -71,11 +86,12 @@ async function commit(home: string, waits: Scene = {}) {
     await chmod(path, 0o755);
   };
   await script(join(home, "git/git"), `/bin/sleep ${waits.git ?? 0}\nexec "${git}" "$@"`);
-  // The hook's watchdog is the only caller of this name. It is stopped once the gate has ended.
+  // The hook's watchdog is the only caller of this name. It is stopped once the gate has ended, and
+  // gives up at once when it was asked for another time than the hook's.
   if (waits.pastTheHook !== true)
     await script(
       join(home, "bin/sleep"),
-      `while kill -0 "$PPID" 2>/dev/null; do /bin/sleep ${CLOCK_LOOK_SECONDS}; done`,
+      `[ "$1" = ${GATE_SECONDS} ] || exit 1\n${lookWhile('kill -0 "$PPID" 2>/dev/null')}`,
     );
   await script(
     join(home, "bin/lervo"),
@@ -83,10 +99,7 @@ async function commit(home: string, waits: Scene = {}) {
       `/bin/sleep ${waits.start ?? 0}`,
       // The hook names the claim last, and its clock leaves a link there when it gives up.
       ...(waits.pastTheHook === true
-        ? [
-            'for claim in "$@"; do :; done',
-            `while [ ! -L "$claim" ]; do /bin/sleep ${CLOCK_LOOK_SECONDS}; done`,
-          ]
+        ? ['for claim in "$@"; do :; done', lookWhile('[ ! -L "$claim" ]')]
         : []),
       `${waits.git === undefined ? "" : slowGit} exec "${process.execPath}" "${builtEntry}" "$@"`,
     ].join("\n"),
@@ -161,7 +174,7 @@ it("puts a slow start before the process, not in any stage", async () => {
   ]);
   expect(line.action).toBe("commit");
   expect(checks.map(({ checkId }) => checkId)).toContain(line.checkId);
-}, 60_000);
+});
 
 it("puts a slow Git in the stage that asked it, as waiting and not as CPU time", async () => {
   const { line, beganAt } = await committed({ git: WAIT_SECONDS });
@@ -170,7 +183,7 @@ it("puts a slow Git in the stage that asked it, as waiting and not as CPU time",
   expect(line.launchToStartMs).toBeLessThanOrEqual(Date.parse(line.startedAt) - beganAt);
   expect(asked.ms).toBeGreaterThanOrEqual(WAIT_MS);
   expect(asked.ms - asked.cpuMs).toBeGreaterThanOrEqual(WAIT_MS / 2);
-}, 60_000);
+});
 
 it("leaves its line when the hook stopped waiting, under the ID both of its records carry", async () => {
   const { root, line } = await committed({
@@ -183,7 +196,7 @@ it("leaves its line when the hook stopped waiting, under the ID both of its reco
     { outcome: "failed_open", failedOpenCause: "deadline" },
     { outcome: "failed_open", failedOpenCause: "deadline", lateOutcome: "allowed" },
   ]);
-}, 60_000);
+});
 
 it("lets the commit run and says so with a code when the line cannot be kept", async () => {
   const home = await temporaryHome();
@@ -194,7 +207,7 @@ it("lets the commit run and says so with a code when the line cannot be kept", a
   expect(await storeEvents(root, "knowledge.action.checked")).toMatchObject([
     { outcome: "allowed" },
   ]);
-}, 60_000);
+});
 
 /** Damages the store, so that no check and no record of one can use it. */
 const damageStore = async (root: string) =>
@@ -206,7 +219,7 @@ it("marks a check that failed as recorded when the checkout's marker keeps it", 
   expect(await readFile(resolve(root, ".git/lervo/failed-open"), "utf8")).toContain(line.checkId);
   expect(stderr).toContain("knowledge_gate_check_failed");
   expect(stderr).not.toContain("knowledge_gate_unrecorded");
-}, 60_000);
+});
 
 it("says a check nothing could record, and does not mark it as recorded", async () => {
   const { line, stderr } = await committed({
@@ -219,7 +232,7 @@ it("says a check nothing could record, and does not mark it as recorded", async 
   });
   expect(Object.keys(line.stages).slice(-2)).toEqual(["decided", "finished"]);
   expect(stderr).toMatch(/\(knowledge_gate_unrecorded, [\w:]+\)/u);
-}, 60_000);
+});
 
 it("does not mark the checkout's roots as resolved when they were not", async () => {
   const { line } = await committed({
@@ -233,4 +246,4 @@ it("does not mark the checkout's roots as resolved when they were not", async ()
     "recorded",
     "finished",
   ]);
-}, 60_000);
+});
