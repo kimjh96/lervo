@@ -87,8 +87,7 @@ function extractedPaths() {
 
 /**
  * Completes one query, then changes the named specifications and adds one, as the next query sees
- * them. The remark in the policy makes that query scan: where only files were edited (ADR-0990) or
- * came and went (ADR-1185), the kept corpus is patched.
+ * them. That query patches the kept corpus (ADR-0990, ADR-1185).
  */
 async function changedAfterCompleteQuery(root: string, names: string[]) {
   await RepositoryKnowledgeQueryIndex.prepare({ repositoryRoot: root });
@@ -96,9 +95,15 @@ async function changedAfterCompleteQuery(root: string, names: string[]) {
     await appendFile(resolve(root, `docs/specifications/${name}.md`), `\nChanged ${name}.\n`);
   }
   await writeFile(resolve(root, "docs/specifications/added.md"), "# added\n\nNew cobaltkeep.\n");
-  await appendFile(resolve(root, REPOSITORY_KNOWLEDGE_POLICY_PATH), "# A remark.\n");
   nextQuery();
   return [...names, "added"].map((name) => `docs/specifications/${name}.md`);
+}
+
+/** The same where the next query scans, which a remark in the policy makes it do. */
+async function changedBeforeScan(root: string, names: string[]) {
+  const changed = await changedAfterCompleteQuery(root, names);
+  await appendFile(resolve(root, REPOSITORY_KNOWLEDGE_POLICY_PATH), "# A remark.\n");
+  return changed;
 }
 
 /** Clears what the stopped query did and moves the clock on, as the next query sees it. */
@@ -180,7 +185,7 @@ it("extracts again only the sources a scan that failed did not finish", async ()
 // and added files.
 it("keeps the readings a scan stopped while reading did not reach after a complete query", async () => {
   const root = await registeredRepository();
-  const changed = await changedAfterCompleteQuery(root, ["alpha", "beta", "gamma"]);
+  const changed = await changedBeforeScan(root, ["alpha", "beta", "gamma"]);
   const controller = new AbortController();
   vi.mocked(readRepositoryFile).mockImplementation(async (...args) => {
     const read = await originals.readRepositoryFile(...args);
@@ -201,7 +206,7 @@ it("keeps the readings a scan stopped while reading did not reach after a comple
 
 it("keeps the extractions a scan stopped while extracting did not reach after a complete query", async () => {
   const root = await registeredRepository();
-  const changed = await changedAfterCompleteQuery(root, ["alpha", "beta"]);
+  const changed = await changedBeforeScan(root, ["alpha", "beta"]);
   vi.mocked(extractUnitsWithOutcome).mockImplementation((...args) => {
     if (vi.mocked(extractUnitsWithOutcome).mock.calls.length === 1) {
       throw new Error("The first extraction fails.");
@@ -218,4 +223,25 @@ it("keeps the extractions a scan stopped while extracting did not reach after a 
   await RepositoryKnowledgeQueryIndex.prepare({ repositoryRoot: root });
   expect([...extractedPaths()].sort()).toEqual([...changed].sort());
   expect(pathsOf(readRepositoryFile)).toEqual([]);
+});
+
+it("reads again only the file whose extraction failed in a patch", async () => {
+  const root = await registeredRepository();
+  const changed = await changedAfterCompleteQuery(root, ["alpha", "beta"]);
+  vi.mocked(extractUnitsWithOutcome).mockImplementation((...args) => {
+    if (vi.mocked(extractUnitsWithOutcome).mock.calls.length === changed.length) {
+      throw new Error("The last extraction fails.");
+    }
+    return originals.extractUnitsWithOutcome(...args);
+  });
+  await expect(RepositoryKnowledgeQueryIndex.prepare({ repositoryRoot: root })).rejects.toThrow(
+    "The last extraction fails.",
+  );
+  expect(extractedPaths().sort()).toEqual([...changed].sort());
+  const failed = extractedPaths().at(-1);
+  vi.mocked(extractUnitsWithOutcome).mockImplementation(originals.extractUnitsWithOutcome);
+  nextQuery();
+  await RepositoryKnowledgeQueryIndex.prepare({ repositoryRoot: root });
+  expect(pathsOf(readRepositoryFile)).toEqual([failed]);
+  expect(extractedPaths()).toEqual([failed]);
 });

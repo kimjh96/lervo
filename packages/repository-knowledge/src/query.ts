@@ -112,8 +112,8 @@ export class RepositoryKnowledgeQueryIndex {
     };
     const stored = async () => {
       const { corpus, fresh, ranker } = await prepared().catch(async (error: unknown) => {
-        // Whichever stage was stopped, what the patch finished before it is not read again.
-        if (signal?.aborted === true) await kept?.readings.keep();
+        // Whichever stage stopped or failed, what the patch finished before it is not read again.
+        await kept?.readings.keep();
         throw error;
       });
       const unstoredPreparationCaches =
