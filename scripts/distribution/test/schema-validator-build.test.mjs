@@ -30,7 +30,7 @@ it("typechecks and builds without existing outputs and reproduces the validator 
     for (const path of ["node_modules", "packages/schemas/node_modules"])
       await symlink(resolve(repository, path), resolve(root, path), "junction");
     const run = (args) => execute(process.execPath, args, { cwd: root, timeout: 120_000 });
-    const tsc = resolve(repository, "node_modules/typescript/bin/tsc");
+    const tsc = resolve(repository, "scripts/distribution/compile.mjs");
     await run([tsc, "--project", "packages/schemas/tsconfig.json", "--noEmit"]);
     await expect(
       readFile(resolve(root, "packages/schemas/dist/generated/validators.js")),

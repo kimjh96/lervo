@@ -6,6 +6,7 @@ import { REQUIRED_CHECK } from "../lib/ci-main-moved.mjs";
 import {
   CANCELLED_RUN,
   CHECK_STATE,
+  PASSED_RUN,
   RUN_ATTEMPTS_LIMIT,
   SILENCE_LIMIT_HOURS,
   landingVerdict,
@@ -49,6 +50,11 @@ describe("when the checks of a landing have ended (ADR-1047)", () => {
         reason: "jobTimedOut",
         values: { job: "ADE conversation", runUrl: "run/1" },
       });
+  });
+
+  it("runs the check again, and blames no head, when a passed one could not report its verdict", () => {
+    for (const checks of [[], [secrets(passed)]])
+      assert.equal(verdict({ run: run(PASSED_RUN), checks }).state, "stopped");
   });
 
   it("ends on any required check that failed, and names one that is not Code quality", () => {

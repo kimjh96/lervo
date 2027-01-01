@@ -1,4 +1,5 @@
 import { AGENT_MEMORY_STATE_ROOT } from "./agent-memory-git.js";
+import { GitReadError } from "./git-read-error.js";
 import { readPrivate, writePrivate } from "./instruction-capture-private-file.js";
 
 /**
@@ -44,7 +45,11 @@ const STEPS_FILE = "steps.json";
 const CODE_LENGTH = 200;
 
 const reasonOf = (error: unknown): string =>
-  error instanceof Error ? error.message || error.name : String(error);
+  error instanceof GitReadError
+    ? `${error.code}: ${error.message}`
+    : error instanceof Error
+      ? error.message || error.name
+      : String(error);
 
 /** Told of a step whose outcome its record could not keep, why, and the error that says so. */
 export type AgentMemoryStepUnkept = (step: AgentMemoryStep, why: string, error: unknown) => void;

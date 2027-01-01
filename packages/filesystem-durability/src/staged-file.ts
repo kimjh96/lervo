@@ -6,9 +6,9 @@ import { basename, dirname, resolve } from "node:path";
 
 const STAGED_NAME = /^\..+\.([1-9]\d*)\.[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.tmp$/u;
 
-/** A new hidden name beside `path` that says which process writes it. */
-export function stagedPath(path: string): string {
-  return resolve(dirname(path), `.${basename(path)}.${process.pid}.${randomUUID()}.tmp`);
+/** A new hidden name in `directory`, beside `path` by default, that says which process writes it. */
+export function stagedPath(path: string, directory = dirname(path)): string {
+  return resolve(directory, `.${basename(path)}.${process.pid}.${randomUUID()}.tmp`);
 }
 
 function processEnded(processId: number): boolean {

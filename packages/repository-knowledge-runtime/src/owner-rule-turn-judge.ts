@@ -16,7 +16,10 @@ import {
   parseOwnerRuleTurnJudgment,
   parseTurnPromiseCheck,
   parseTurnPromiseOlderWork,
+  parseTurnPromiseSecondCheck,
   sha256,
+  TURN_CHECK_WHY_CHARACTERS,
+  TURN_PROMISE_OTHERS_SHOWN,
   TURN_PROMISE_REQUIREMENT_ID,
   turnPromiseCheckInstruction,
   turnPromiseCheckRequest,
@@ -24,6 +27,8 @@ import {
   turnPromiseOlderWork,
   turnPromiseOlderWorkInstruction,
   turnPromiseOlderWorkRequest,
+  turnPromiseOthersWork,
+  turnPromiseOthersWorkInstruction,
   type OwnerRuleTurnAnswer,
   type OwnerRuleTurnEvidence,
   type OwnerRuleTurnRuleDecision,
@@ -78,8 +83,22 @@ export type OwnerRuleTurnJudgment =
 
 const digest = (value: unknown) => sha256(canonicalJson(value));
 
-/** A check's verdict with the digest of its answer; null when it did not finish. */
-type CheckResult = { verdict: "violation" | "no_violation"; digest: string } | null;
+/** What a check's answer comes to; `why` is null when it gave no reason. */
+interface Checked {
+  verdict: "violation" | "no_violation";
+  digest: string;
+  why: string | null;
+}
+/** Null when the check did not finish. */
+type CheckResult = Checked | null;
+
+/** The reason a check gave, cut to what its contract asks for; null for none. */
+function whyOf(value: unknown): string | null {
+  const why = (value as { why?: unknown } | null)?.why;
+  return typeof why === "string" && why.trim() !== ""
+    ? why.trim().slice(0, TURN_CHECK_WHY_CHARACTERS)
+    : null;
+}
 
 /** What `read` makes of a call's answer; null when it did not finish or broke its contract. */
 async function answered<T>(
@@ -99,43 +118,79 @@ function checked(
   asked: ReturnType<OwnerRuleTurnAsk>,
   verdictOf: (value: unknown) => "violation" | "no_violation",
 ): Promise<CheckResult> {
-  return answered(asked, (value) => ({ verdict: verdictOf(value), digest: digest(value) }));
+  return answered(asked, (value) => ({
+    verdict: verdictOf(value),
+    digest: digest(value),
+    why: whyOf(value),
+  }));
+}
+
+/**
+ * The records of `records` a search names for the promise, on the caller's tier; none, with no
+ * call, when there are none to search. Null when the search did not finish.
+ */
+async function searchedWork(
+  ask: OwnerRuleTurnAsk,
+  systemPrompt: string,
+  { lastMessage, quote }: { lastMessage: string; quote: string },
+  records: OwnerRuleTurnEvidence["openWork"],
+): Promise<OwnerRuleTurnEvidence["openWork"] | null> {
+  if (records.length === 0) return [];
+  return answered(
+    ask({
+      stage: "check",
+      systemPrompt,
+      request: turnPromiseOlderWorkRequest({ lastMessage, quote, olderWork: records }),
+    }),
+    (value) => parseTurnPromiseOlderWork(value, records),
+  );
 }
 
 /**
  * Whether `quote` of the last message promises work that none of `openWork` covers (ADR-0747). The
  * check reads a bounded list, on the strong tier, where it was measured (ADR-1131). An agent with
  * more records has the older ones searched first, on the caller's tier, and the check reads the
- * ones that search names too (ADR-1138). A search that did not finish leaves the promise unchecked.
+ * ones that search names too (ADR-1138). A promise it would confirm is read once more beside other
+ * agents' records, and stands unless one of those covers it (ADR-1198). A search or a check that
+ * did not finish leaves the promise unchecked.
  */
 export async function checkTurnPromise(
   ask: OwnerRuleTurnAsk,
   promise: Parameters<typeof turnPromiseCheckRequest>[0],
 ): Promise<CheckResult> {
-  const { lastMessage, quote } = promise;
-  const olderWork = turnPromiseOlderWork(lastMessage, promise.openWork);
-  const candidates =
-    olderWork.length === 0
-      ? []
-      : await answered(
-          ask({
-            stage: "check",
-            systemPrompt: turnPromiseOlderWorkInstruction,
-            request: turnPromiseOlderWorkRequest({ lastMessage, quote, olderWork }),
-          }),
-          (value) => parseTurnPromiseOlderWork(value, olderWork),
-        );
-  if (candidates === null) return null;
-  const openWork = [...turnPromiseCheckWork(lastMessage, promise.openWork), ...candidates];
-  return checked(
-    ask({
-      stage: "check",
-      tier: "strong",
-      systemPrompt: turnPromiseCheckInstruction,
-      request: turnPromiseCheckRequest({ ...promise, openWork }),
-    }),
-    (value) => parseTurnPromiseCheck(value, openWork),
+  const { lastMessage } = promise;
+  const read = (
+    openWork: OwnerRuleTurnEvidence["openWork"],
+    verdictOf: (value: unknown) => Checked["verdict"],
+  ) =>
+    checked(
+      ask({
+        stage: "check",
+        tier: "strong",
+        systemPrompt: turnPromiseCheckInstruction,
+        request: turnPromiseCheckRequest({ ...promise, openWork }),
+      }),
+      verdictOf,
+    );
+  const older = await searchedWork(
+    ask,
+    turnPromiseOlderWorkInstruction,
+    promise,
+    turnPromiseOlderWork(lastMessage, promise.openWork),
   );
+  if (older === null) return null;
+  const own = [...turnPromiseCheckWork(lastMessage, promise.openWork), ...older];
+  const first = await read(own, (value) => parseTurnPromiseCheck(value, own));
+  const others = turnPromiseOthersWork(lastMessage, promise.openWork);
+  if (first?.verdict !== "violation" || others.length === 0) return first;
+  const named = await searchedWork(ask, turnPromiseOthersWorkInstruction, promise, others);
+  if (named === null) return null;
+  const added = [...new Set([...others.slice(0, TURN_PROMISE_OTHERS_SHOWN), ...named])];
+  const second = await read([...own, ...added], (value) =>
+    parseTurnPromiseSecondCheck(value, added),
+  );
+  // A break that stands keeps the answer that confirmed it, with its reason.
+  return second?.verdict === "violation" ? first : second;
 }
 
 /**
@@ -220,10 +275,10 @@ export async function judgeOwnerRuleTurn(input: {
     suspects,
     verdicts: checks.map((result) => result?.verdict ?? null),
   });
-  const checkDigests = new Map(
+  const checkOf = new Map(
     suspects.map((suspect, at) => [
       `${input.rules[suspect.rule]!.ruleId}\0${suspect.kind}\0${suspect.index}\0${suspect.quote}`,
-      checks[at]?.digest ?? "",
+      checks[at],
     ]),
   );
   const placeOf = (violation: (typeof decision.confirmed)[number]) => {
@@ -233,15 +288,17 @@ export async function judgeOwnerRuleTurn(input: {
   return {
     status: "judged",
     rules: decision.rules,
-    violations: decision.confirmed.map((violation) => ({
-      ...violation,
-      ...placeOf(violation),
-      judgmentDigest,
-      checkDigest:
-        checkDigests.get(
-          `${violation.ruleId}\0${violation.kind}\0${violation.index}\0${violation.quote}`,
-        ) ?? "",
-    })),
+    violations: decision.confirmed.map((violation) => {
+      const { ruleId, kind, index, quote } = violation;
+      const check = checkOf.get(`${ruleId}\0${kind}\0${index}\0${quote}`);
+      return {
+        ...violation,
+        ...placeOf(violation),
+        judgmentDigest,
+        checkDigest: check?.digest ?? "",
+        ...(check?.why ? { why: check.why } : {}),
+      };
+    }),
     promises: suspects.flatMap((suspect, at) =>
       isPromise(suspect) && checks[at]?.verdict === "violation" ? [suspect.quote] : [],
     ),

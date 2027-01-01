@@ -18,9 +18,6 @@ import { withinTerminalDeadline } from "./terminal-hook-budget.js";
 import { turnTextsAtStop, type TurnTextsInput } from "./turn-texts-at-stop.js";
 import { teamAgents, type TeamAgent } from "./workspace-participants.js";
 
-/** The check reads small files and the work ledger; past this it says it could not check. */
-export const TEXT_HANDOFF_CHECK_MS = 3_000;
-
 type Team = readonly Pick<TeamAgent, "agentId" | "displayName">[];
 
 export interface TextHandoffPorts {

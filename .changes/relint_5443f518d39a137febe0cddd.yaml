@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_5443f518d39a137febe0cddd"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Before a turn is sent back for a promise with no work record, Lervo also reads other agents' open records, and keeps the reason the check gave."

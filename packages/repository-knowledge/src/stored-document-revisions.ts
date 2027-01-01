@@ -1,5 +1,5 @@
 import type { DocumentStalenessGitPort, GitPathRevision } from "./document-staleness-git.js";
-import { firstParentChanges } from "./first-parent-changes.js";
+import type { ChangesSince } from "./first-parent-changes.js";
 import { canonicalJson, sha256 } from "./integrity.js";
 import type { KeyedPreparationProjection } from "./types.js";
 
@@ -18,7 +18,7 @@ interface StoredRevisions {
  * history.
  */
 export function storedDocumentRevisions(input: {
-  root: string;
+  changesSince: ChangesSince;
   git: DocumentStalenessGitPort;
   stored: KeyedPreparationProjection | null;
 }): { git: DocumentStalenessGitPort; snapshot: () => KeyedPreparationProjection | null } {
@@ -35,8 +35,7 @@ export function storedDocumentRevisions(input: {
         const usable = earlier?.schemaVersion === SCHEMA_VERSION ? earlier : undefined;
         if (usable?.commit === commit) return new Map(usable.latest);
         const follows =
-          usable !== undefined &&
-          (await firstParentChanges(input.root, usable.commit, commit)) !== null;
+          usable !== undefined && (await input.changesSince(usable.commit, commit)) !== null;
         const latest = await input.git.latestPathRevisions(
           pathspecs,
           follows ? { tip: commit, since: usable.commit } : { tip: commit },

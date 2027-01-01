@@ -5,6 +5,7 @@ Decision date: 2026-12-31
 Amends: [ADR-1058](../1058-lint-a-repository-from-one-scan-and-keep-its-git-histories-between-lints.md) (a lint keeps one more answer about commits)
 Amends: [ADR-0464](../../../documents/0464-report-document-drift-and-historical-documents.md) (which lints reuse the recorded staleness projection)
 Related: [ADR-1081](../1081-judge-an-unchanged-document-from-the-facts-an-earlier-lint-read.md), [ADR-0831](../0831-store-query-preparation-caches-as-keyed-shards.md)
+Amended by: [ADR-1197](1197-keep-the-judgment-of-a-reviewed-document-apart-from-its-review.md) (the judgment of a document with a review answer is kept too)
 Work record: `pli_71e420f284953022379dcb1f`
 
 ## Context
@@ -28,7 +29,7 @@ A kept judgment is taken only when all of these are the same as when it was made
 
 When the header differs, every document is judged again. Kept entries of documents that are gone are dropped.
 
-Two judgments are never kept. One is that of a document with a recorded review answer, because the answer rests on more than commits. The other is one that inconsistent evidence prevented.
+One judgment is never kept: one that inconsistent evidence prevented. At the time of this decision that of a document with a recorded review answer was not kept either, because the answer rests on more than commits. [ADR-1197](1197-keep-the-judgment-of-a-reviewed-document-apart-from-its-review.md) keeps it apart from the answer.
 
 The cache follows the rules of the other two histories in ADR-1058. It is neither used nor written in a shallow clone, under a replacement ref, or under a grafts file. When a stamp of the Git directories moved while the lint read, it is not written, and the lint names it with `preparation_cache_history_moved`. The histories are read up to the commit that was HEAD when the judging began, so a commit made meanwhile does not enter a judgment stored under the earlier one.
 
@@ -60,10 +61,10 @@ The time in an installed release is unknown.
 ## Limits
 
 - The lint still grows with the repository. After an edit it took 106 to 138 ms more in the larger clone. `pli_60cdaa13866bfbabaf4ad207` holds the rest of that growth.
-- After a commit every document is judged again, because HEAD is in the header. `pli_8f131f7582b5eb3861dcef13` holds the work on judging only what the commit touched.
-- A change of the excluded paths, a generated path, a normalization record, or a name at the root also has every document judged again.
+- At the time of this decision every document was judged again after a commit, because HEAD was in the header. [ADR-1195](1195-judge-again-only-what-a-commit-touched.md) ended that, and moved HEAD and the normalization records out of the header.
+- A change of the excluded paths, a generated path, or a name at the root also has every document judged again.
 - The list of documents is still walked once, to look up each judgment and to count.
-- Documents with a review answer are judged on every lint, so that part grows with their number. `pli_7205ca9b57a1fcd55a06ab93` holds the work on keeping those too.
+- At the time of this decision documents with a review answer were judged on every lint. [ADR-1197](1197-keep-the-judgment-of-a-reviewed-document-apart-from-its-review.md) ended that.
 - Git gives one answer, `missing`, for a path that a commit does not have and for an object that this repository does not hold. The second is no property of the commit, yet a judgment made from it is kept until HEAD moves. Two ways there are known: a repository that lost an object, and a partial clone linted with `GIT_NO_LAZY_FETCH=1`. In this repository only the call that looks for the objects of a knowledge view (`packages/repository-knowledge-runtime/src/knowledge-store-view-base-commit.ts`) sets that variable, for itself. A partial clone whose remote cannot be reached fails in Git, and nothing is kept.
 
 ## Alternatives

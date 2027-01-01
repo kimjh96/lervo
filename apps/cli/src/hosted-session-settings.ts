@@ -89,15 +89,17 @@ export async function hostedSessionSettingsText(
 /**
  * Writes a launch's settings file, unless the session `runs` on another one: the file is all that
  * says what its provider started from (`hostedSessionSettingsOutdated`), and a launch that only names
- * a running session starts nothing from it. `runs` is asked only then.
+ * a running session starts nothing from it. `runs` is asked only then. Returns what the session runs
+ * on when its file stays, and null when it starts from `file`.
  */
 export async function writeLaunchSettings(
   file: { readonly path: string; readonly content: string },
   runs: () => Promise<boolean>,
-): Promise<void> {
+): Promise<{ readonly content: string } | null> {
   const started = await readSettings(file.path);
-  if (started !== null && started !== file.content && (await runs())) return;
+  if (started !== null && started !== file.content && (await runs())) return { content: started };
   await writeHostedSessionSettings(file);
+  return null;
 }
 
 /** Removes the settings and session block files of sessions that no kept launch record names. */

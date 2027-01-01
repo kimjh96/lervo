@@ -21,7 +21,7 @@ import {
   validAgentInstructionText,
 } from "./agent-instruction-validation.js";
 import { AGENT_ID, fail } from "./workforce-state-validation.js";
-import { transition } from "./workforce-state-io.js";
+import { changeAgentRegistry } from "./agent-registry-change.js";
 
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
 const KINDS: readonly AgentInstructionKind[] = ["persona", "focus", "habit"];
@@ -86,14 +86,12 @@ async function change(
   const agents = current.value.agents.map((candidate, candidateIndex) =>
     candidateIndex === index ? agent : candidate,
   );
-  return transition({
-    path: current.path,
-    lockPath: current.lockPath,
+  return changeAgentRegistry({
+    current,
+    agents,
     now,
-    content: `${JSON.stringify({ ...current.value, agents }, null, 2)}\n`,
     result: structuredClone(agent),
-    ...(input.recordEvent === undefined ? {} : { recordEvent: input.recordEvent }),
-    expectedBefore: current.source,
+    recordEvent: input.recordEvent,
     event: {
       type: "agent.identity.changed",
       occurredAt: agent.updatedAt,

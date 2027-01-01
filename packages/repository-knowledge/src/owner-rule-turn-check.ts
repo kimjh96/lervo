@@ -1,6 +1,10 @@
 import { providerOutputSchema, type ProviderJsonRequest } from "@lervo/schemas";
 
-import { shownWorkRecord, workForCheck } from "./owner-rule-turn-check-work.js";
+import {
+  shownWorkRecord,
+  TURN_CHECK_WHY_CHARACTERS,
+  workForCheck,
+} from "./owner-rule-turn-check-work.js";
 import {
   OWNER_RULE_TURN_CHECK_TASK,
   type OwnerRuleTurnEvidence,
@@ -22,7 +26,7 @@ export const ownerRuleTurnCheckInTurnResponseSchema = providerOutputSchema({
     clause: { type: "string", maxLength: 400 },
     breaks: { type: ["string", "null"] },
     kept: { type: ["string", "null"] },
-    why: { type: "string", maxLength: 300 },
+    why: { type: "string", maxLength: TURN_CHECK_WHY_CHARACTERS },
   },
   required: ["schemaVersion", "clause", "breaks", "kept", "why"],
 } as const);

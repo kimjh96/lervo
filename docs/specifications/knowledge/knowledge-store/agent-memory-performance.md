@@ -140,7 +140,7 @@ The report runs 14 days after install for every measure but store size, and agai
 
 ## Simulated long use
 
-Before install, a simulated six-month run drives the real capture, delivery, acknowledgement, and retirement code for 9 agents, day by day (`apps/cli/test/memory-six-month-simulation.test.ts`). Each agent works mostly on subjects and paths it already has, some entries are reversed by later decisions, and commits on `main` delete areas of the repository and add new ones. Lessons in some areas are acknowledged whenever their text is delivered; lessons in the others never are. The test asserts:
+Before install, a simulated six-month run drives the real capture, delivery, acknowledgement, and retirement code for 9 agents, day by day (`apps/cli/test/memory-six-month-simulation.test.ts`, and `apps/cli/test/memory-six-month-growth.test.ts` for the variant without retirement). Each agent works mostly on subjects and paths it already has, some entries are reversed by later decisions, and commits on `main` delete areas of the repository and add new ones. Lessons in some areas are acknowledged whenever their text is delivered; lessons in the others never are. The test asserts:
 
 - each agent's live entries level off: across the 9 agents, live entries added from week 18 to week 26 are at most a quarter of the entries live in week 8;
 - every session start and every action delivery stays within its share on every simulated day;

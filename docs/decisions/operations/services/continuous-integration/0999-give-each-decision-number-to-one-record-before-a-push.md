@@ -1,6 +1,6 @@
 # ADR-0999: Give each decision number to one record before a push
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-26
 Amends: [ADR-0704](0704-check-a-push-on-the-host-first-integrate-on-github-main-and-run-the-full-suite-once-per-tree.md), decision 1 (the checks a push runs)
 Related: [Commit convention](../../../../foundation/commit-convention.md), [Code quality and commit CI](../../../../foundation/code-quality-and-commit-ci.md), `pli_962893631fe77dc33ab7a516`
@@ -44,4 +44,5 @@ Counted on 2026-12-26 over every commit reachable from a ref or a reflog of the 
 - `scripts/quality/test/decision-number-order.test.mjs` covers a claim lost after the reading and a failed claim, and `decision-numbers.test.mjs` covers each judgement.
 - `scripts/quality/test/pre-push-plan.test.mjs` covers when the check runs.
 - In the owner's clone on 2026-12-26, two takes with their fetch took 0.99 and 0.85 seconds.
-- Not shown yet: the number of clashes after this change. It is counted again with the same method.
+- Counted again with the same method, over the five days from the merge (2026-12-26T18:28Z) to 2026-12-31T18:35Z: 11 of 175 numbers clashed (before, 42 of 136), and 10 of 176 records changed their number (before, 39 of 139). In each clash at least one side had picked its number by hand. No number is held twice on `main`. The same clashes stay unknown as before.
+- No earlier check follows from this: a push met each clash before `main` did, at about two renumberings a day.

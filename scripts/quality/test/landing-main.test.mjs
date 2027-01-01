@@ -53,6 +53,16 @@ describe("what main was worth while a landing was tested (ADR-1047)", () => {
     assert.equal(stateOf([superseded(5), broken(35), passed(38)]), MAIN_STATE.repaired);
   });
 
+  it("takes a pass without the whole suite for no verdict (ADR-1187)", () => {
+    const partial = (minute) => ({ ...passed(minute), whole: false });
+    const whole = (minute) => ({ ...passed(minute), whole: true });
+    assert.equal(stateOf([partial(5)]), MAIN_STATE.undecided);
+    assert.equal(stateOf([partial(5), partial(20), whole(35)]), MAIN_STATE.passed);
+    // The mark of a broken `main` ends with a whole run, not with a landing's word.
+    assert.equal(stateOf([broken(5), partial(35)]), MAIN_STATE.undecided);
+    assert.equal(stateOf([broken(5), partial(35), whole(38)]), MAIN_STATE.repaired);
+  });
+
   it("waits for the repair of a broken main, however the run failed", () => {
     for (const conclusion of ["failure", "timed_out", "startup_failure"]) {
       assert.equal(stateOf([run(5, conclusion)]), MAIN_STATE.undecided, conclusion);
