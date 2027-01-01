@@ -31,6 +31,7 @@ async function observeFreshnessUnlessUpgradeWaits(
       observeDocumentFreshnessFindings({
         repositoryRoot: root,
         now,
+        clock: () => context.now(),
         assembledCommit,
         agentCheckout,
         givenUp,

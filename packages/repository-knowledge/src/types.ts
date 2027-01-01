@@ -471,6 +471,7 @@ export type PreparationCacheName =
   | "author-histories"
   | "document-revisions"
   | "staleness-judgments"
+  | "question-answers"
   | "document-facts"
   | "concept-files";
 
