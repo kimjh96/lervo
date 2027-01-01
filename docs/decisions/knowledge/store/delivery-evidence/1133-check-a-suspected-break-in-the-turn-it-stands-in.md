@@ -36,6 +36,7 @@ Two causes were found by asking again about the same words:
 - **The new question on the fast or the balanced tier.** The fast one confirmed 97 of 353 wrongly and the balanced one 42, where the strong one confirmed 33. The balanced one also caught 35 of 48 real ones instead of 39.
 - **Showing records closed in the turn.** With open records only, the check caught 26.0 instead of 25.0 of 36 real breaks and confirmed 20.5 instead of 25.0 of 107 wrongly.
 - **A list of the cases judged wrongly.** Each new case would need another entry.
+- **Asking first whether a clause is due.** On the sample it was written on, it confirmed 23 instead of 32 of 58 wrong breaks. On breaks confirmed later it let one wrong one go and missed as many real ones as it newly found ([asked on new breaks](../../../../evidence/quality/owner-rule-turn-check-in-turn.md#asking-first-whether-a-clause-is-due)).
 
 ## Evidence
 

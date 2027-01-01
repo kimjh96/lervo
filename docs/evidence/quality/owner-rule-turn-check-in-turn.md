@@ -86,6 +86,18 @@ The two projects, from 2026-12-30T14:41Z, when the check was installed, to the s
 - **More checks than foreseen.** In turns where no promise was suspected beside them, the strong tier answered 678 checks, against 8 in the day before, when the fast tier answered 506. They read 15,600 tokens and wrote 580 each at the mean, 46 to 84 dollars at the prices above. The range is what the cache writes cost, which the call record does not say. Another 232 checks were in turns with a suspected promise as well, and the record does not say which of them were of a promise. So the day had between 678 and 910 checks, for 46 to 108 dollars. The estimate was 520 checks and 29 dollars.
 - **Time.** The call record does not say when a call ended. From a turn's end to the last change of its judgment took 36 seconds at the median and 67 at the 95th percentile the day before, and 40 and 85 on this day, in turns with such a check (480 and 538).
 
+## Asking first whether a clause is due
+
+Many of the wrong breaks that two of those rules made held unfinished work to what the rule asks of finished work. So a question was tried that lets the check say "not due yet", clause by clause, and names no rule. It was asked about 193 of the 194 breaks of the installed day. It was then asked once about 127 breaks confirmed in the 14 hours after that day, beside the present question.
+
+| Confirmed as a break                 | Present question | Asks what is due |
+| ------------------------------------ | ---------------- | ---------------- |
+| 58 wrong ones, asked twice           | 30 and 34        | 24 and 22        |
+| 129 real ones                        | 124 and 125      | 126              |
+| 127 of the next 14 hours, asked once | 119              | 118              |
+
+The first two rows are of the sample the question was written on. In the third, the two disagreed on 9. An agent who had not written the question read those 9 without seeing either answer. Of the 5 that only the present question confirmed, 4 were real. All 4 that only the new one confirmed were real. So on new breaks it let one wrong one go, missed four real ones, and found four others. It is not taken. The reader was uncertain of 8 of the 9. Breaks that neither question was asked about are not in this count.
+
 ## Limits
 
 - One reader read each case once, long ones in extracts. No second reading measured the agreement.
