@@ -187,6 +187,7 @@ export function landingGitHubDouble({
     },
     async join(branch, head) {
       const holds = branches.get(branch);
+      if (!holds) throw new GitHubCallError("branch_missing", 404);
       if (refuses.includes(head)) return { outcome: "refused", status: 404 };
       if (changes.includes(head)) return { outcome: "changed" };
       const written = [...branches].some(

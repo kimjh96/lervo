@@ -29,7 +29,8 @@ export async function writeText({ github, number, head }) {
   await github.createBranch(branch, await github.mainHead());
   const message = `Merge the head of pull request #${number} for its workflow text`;
   const { outcome } = await github.join(branch, head, message);
-  if (outcome === "joined") return true;
+  // `contained`: another `land` of the same head wrote it first.
+  if (outcome === "joined" || outcome === "contained") return true;
   await github.deleteBranch(branch);
   return false;
 }

@@ -20,6 +20,7 @@ import {
   requestDescription,
   urgentDescription,
 } from "./landing-queue.mjs";
+import { requeue } from "./landing-requeue.mjs";
 import { MERGEABLE } from "./landing-step.mjs";
 import { CANCELLED_RUN, PASSED_RUN, RUN_ENDED } from "./landing-verdict.mjs";
 import { awaitsText, requestBeforeText, textBranch, writeText } from "./landing-workflow-text.mjs";
@@ -73,15 +74,18 @@ async function settled({ github, queue, number, head, heard, now }) {
     return landingOutcome("headReplaced", { number });
   const status = await github.landingStatus(head);
   if (parseRequest(status)) return null;
-  return landingOutcome("leftQueue", { head, reason: status?.description });
+  return { ...landingOutcome("leftQueue", { head, reason: status?.description }), left: true };
 }
 
-/** Asks for `head` again with its merged workflow text written, when that is all it lacks. */
+/**
+ * Asks for `head` again with its merged workflow text written, when that is all it lacks. Its requester
+ * may withdraw meanwhile, so this is written as the queue's word and covers no withdrawal.
+ */
 async function askedWithText({ github, number, head, log }) {
   if (!awaitsText(await github.landingStatus(head))) return false;
   const request = await requestBeforeText({ github, head });
   if (request === null || !(await writeText({ github, number, head }))) return false;
-  await github.writeStatus(head, "pending", requestDescription(request));
+  await requeue({ github, head, request, link: github.pullRequestUrl(number) });
   log(workflowTextLine({ number, branch: textBranch(number) }));
   return true;
 }
@@ -140,7 +144,10 @@ export function landingTurns({ github, readApproval, log, now = Date.now }) {
             await github.startStep();
             return next({ texts: texts + 1 });
           }
-          if (texts > 0) await github.deleteBranch(textBranch(number));
+          // Another `land` of the same head can have written the text and asked again meanwhile.
+          if (outcome.left && parseRequest(await github.landingStatus(head))) return next({});
+          // A `land` that was killed can have left one, so this does not ask who wrote it.
+          await github.deleteBranch(textBranch(number));
           return { outcome };
         }
         if (looks % LOOKS_PER_START === 0) {
