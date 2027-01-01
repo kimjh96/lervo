@@ -130,6 +130,17 @@ function recordWorkerModules(record, worker, classify) {
   }
 }
 
+/** The recorder's own files that read the clock; what they read is no test's input. */
+function clockReadersOfTheRecorder(libraryDirectory) {
+  return new SafeSet(
+    [
+      "ci-test-input-recorder.cjs",
+      "ci-test-input-clock-observer.cjs",
+      "ci-test-input-record.cjs",
+    ].map((name) => resolve(libraryDirectory, name)),
+  );
+}
+
 function start() {
   const libraryDirectory = __dirname;
   const repositoryRoot = resolve(libraryDirectory, "../../..");
@@ -239,18 +250,11 @@ function start() {
       } else record.note("require_esm_unobserved");
     },
   });
-  const ownFiles = new SafeSet(
-    [
-      "ci-test-input-recorder.cjs",
-      "ci-test-input-clock-observer.cjs",
-      "ci-test-input-record.cjs",
-    ].map((name) => resolve(libraryDirectory, name)),
-  );
   installClockObserver({
     observe(kind) {
       if (!stopped) record.clock(kind);
     },
-    ownFiles,
+    ownFiles: clockReadersOfTheRecorder(libraryDirectory),
   });
   // ESM named imports of builtins such as `import { readFileSync } from "node:fs"` see the wrappers.
   Module.syncBuiltinESMExports();
@@ -312,11 +316,16 @@ function start() {
     },
     /** Spools after the file's last hook; the worker is often killed before it exits. */
     fileComplete: () => flush("file"),
-    /** Spools what this process did so far as Vitest's global setup, and observes nothing more. */
-    setupComplete() {
-      if (stopped) return;
+    /** Says that Vitest's global setup begins here: `false` in a worker, whose record is a test's. */
+    setupStarted() {
+      if (role === "worker") return false;
       record.identity.role = CI_TEST_SETUP_ROLE;
       record.file = CI_TEST_SETUP;
+      return true;
+    },
+    /** Spools what this process did since then, and observes nothing more. */
+    setupComplete() {
+      if (stopped || record.identity.role !== CI_TEST_SETUP_ROLE) return;
       flush(CI_TEST_SETUP_END);
       stopped = true;
     },
@@ -365,3 +374,6 @@ if (
     globalThis[RECORDER_KEY] = null;
   }
 }
+
+/** This process's recorder, or `null` when it is off or could not start. */
+module.exports = globalThis[RECORDER_KEY] ?? null;

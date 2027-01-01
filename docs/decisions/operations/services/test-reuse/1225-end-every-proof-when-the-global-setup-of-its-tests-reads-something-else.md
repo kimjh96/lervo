@@ -13,11 +13,11 @@ The cause is where the source is read. Vitest's global setup runs `packages/sche
 
 ## Decision
 
-1. **The recorder also observes the global setup.** The ledger's reporter starts it in Vitest's own process when the run starts. By then Vitest has looked for test files, and no setup file is loaded. A last setup file, `scripts/quality/lib/ci-test-setup-record.mjs`, ends the record before the first worker starts. What Vitest's process reads afterwards, for one test file or another, is not in it.
+1. **The recorder also observes the global setup.** The ledger's reporter starts it in Vitest's own process when the run starts. By then Vitest has looked for test files, and no setup file is loaded. A last setup file, `scripts/quality/lib/ci-test-setup-record.mjs`, ends the record before the first worker starts. `scripts/quality/lib/ci-test-ledger-configuration.mjs` puts it there. A worker refuses to start such a record, so a test that does it keeps its own. What Vitest's process reads afterwards, for one test file or another, is not in it.
 2. **The ledger names it once, in `setup`.** It has the fields of a test file's closure: what was read, listed, copied, looked for, and taken from packages. It also names the children that stayed unseen. Each origin of a proof set carries it.
-3. **A change to any of it ends every proof of that run**, as `setup_changed`. The comparison asks the same questions of the setup as of a test file. A module counts by its bytes, because nobody records which functions a setup runs.
-4. **A run whose setup was not recorded proves nothing.** Its proofs end with `setup_unrecorded`. In the count of step 3 such a pass is unknown, never one that would have run, so it cannot hide a miss.
-5. **A built directory follows the sources of what it holds.** The setup lists the folder of the generated validators. The ledger knew the files there, not the folder, and called it an input without a source. Any change near it would then have ended every proof.
+3. **A change to any of it ends every proof of that run**, as `setup_changed`. The comparison asks the same questions of the setup as of a test file. A module counts by its bytes, because nobody records which functions a setup runs. The setup belongs to no part of the repository. When it used something that nobody saw, such as a child process without the recorder, any change ends the proofs.
+4. **A run whose setup was not recorded proves nothing.** Its proofs end with `setup_unrecorded`. In the count of step 3 such a pass is unknown, never one that would have run, so it cannot hide a miss (`scripts/quality/lib/ci-proof-tries.mjs`). The run says `ci_test_setup_not_recorded` when the recorder could not start.
+5. **A built directory follows the sources of what it holds.** The setup lists the folder of the generated validators. `scripts/quality/lib/ci-test-build-output-map.mjs` now gives that folder the sources of its files. The ledger knew the files there, not the folder, and called it an input without a source. Any change near it would then have ended every proof.
 
 ## Alternatives
 
@@ -39,6 +39,7 @@ Of the 938 merges to `main` from 2026-12-18 to 2027-01-01, 35 changed what ended
 
 - `scripts/quality/test/ci-test-ledger-reporter.test.mjs`: in a real Vitest run the ledger's `setup` holds a setup file, what it imports, and what it reads, and not the test file that Vitest read later.
 - `scripts/quality/test/ci-test-ledger.test.mjs`: the setup's record stays apart from the test files, its writes change no test's closure, and a record that was not ended counts as none.
-- `scripts/quality/test/ci-proof-comparison.test.mjs`: a file the setup read, a folder it listed, and a package it used each end the proof, and so does a setup nobody recorded.
+- `scripts/quality/test/ci-proof-comparison.test.mjs`: a file the setup read, a folder it listed, and a package it used each end the proof, and so does a setup nobody recorded. When the setup hid something, any change ends it.
+- `scripts/quality/test/ci-test-input-recorder.test.mjs`: the record keeps what was read until the setup ended and nothing after, and a worker's record stays its test file's.
 - `scripts/quality/test/ci-proof-set.test.mjs` and `scripts/quality/test/ci-proof-tries.test.mjs`: a set keeps the setup, an older set has none, and a pass without one is unknown.
 - The fault `load-075` was made again on the real sources, against a pass recorded with this change: the old comparison keeps the proof of `idle-timers.test.mjs`, and this one ends it with `setup_changed`. Five changes elsewhere, in the README, the CLI, two scripts, and a test of the schemas, kept it. This was seen on macOS, not yet on a CI runner.

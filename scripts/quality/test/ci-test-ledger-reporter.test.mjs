@@ -163,7 +163,7 @@ it("never fails the run when the ledger cannot be written", async () => {
   expect(existsSync("/dev/null/lervo-ci-test-ledger")).toBe(false);
 });
 
-it("says by its code that the trees were not compared, and goes on", async () => {
+it("says by its codes that the trees were not compared and the setup not recorded, and goes on", async () => {
   const write = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
   try {
     const reporter = new CiTestLedgerReporter({ directory: "/dev/null/lervo-ci-test-ledger" });
@@ -173,6 +173,8 @@ it("says by its code that the trees were not compared, and goes on", async () =>
     });
     await expect(reporter.onTestRunStart()).resolves.toBeUndefined();
     expect(write).toHaveBeenCalledWith(expect.stringMatching(/^ci_test_trees_not_compared: /u));
+    // This process is a test's worker, or has no recorder: neither runs a global setup.
+    expect(write).toHaveBeenCalledWith(expect.stringMatching(/^ci_test_setup_not_recorded: /u));
   } finally {
     write.mockRestore();
   }

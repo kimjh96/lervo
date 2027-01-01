@@ -1,8 +1,8 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, rmSync } from "node:fs";
-import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir, userInfo } from "node:os";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 
 import { afterEach, beforeEach, expect, it } from "vitest";
 
@@ -149,8 +149,11 @@ async function recordProgram(code) {
 
 it("keeps the global setup's record as it was when the setup ended (ADR-1225)", async () => {
   const code = `const { readFileSync } = require("node:fs");
+const recorder = require(${JSON.stringify(recorder)});
+recorder.setupComplete();
+recorder.setupStarted();
 readFileSync("package.json");
-globalThis[Symbol.for("lervo.ciTestInputRecorder")].setupComplete();
+recorder.setupComplete();
 readFileSync("README.md");
 require("node:child_process").execFileSync("git", ["--version"]);`;
   const repositoryRoot = resolve(import.meta.dirname, "../../..");
@@ -161,6 +164,24 @@ require("node:child_process").execFileSync("git", ["--version"]);`;
   expect(record.reads).toContain("package.json");
   expect(record.inputs).not.toContain("README.md");
   expect(record.children).toEqual([]);
+});
+
+it("leaves a worker's record to its test file when a test starts the setup's (ADR-1225)", async () => {
+  const entry = resolve(scratch, "tinypool/dist/entry/process.js");
+  await mkdir(dirname(entry), { recursive: true });
+  await writeFile(
+    entry,
+    `const recorder = require(${JSON.stringify(recorder)});
+if (recorder.setupStarted()) throw new Error("a worker started it");
+recorder.setupComplete();
+require("node:fs").readFileSync("package.json");`,
+  );
+  const repositoryRoot = resolve(import.meta.dirname, "../../..");
+  execFileSync(process.execPath, [entry], { cwd: repositoryRoot, env: environment() });
+  const [record] = await spool();
+  expect(record).toMatchObject({ role: "worker", end: "exit" });
+  expect(record.file).not.toBe("<global setup>");
+  expect(record.inputs).toContain("package.json");
 });
 
 it("records repository writes and dependency writes from every process", async () => {

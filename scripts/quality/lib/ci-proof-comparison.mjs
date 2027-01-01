@@ -100,6 +100,11 @@ function setupCause(setup, context) {
   usedCauses({ ...setup, modules: null }, context, new Set(), (reason, detail) => {
     if (!causes.has(reason)) causes.set(reason, detail);
   });
+  // The setup belongs to no part of the repository, so what it hid can be any file of it.
+  const unseen = setup.uncacheableReasons.find((reason) => UNSEEN.has(reason));
+  const [any] = context.trees.changed;
+  if (unseen !== undefined && any !== undefined && causes.size === 0)
+    causes.set("unseen_input", `${unseen}: ${any}`);
   const [cause] = causes;
   return cause === undefined ? null : { reason: "setup_changed", detail: cause.join(" ") };
 }

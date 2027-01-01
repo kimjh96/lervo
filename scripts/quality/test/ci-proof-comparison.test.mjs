@@ -306,6 +306,16 @@ describe("a passed test as a proof for another tree (ADR-1183)", () => {
       expect(await endedBy({}, {}, new Map(), null)).toEqual(["setup_unrecorded global setup"]);
     });
 
+    it("ends after any change when something the setup used was not seen", async () => {
+      const used = { ...setup, uncacheableReasons: ["unobserved_child"] };
+      const files = { "packages/one/README.md": "Other.\n" };
+      expect(await endedBy(files)).toEqual([]);
+      expect(await endedBy(files, {}, new Map(), used)).toEqual([
+        "setup_changed unseen_input unobserved_child: packages/one/README.md",
+      ]);
+      expect(await endedBy({}, {}, new Map(), used)).toEqual([]);
+    });
+
     it("ends with the maker of a built file the setup used, unless its sources name makers", async () => {
       const used = { ...setup, inputs: [BUILT], read: [BUILT] };
       const files = { [COMPILE]: `${base[COMPILE]}// Other.\n` };
