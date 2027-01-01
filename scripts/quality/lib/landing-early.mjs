@@ -1,17 +1,16 @@
 // The heads that asked to land before their own checks passed (ADR-1190). Such a head stays in the
 // queue and holds back no other. It lands with the others once it passed, and leaves the queue when its
 // checks ended without a pass, so nobody has to watch it to ask at the right moment.
+import { CONFLICTING } from "./landing-merge-state.mjs";
 import { leftQueueDescription } from "./landing-notices.mjs";
 import { requeue } from "./landing-requeue.mjs";
 import { landingVerdict } from "./landing-verdict.mjs";
-
-/** GitHub's merge state of a pull request that conflicts with `main`; it starts no run for one. */
-const CONFLICTING = "DIRTY";
 
 /** How the checks of a head that has not passed stand, as those of a landing do. */
 async function verdictOn({ github, request, now }) {
   const { number, head, askedAt } = request;
   const run = await github.newestRun(head);
+  // GitHub starts no run for a pull request that conflicts with `main`.
   if (!run && request.mergeState === CONFLICTING)
     return { state: "ended", reason: "conflictsWithMain" };
   const checks = await github.requiredChecks(number);

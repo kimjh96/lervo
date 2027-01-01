@@ -12,53 +12,52 @@ const MAIN_CAN_CAUSE = new Set(["checksFailed", "jobTimedOut"]);
 const leave = (github, head, reason, values) =>
   github.writeStatus(head, "failure", leftQueueDescription(reason, values));
 
-/** Takes the head `member` out of the queue, or sets it aside while `main` may be the cause. */
-export async function endAlone({ github, member, landing, openedAt, reason, values, now }) {
+/**
+ * Takes the head `member` out of the queue, or sets it aside while `main` may be the cause. `values`
+ * are those of the verdict, and the `number` of the landing's pull request when it has one.
+ */
+export async function endAlone({ github, member, openedAt, reason, values, now }) {
   const { head, review } = member;
   const window = { from: openedAt, to: new Date(now).toISOString(), now };
   const cleared =
     !MAIN_CAN_CAUSE.has(reason) ||
+    values.runId === undefined ||
     mainState({ runs: await github.mainRuns(), ...window }) === MAIN_STATE.passed;
-  if (cleared) return leave(github, head, reason, { number: landing.number, ...values });
-  const link = values.runUrl || github.pullRequestUrl(landing.number);
-  return requeue({ github, head, request: { review, awaitsMain: landing.number }, link });
+  if (cleared) return leave(github, head, reason, values);
+  const request = { review, awaitsMain: values.runId };
+  return requeue({ github, head, request, link: values.runUrl });
 }
 
-/** Why the closed landing `number` failed, read from GitHub again, as its head's status says it. */
-async function endOf({ github, number, pullRequest, now }) {
-  const run = await github.newestCheck(pullRequest.head.sha);
-  const checks = await github.requiredChecks(number);
-  const verdict = landingVerdict({ run, checks, openedAt: pullRequest.created_at, now });
+/** Why the check `run` of a closed landing failed, as its head's status says it. */
+function endOf({ run, now }) {
+  const verdict = landingVerdict({ run, checks: [], openedAt: run.created_at, now });
   if (verdict.state === "ended") return verdict;
   // Only a failure sets a head aside, so a run that no longer names its cause still failed.
-  return { reason: "checksFailed", values: { runUrl: run?.html_url ?? "" } };
+  return { reason: "checksFailed", values: { runUrl: run.html_url, runId: run.id } };
 }
 
-/** What the requester of a head hears that was set aside after the landing `number`. */
-export async function setAsideOutcome({ github, number, now }) {
-  const pullRequest = await github.pullRequest(number);
-  const { reason, values } = await endOf({ github, number, pullRequest, now });
-  const link = values.runUrl || github.pullRequestUrl(number);
-  const end = leftQueueDescription(reason, { number, ...values, runUrl: "" }).trim();
-  return landingOutcome("setAside", { end, link });
+/** What the requester of a head hears that was set aside after the check `runId` of its landing. */
+export async function setAsideOutcome({ github, runId, now }) {
+  const run = await github.checkRun(runId);
+  const { reason, values } = endOf({ run, now });
+  const end = leftQueueDescription(reason, { ...values, runUrl: "" }).trim();
+  return landingOutcome("setAside", { end, link: run.html_url });
 }
 
 /** Decides for each head of `setAside` that `main`'s runs now settle; the others stay. */
 export async function settleSetAside({ github, setAside, now }) {
   if (setAside.length === 0) return;
   const runs = await github.mainRuns();
-  for (const { head, review, awaitsMain: number } of setAside) {
-    const pullRequest = await github.pullRequest(number);
-    const { created_at: from, closed_at: closedAt } = pullRequest;
-    const to = closedAt ?? new Date(now).toISOString();
-    const state = mainState({ runs, from, to, now });
+  for (const { head, review, awaitsMain: runId } of setAside) {
+    const run = await github.checkRun(runId);
+    const state = mainState({ runs, from: run.created_at, to: run.updated_at, now });
     if (state === MAIN_STATE.passed) {
-      const { reason, values } = await endOf({ github, number, pullRequest, now });
-      await leave(github, head, reason, { number, ...values });
+      const { reason, values } = endOf({ run, now });
+      await leave(github, head, reason, values);
     } else if (state === MAIN_STATE.repaired)
       // Nothing speaks against the head any more, so it lands with the others again.
-      await requeue({ github, head, request: { review }, link: github.pullRequestUrl(number) });
+      await requeue({ github, head, request: { review }, link: run.html_url });
     else if (state === MAIN_STATE.unverified)
-      await leave(github, head, "mainUnverified", { number });
+      await leave(github, head, "mainUnverified", { runId });
   }
 }
