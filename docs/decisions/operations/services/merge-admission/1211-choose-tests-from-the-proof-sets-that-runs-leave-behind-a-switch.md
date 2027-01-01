@@ -1,0 +1,39 @@
+# ADR-1211: Choose tests from the proof sets that runs leave, behind a switch
+
+Status: `accepted`
+Decision date: 2027-01-01
+Amends: [ADR-1183](1183-run-only-what-a-tree-has-no-proof-for-and-merge-from-the-check-itself.md) (order, step 4: it is built and watched before the count of step 3 ends, and the holds, units, and shadow leave in the change after it is on)
+Related: `pli_ca74c1892fbc34a8dc43d77b`, `pli_2daba744`; [ADR-1202](1202-mark-a-failure-against-every-pass-that-could-have-been-its-proof.md), [ADR-0565](../0565-record-what-each-ci-test-file-reads-before-reusing-its-result.md), [ADR-1187](1187-let-a-push-to-main-take-the-pass-of-the-landing-that-made-it.md), [order of work](../../../../roadmap/operations/test-and-merge-flow.md)
+
+## Context
+
+Step 4 of ADR-1183 lets proofs decide which tests run. ADR-1183 put its building after the count of step 3, so nobody had started it while that count ran. The owner asked on 2027-01-01 why it was not being done. Only turning it on needs the count. Building it does not.
+
+ADR-1183 also left open where a plan finds the proofs. The records lie in the artifacts of many runs, up to twelve a run. A landing of ten heads that read each of them would spend hundreds of GitHub requests, out of about a thousand an hour that the releases share.
+
+## Decision
+
+1. **A run leaves one set of all the proofs its tree has.** It holds what the run passed and recorded, and each older proof that held for its tree. Every proof keeps the run and the tree that passed it, and is always compared from that tree, never from the one that carried it. A chain of small steps could hide a module that came in between.
+2. **A plan reads the newest set at each place of ADR-1202:** the same branch, `main` and the landings below the tree, and each head that a landing joins. The count of step 3 and the choice ask the same function for the places and the same function for the comparison. So what was counted is what decides.
+3. **The plan names the tests that are proven, not the tests to run.** The shards run every test file that Vitest finds except those. A file that the plan did not see therefore runs. A shard that cannot read the choice, or that stands on another tree, fails.
+4. **Whatever is not known means run.** This holds for a file without a record, a tree that GitHub no longer has, a set that cannot be read, and a comparison that throws. When the choice itself cannot be made, every test runs.
+5. **These runs take no proof:** the six-hour run of `main`, a release candidate's own run, a rerun of `main`, a probe of the main guard, and a change to what records, compares, or chooses. On a red `main`, the files that failed there run as well.
+6. **A failure ends the older proofs of that file.** The set keeps the failed file with its run. Only a later recorded pass is a proof again. A rerun of a job records nothing (ADR-1202, decision 5), so a pass that came only with the second try is no proof.
+7. **One repository variable, `LERVO_CI_TEST_PROOFS`, has three values.**
+   - `observe`, also when it is unset: the choice is made and reported, and nothing else changes. Each test that failed although the choice called it proven is named as a miss.
+   - `on`: the choice decides. Pull requests, landings, and pushes to `main` record what they run.
+   - `off`: no choice is made. This is the way back, and it needs no commit.
+8. **It goes on when `pli_2daba744` has found no miss** in 100 repaired failures and 300 planted faults, and `observe` has shown none either. The change after that removes the holds, the units, and the shadow job. Until then they work as before.
+
+## Alternatives
+
+- **Read each run's own records.** It needs no set, but up to 120 artifacts for one landing.
+- **Carry a proof over to the newest tree.** One comparison would then do for each set. But a module that only defines things may come in on the way and later start to do something. The carried proof would not name it.
+- **Hand the shards the files to run.** A file that the plan missed would then silently not run.
+- **Wait for the count.** It saves nothing, and `observe` adds failures from real runs to it.
+
+## Limits
+
+- In `observe` only the whole runs of `main` record, so the choice has fewer proofs than it will have once it decides. The time it reports is an upper bound.
+- The tools of the job that chooses stand for those of the shards. GitHub can give one run two machine images. Then a file is skipped on the word of the first.
+- Proof stops (ADR-1183, decision 10) and the second try in the same job (decision 9) are not part of this change. The switch goes on after the stops are built.
