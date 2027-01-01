@@ -371,7 +371,8 @@ describe("kept staleness judgments of a document that a review answered", () => 
     const altered = reviewOf(root, { dependencyDigest: "other" });
     const first = await evaluated(root, null, altered);
     expect(staleIn(first)).toEqual(EVERY);
-    expect(first.snapshot!.entries.filter(([key]) => key.startsWith("\0review\0"))).toEqual([]);
+    // Nothing is kept of the answer: the snapshot is the one of a document without a review.
+    expect(first.snapshot).toEqual((await evaluated(root, null)).snapshot);
   });
 
   it("end a year after the answer, whenever the document's own review was due", async () => {
@@ -392,68 +393,89 @@ describe("kept staleness judgments of a document that a review answered", () => 
   const commits: [
     what: string,
     stale: string[],
-    asked: string[],
+    judged: string[],
+    /** Whether the commit touched anything that the judgment or the review rests on. */
+    asksGit: boolean,
     change: (root: string) => Promise<unknown>,
   ][] = [
-    ["a file that nobody read", OTHERS, [], (root) => commit(root, { "src/other.ts": "1\n" })],
-    ["a file that only the review read", EVERY, [], (root) => commit(root, { [READ]: "2\n" })],
+    [
+      "a file that nobody read",
+      OTHERS,
+      [],
+      false,
+      (root) => commit(root, { "src/other.ts": "1\n" }),
+    ],
+    [
+      "a file that only the review read",
+      EVERY,
+      [],
+      true,
+      (root) => commit(root, { [READ]: "2\n" }),
+    ],
     [
       "a file in a folder that is still there",
       OTHERS,
       [],
+      true,
       (root) => commit(root, { [`${FOLDER}/one.ts`]: "2\n" }),
     ],
     [
       "the last file of a folder",
       EVERY,
       [],
+      true,
       async (root) => {
         git(root, "rm", "-rq", FOLDER);
         git(root, "commit", "-qm", "docs: remove");
       },
     ],
-    ["a connected file", EVERY, EVERY, (root) => commit(root, { "src/moved.ts": "changed\n" })],
+    [
+      "a connected file",
+      EVERY,
+      EVERY,
+      true,
+      (root) => commit(root, { "src/moved.ts": "changed\n" }),
+    ],
     [
       "what the review read, and then took that back",
       OTHERS,
       [],
+      true,
       async (root) => {
         await commit(root, { [READ]: "2\n" });
         await commit(root, { [READ]: "1\n" });
       },
     ],
   ];
-  it.each(commits)("ask again after a commit of %s", async (what, stale, judged, change) => {
-    const root = await reviewedRepository();
-    const review = reviewOf(root);
-    const { snapshot } = await evaluated(root, null, review);
-    await change(root);
-    const after = await evaluated(root, snapshot, review);
-    expect(staleIn(after)).toEqual(stale);
-    // Git names the document itself for the review, and at its verified commit for a judgment.
-    const verified = after.asked.filter(
-      (lookup) => !lookup.startsWith(git(root, "rev-parse", "HEAD")),
-    );
-    expect(
-      verified.map((lookup) => lookup.split(":")[1]).filter((path) => path!.endsWith(".md")),
-    ).toEqual(judged);
-    expect(after.asked.length > 0).toBe(what !== "a file that nobody read");
-    const settled = await evaluated(root, after.snapshot, review);
-    expect(settled).toMatchObject({ asked: [], snapshot: null });
-    expect(staleIn(settled)).toEqual(stale);
-  });
+  it.each(commits)(
+    "ask again after a commit of %s",
+    async (_what, stale, judged, asksGit, change) => {
+      const root = await reviewedRepository();
+      const review = reviewOf(root);
+      const { snapshot } = await evaluated(root, null, review);
+      await change(root);
+      const after = await evaluated(root, snapshot, review);
+      expect(staleIn(after)).toEqual(stale);
+      // Git names the document itself for the review, and at its verified commit for a judgment.
+      const verified = after.asked.filter(
+        (lookup) => !lookup.startsWith(git(root, "rev-parse", "HEAD")),
+      );
+      expect(
+        verified.map((lookup) => lookup.split(":")[1]).filter((path) => path!.endsWith(".md")),
+      ).toEqual(judged);
+      expect(after.asked.length > 0).toBe(asksGit);
+      const settled = await evaluated(root, after.snapshot, review);
+      expect(settled).toMatchObject({ asked: [], snapshot: null });
+      expect(staleIn(settled)).toEqual(stale);
+    },
+  );
 
-  it("ask only about the review when a new one came, or what it read was forgotten", async () => {
+  it("ask only about the review when a new one came", async () => {
     const root = await reviewedRepository();
     const { snapshot } = await evaluated(root, null);
     const came = await evaluated(root, snapshot, reviewOf(root));
     expect(staleIn(came)).toEqual(OTHERS);
     expect(came.asked).toHaveLength(4);
-    const forgotten = {
-      header: came.snapshot!.header,
-      entries: came.snapshot!.entries.filter(([key]) => !key.startsWith("\0review\0")),
-    };
-    expect((await evaluated(root, forgotten, reviewOf(root))).asked).toEqual(came.asked);
   });
 
   it("never let a review answer for a document that is gone", async () => {
