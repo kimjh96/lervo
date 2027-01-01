@@ -170,8 +170,6 @@ jobs:
             pnpm install --frozen-lockfile
             pnpm build
             node "$trial/scripts/quality/past-overlay.mjs" "$trial" .
-            # A file Git does not know would end the proof by itself.
-            git add --all --force scripts/quality packages/name-order-contract
             node "$trial/scripts/quality/past-run.mjs" "${RUNNER_TEMP}/past" "$commit" $FILES
           done
       - name: Mark the failures
