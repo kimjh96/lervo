@@ -36,7 +36,7 @@ After a run that recorded functions, the job `Keep the proofs of this run` publi
 | `failed`     | Each test file that failed in the run or in one whose set it read, with the newest such run                                                                                                                                                                                                      |
 | `countsFrom` | The run from which passes count. It is the run itself when no choice was made, a shard left no whole ledger, or a shard failed for something outside every test file, because some failures may then have no name                                                                                |
 
-It holds repository paths, function names, package names, and commit names. It holds no text of a test, no output, and no value of an environment variable. A pass without a function record is left out. So is every pass of a shard whose ledger was cut off or had to drop its path lists, because such a ledger names too little. The same holds for a shard that failed without a failed file, such as by a promise that was rejected after its test had passed: its ledger has `unnamedFailure`, and any of its tests may be the cause. The reporter sets it from Vitest's own result, and the step after the tests sets it when they failed and the ledger names no failed file.
+It holds repository paths, function names, package names, and commit names. It holds no text of a test, no output, and no value of an environment variable. A pass without a function record is left out. So is every pass of a shard whose ledger was cut off or had to drop its path lists, because such a ledger names too little. The same holds for a shard that failed without a failed file, such as by a promise that was rejected after its test had passed: its ledger has `unnamedFailure`, and any of its tests may be the cause. The reporter sets it from Vitest's own result, and the step after the tests (`scripts/quality/ci-test-ledger-salvage.mjs`) sets it when they failed and the ledger names no failed file.
 
 ## The choice
 
@@ -76,7 +76,7 @@ A set that does not read, or a GitHub call that fails, ends the choice: the run 
 - `scripts/quality/ci-proof-set.mjs`, `scripts/quality/ci-proof-choose.mjs`, and `scripts/quality/ci-proof-misses.mjs`: the three commands.
 - `scripts/quality/lib/ci-proof-places.mjs`: where a pass has to stand. The shadow asks the same function.
 - `scripts/quality/lib/ci-proof-set.mjs` and `ci-proof-sources.mjs`: a set's contents, and finding the newest.
-- `scripts/quality/lib/ci-proof-choice.mjs`: the choice, without Git or GitHub. `ci-proof-choice-run.mjs` brings it the trees, and `scripts/quality/lib/ci-proof-choice-report.mjs` words the result.
+- `scripts/quality/lib/ci-proof-choice.mjs`: the choice, without Git or GitHub. `scripts/quality/lib/ci-proof-choice-run.mjs` brings it the trees, and `scripts/quality/lib/ci-proof-choice-report.mjs` words the result.
 - `scripts/quality/lib/ci-proof-build.mjs`: what makes the built files, for the comparison.
 - `scripts/quality/lib/ci-proof-admission.mjs`: which runs it decides for, and which record.
 - `scripts/quality/lib/ci-base-change-takeover.mjs`: whether a cancelled run had failed by itself. It passes over the jobs that only report.

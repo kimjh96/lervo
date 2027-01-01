@@ -3,6 +3,7 @@ import { readFile, readdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import {
+  CI_TEST_LEDGER_FOLDER,
   CI_TEST_LEDGER_RESULTS,
   CI_TEST_LEDGER_START,
   writeCiTestLedger,
@@ -47,10 +48,10 @@ async function readOptional(path) {
 /** The path of the shard's ledger, or `null` when it left none. */
 async function ledgerPath(directory) {
   try {
-    const name = (await readdir(resolve(directory, "ledger"))).find((each) =>
+    const name = (await readdir(resolve(directory, CI_TEST_LEDGER_FOLDER))).find((each) =>
       each.endsWith(".json"),
     );
-    return name === undefined ? null : resolve(directory, "ledger", name);
+    return name === undefined ? null : resolve(directory, CI_TEST_LEDGER_FOLDER, name);
   } catch (error) {
     if (error?.code === "ENOENT") return null;
     throw error;

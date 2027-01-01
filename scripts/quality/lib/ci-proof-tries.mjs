@@ -14,6 +14,7 @@ import {
 import { commitHere } from "./ci-proof-git.mjs";
 import { TIMES } from "./ci-proof-verdict.mjs";
 import { CI_TEST_LEDGER_DIRECTORY } from "./ci-test-ledger-artifacts.mjs";
+import { CI_TEST_LEDGER_FOLDER } from "./ci-test-ledger-output.mjs";
 import { readCiTestLedgerFiles } from "./ci-test-ledger-read.mjs";
 
 /** Jobs of one sweep. Two run at a time beside the checks that people wait for. */
@@ -104,7 +105,7 @@ const LEDGER_NAME = /^ledger-shard-\d+-of-\d+\.json$/u;
 
 /** One of the runs of a tree: each file's outcome, and what a proof of it holds. */
 async function readOneRun(directory) {
-  const ledgerDirectory = resolve(directory, "ledger");
+  const ledgerDirectory = resolve(directory, CI_TEST_LEDGER_FOLDER);
   if (!existsSync(ledgerDirectory)) return null;
   const name = (await readdir(ledgerDirectory)).find((each) => LEDGER_NAME.test(each));
   if (name === undefined) return null;

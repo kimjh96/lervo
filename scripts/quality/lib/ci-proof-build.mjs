@@ -7,7 +7,7 @@ import { join, posix } from "node:path";
 
 import { LOCKFILE } from "./ci-proof-trees.mjs";
 
-const MANIFEST = /^(?:(?:apps|packages)\/[^/]+\/)?package\.json$/u;
+/** A package of the workspace. */
 const PACKAGE = /^(?:apps|packages)\/[^/]+/u;
 /** The importer of the lockfile that the packages of the repository's own scripts belong to. */
 const ROOT_IMPORTER = ".";
@@ -26,7 +26,11 @@ const buildScripts = (text) => {
   const { scripts = {} } = text === null ? {} : JSON.parse(text);
   return BUILD_SCRIPTS.map((name) => scripts[name] ?? "");
 };
-const importerOf = (path) => PACKAGE.exec(path)?.[0] ?? ROOT_IMPORTER;
+/** The directory of the package that `path` belongs to, or `null` outside every package. */
+export const packageOf = (path) => PACKAGE.exec(path)?.[0] ?? null;
+const importerOf = (path) => packageOf(path) ?? ROOT_IMPORTER;
+/** Whether `path` is the manifest of the repository or of one of its packages. */
+const isManifest = (path) => path === posix.join(importerOf(path), "package.json");
 
 /** The tracked file that `specifier` names from `directory`; TypeScript is imported by its output's name. */
 function fileAt(directory, specifier, tracked) {
@@ -65,7 +69,7 @@ export function workspaceBuilders(root) {
         addPackage(importerOf(path), PACKAGE_NAME.exec(specifier)[0]);
   }
 
-  for (const manifest of [...tracked].filter((path) => MANIFEST.test(path))) {
+  for (const manifest of [...tracked].filter(isManifest)) {
     const text = read(manifest);
     const importer = importerOf(manifest);
     const fields = JSON.parse(text);
@@ -83,7 +87,7 @@ export function buildChange(trees, builders) {
   const script = trees.changed.find(
     (path) =>
       builders.files.has(path) ||
-      (MANIFEST.test(path) &&
+      (isManifest(path) &&
         buildScripts(trees.textBefore(path)).join("\n") !==
           buildScripts(trees.textAfter(path)).join("\n")),
   );

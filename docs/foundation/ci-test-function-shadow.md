@@ -66,7 +66,7 @@ Functions are told apart in the text that esbuild hands Vitest, without types an
 
 1. **Find.** It lists the ended Code quality runs of four days, and reads each failed one that no sweep has read. Each failed test file becomes an entry with the passes that could have been its proof.
 2. **Run again.** Each tree gets a job: install, build, and the files three times, recorded. At most 16 trees run in a sweep, two at a time. A tree whose job left nothing is asked for once more.
-3. **Mark.** Each pass is compared with the failed tree, and each failure gets its verdict. The newest two recorded whole runs of `main` are compared too: both passed, so each file marked there is a false mark.
+3. **Mark.** `scripts/quality/lib/ci-proof-marks.mjs` compares each pass with the failed tree, and each failure gets its verdict. The newest two recorded whole runs of `main` are compared too: both passed, so each file marked there is a false mark.
 
 A failure that would have been skipped and has no known repair is no miss, because nothing shows that the change caused it. It did fail three times of three, or its tree could not be run three times. The report counts such failures apart and names each with its verdict or reason. A person reads them before step 4 opens.
 

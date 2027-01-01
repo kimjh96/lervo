@@ -1,5 +1,5 @@
 import dependencyKeys from "./ci-test-input-paths.cjs";
-import { buildChange } from "./ci-proof-build.mjs";
+import { buildChange, packageOf } from "./ci-proof-build.mjs";
 import { ModuleComparison, countsByFunctions } from "./ci-proof-modules.mjs";
 import { CI_TEST_UNCACHEABLE } from "./ci-test-ledger.mjs";
 
@@ -44,7 +44,6 @@ const UNSEEN = new Set([
   CI_TEST_UNCACHEABLE.untrackedInput,
 ]);
 const GIT = ".git:";
-const PACKAGE = /^(?:apps|packages)\/[^/]+/u;
 /** What of a package's manifest decides how its modules are found and read. */
 const MANIFEST_FIELDS = ["type", "main", "module", "exports", "imports"];
 
@@ -53,7 +52,7 @@ const packageName = (key) => {
   if (id === null) return linkedDependencyName(key);
   return id.slice(0, id.indexOf("@", 1)).replace("+", "/");
 };
-const partOf = (path) => PACKAGE.exec(path)?.[0] ?? path.split("/")[0];
+const partOf = (path) => packageOf(path) ?? path.split("/")[0];
 
 const shapeOf = (text) => {
   const manifest = text === null ? {} : JSON.parse(text);

@@ -24,6 +24,8 @@ const SCHEMA_VALIDATORS = "packages/schemas/dist/generated";
 export const CI_TEST_LEDGER_START = "start.json";
 /** One JSON result per finished test file, appended as each file ends. */
 export const CI_TEST_LEDGER_RESULTS = "results.jsonl";
+/** The folder of the finished ledger, below the directory of its shard. */
+export const CI_TEST_LEDGER_FOLDER = "ledger";
 
 export const ciTestRepositoryPath = (root, path) => relative(root, path).split("\\").join("/");
 
@@ -184,7 +186,7 @@ export async function writeCiTestLedger({
   if (unnamedFailure) ledger.unnamedFailure = true;
   let text = JSON.stringify(ledger);
   if (Buffer.byteLength(text) > maximumLedgerBytes) text = JSON.stringify(reduce(ledger));
-  const output = resolve(directory, "ledger");
+  const output = resolve(directory, CI_TEST_LEDGER_FOLDER);
   await mkdir(output, { recursive: true });
   const name = `ledger-shard-${shard.index}-of-${shard.count}.json`;
   await writeFile(resolve(output, name), `${text}\n`);
