@@ -357,8 +357,9 @@ None of the four meets the target of 1 s. The time over 1 s, by the load average
 | 40 to 60     | 3,251 ms, 61 of 113 | 2,669 ms, 55 of 114 | 4,352 ms, 87 of 111 | 4,069 ms, 86 of 108 |
 | 60 or more   | 4,542 ms, 40 of 45  | 3,999 ms, 36 of 44  | 7,413 ms, 44 of 47  | 10,474 ms, 45 of 48 |
 
-- Most of the time is waiting: the median CPU time of `recall` was 233 ms, and its p95 wall time 3,648 ms. What it waits for is not known. `pli_8c593a98234a086642e897a7` looks for it.
-- `work list` and `knowledge rules` take about 1.6 times the CPU time of `recall`, and missed the target in about two of three runs. `pli_9e69a871543df74222ba2864` holds their CPU time.
+- All four get slower as the load average rises: the rank correlation of the two is 0.73 to 0.78.
+- Most of the time is waiting. Over its 230 runs, the CPU time of each command and its own children was 18 to 20% of its wall time, and in the runs over 1 s the median share was 14 to 18%. The rest holds the wait for a processor, for the disk, and for locks, and also work that another process did for the command. These samples do not tell them apart; `pli_8c593a98234a086642e897a7` does.
+- `work list` and `knowledge rules` take 1.5 to 1.6 times the CPU time of `recall`, and missed the target in about two of three runs. `pli_9e69a871543df74222ba2864` holds their CPU time.
 - The run was planned for 23.5 hours. From 16:07 every command failed with `event_writer_schema_newer`, because a newer release had been installed and the repository had moved to an event schema that 0.111.9 does not read. Those 56 runs are left out. At 17:11 the program was ended from outside.
 
 ## One agent's entries in a new process
@@ -426,7 +427,7 @@ The rows of the last line were added straight to the file. `show` of all titles 
 | 31 to 39     | 40     | 385 / 809 ms              | 284 / 511 ms              | 528 / 1,055 ms    | 466 / 1,104 ms    |
 | 39 to 43     | 20     | 436 / 1,231 ms            | 364 / 589 ms              | 635 / 1,021 ms    | 525 / 1,000 ms    |
 
-`show` now meets the target of 1 s, and `recall` still misses it in two of three sets. Its CPU time in the first set was 359 / 436 ms, against 218 / 260 ms for `show`. The largest part that only `recall` has is opening and searching every current text of the asking agent and up to 512 replaced ones. In one profile that step lasted about 207 ms from start to end, with about 39 ms of CPU time on the main thread. It grew with what the agent had written, until [recall read an index of words](#an-index-of-words-for-recall).
+In these three sets `show` met the target of 1 s, and `recall` missed it in two of them. Neither meets it [over a day of work](#a-day-of-four-installed-commands). Its CPU time in the first set was 359 / 436 ms, against 218 / 260 ms for `show`. The largest part that only `recall` has is opening and searching every current text of the asking agent and up to 512 replaced ones. In one profile that step lasted about 207 ms from start to end, with about 39 ms of CPU time on the main thread. It grew with what the agent had written, until [recall read an index of words](#an-index-of-words-for-recall).
 
 ### An index of words for recall
 
@@ -464,7 +465,7 @@ Release 0.111.9 also keeps [Git's answer for the next process](#gits-answer-for-
 | 20:28   | 31 to 36     | 507 / 811 ms   | 411 / 799 ms   | 378 / 723 ms        |
 | 20:30   | 29 to 32     | 393 / 663 ms   | 345 / 623 ms   | 303 / 590 ms        |
 
-The median CPU time was 220 to 242 ms with 0.111.8 and 189 to 210 ms with 0.111.9. The answers were equal in all 264 rounds. On the live store the p95 of 0.111.9 was 224 to 998 ms, so each of the six sets is within the target of 1 s, one of them by 2 ms. Three of its 264 runs there took longer than 1 s, the slowest 1,326 ms. At a similar load average the p95 differed up to threefold, and the slowest set had the lowest load average, so the load average does not predict the wall time. What made the host slower in the later sets is unknown.
+The median CPU time was 220 to 242 ms with 0.111.8 and 189 to 210 ms with 0.111.9. The answers were equal in all 264 rounds. On the live store the p95 of 0.111.9 was 224 to 998 ms, so each of the six sets is within the target of 1 s, one of them by 2 ms. Three of its 264 runs there took longer than 1 s, the slowest 1,326 ms. At a similar load average the p95 differed up to threefold, and the slowest set had the lowest load average, so within these 11 minutes the load average did not predict the wall time. Over a day the times do rise with it ([by load average](#a-day-of-four-installed-commands)). What made the host slower in the later sets is unknown.
 
 The p95 of 0.111.8 was within the target in these sets too, although it had missed it in two of the three sets above. So the new release takes less time in the same rounds, but these sets do not show that it is what brought the p95 under 1 s. They cover 11 minutes of one evening. Over a day of work `recall` misses the target by far: its p95 was 3,648 ms ([A day of four installed commands](#a-day-of-four-installed-commands)).
 
