@@ -35,14 +35,16 @@ describe("the last passed main push (ADR-1044)", () => {
     // A pass of this very commit narrows nothing, and `d` is a newer push's, not an ancestor.
     expect(answer).toEqual({ status: "read", base: commit("b") });
     expect(paths).toEqual([
-      "repos/o/r/actions/workflows/code-quality.yml/runs?branch=main&event=push&status=success&per_page=100",
+      "repos/o/r/actions/workflows/code-quality.yml/runs?branch=main&status=success&per_page=100",
     ]);
   });
 
-  it("takes only a completed pass of this repository's own main push", async () => {
+  it("takes only a completed pass of this repository's own check of main", async () => {
     for (const other of [
-      { event: "workflow_dispatch" },
+      { event: "schedule" },
+      { event: "pull_request" },
       { head_branch: "feature" },
+      { event: "workflow_dispatch", head_branch: "feature" },
       { head_repository: { full_name: "fork/r" } },
       { head_repository: null },
       { status: "in_progress" },
@@ -55,6 +57,12 @@ describe("the last passed main push (ADR-1044)", () => {
       });
     }
     expect((await read([], [])).answer).toEqual({ status: "none" });
+    // The landing step dispatches the check of its own merge (ADR-1192).
+    const dispatched = run(commit("a"), { event: "workflow_dispatch" });
+    expect((await read([dispatched], [commit("a")])).answer).toEqual({
+      status: "read",
+      base: commit("a"),
+    });
   });
 
   it("tells an answer it cannot read from one that lists no pass", async () => {

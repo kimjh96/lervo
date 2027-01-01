@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-29
 Amends: [ADR-1047](1047-land-passed-pull-requests-together-through-one-verified-landing.md), decision 2 (which code a driver runs) and decision 6 (how the heads of a halved landing come together again)
+Amended by: [ADR-1193](1193-let-one-run-on-main-land-what-passed.md) (decision 1)
 Related: `pli_12add07905711470e848700d`, `pli_ca23b5b22a477bba952d208d`, `pli_ecc4bea129cb275398e870ff`
 
 ## Context
