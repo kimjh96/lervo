@@ -5,7 +5,7 @@ Decision date: 2026-12-26
 Amends: [ADR-0838](0838-keep-a-stopped-querys-file-readings-and-extractions.md), [ADR-0837](0837-reuse-a-querys-prepared-corpus-while-what-it-read-holds.md), [ADR-0839](0839-keep-a-querys-concept-and-publication-reads-across-edits.md)
 Amends: [ADR-0842](0842-keep-only-unit-identities-in-a-querys-source-unit-cache.md) (what impact analysis takes)
 Amends: [ADR-0831](0831-store-query-preparation-caches-as-keyed-shards.md) (a stopped preparation kept the readings it finished)
-Amended by: [ADR-1042](1042-make-a-snapshot-id-from-one-hash-per-group-of-sources.md) (the kept index is held by group, and an edit hashes only its own groups), [ADR-1163](1163-follow-the-changes-of-a-kept-scan-in-an-inspection.md) (an inspection follows a kept scan too), [ADR-1185](following/1185-follow-the-files-that-came-and-went-in-a-query.md) (files that came, went, or were renamed are patched too)
+Amended by: [ADR-1042](1042-make-a-snapshot-id-from-one-hash-per-group-of-sources.md) (the kept index is held by group, and an edit hashes only its own groups), [ADR-1163](1163-follow-the-changes-of-a-kept-scan-in-an-inspection.md) (an inspection follows a kept scan too), [ADR-1185](following/1185-follow-the-files-that-came-and-went-in-a-query.md) (files that came, went, or were renamed are patched too), [ADR-1209](following/1209-follow-stored-knowledge-that-moved-in-a-query.md) (stored knowledge and the decision taxonomy that moved are followed, and a corpus made of files just written is kept)
 Related: [ADR-0829](0829-reuse-an-unchanged-files-reading-across-query-processes.md), [ADR-0842](0842-keep-only-unit-identities-in-a-querys-source-unit-cache.md), [ADR-0988](0988-search-a-stored-inverted-index.md)
 
 ## Context
@@ -18,7 +18,7 @@ Agents edit between queries, so this is the usual query and not the rare one. Wi
 
 ### The check says what moved, not only that something did
 
-`packages/repository-knowledge/src/scan-fingerprint.ts` already observes every input of a scan. It now returns the files whose bytes a stamp no longer vouches for, and the earlier and present revision. When any other input moved, it returns nothing: a listing, an ignore rule, a nested repository, a skill package, a document's lineage, or the decision taxonomy decides which paths a scan reads or what they mean, so the repository is scanned in full.
+`packages/repository-knowledge/src/scan-fingerprint.ts` already observes every input of a scan. It now returns the files whose bytes a stamp no longer vouches for, and the earlier and present revision. When any other input moved, it returns nothing: a listing, an ignore rule, a nested repository, a skill package, or a document's lineage decides which paths a scan reads or what they mean, so the repository is scanned in full. The decision taxonomy only orders what a scan reads, so a query follows it ([ADR-1209](following/1209-follow-stored-knowledge-that-moved-in-a-query.md)).
 
 ### A kept index holds what a scan's identities are made of
 
@@ -72,7 +72,7 @@ Other loops were made shorter on 2026-12-27 without changing what they decide or
 - One edited file that the kept scan left out, such as one whose name suggests a secret, leads to a full scan however many ordinary files were edited beside it. The patch looks for such a file, and for every other reason it can know without a read, before it reads any file.
 - A file that turns out not to be text, or that changed after its stat, is found only when it is read. The patch has then spent the reads before it, and the full scan follows.
 - When storing the readings of a stopped patch fails, those files are read again. The stopped query has no result to name the failure in, so it leaves a record that `lervo application attention` shows ([ADR-0838](0838-keep-a-stopped-querys-file-readings-and-extractions.md), item 4).
-- The patch needs a stored corpus. The first query of a build scans in full, and so does each one after it until a query runs on files that have been still for two seconds.
+- The patch needs a stored corpus, so the first query of a build scans in full. Until [ADR-1209](following/1209-follow-stored-knowledge-that-moved-in-a-query.md) so did each one after it while a file had been written less than two seconds before.
 - A patch does not update the file-reading and source-unit caches, so the next full scan reads every file edited since the last one.
 - A patch does not observe the revision again when it ends. A commit made while a query runs is found by the next query.
 - The index takes about 9 MB for about 11,000 sources and 206,400 units.

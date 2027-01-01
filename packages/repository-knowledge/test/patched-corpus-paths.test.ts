@@ -21,9 +21,9 @@ import {
   commit,
   edit,
   forgetPreparations,
-  indexes,
   keptWitness,
   pastRacyWindow,
+  patchedAsWhole,
   prepared,
   projectId,
   put,
@@ -49,21 +49,6 @@ type Change = (root: string) => Promise<unknown>;
 const at = (root: string, path: string) => resolve(root, path);
 const move = (root: string, from: string, to: string) => rename(at(root, from), at(root, to));
 const remove = (root: string, path: string) => rm(at(root, path), { recursive: true });
-
-/** Prepares after a change, and checks the answers and all that was kept against a full one. */
-async function patchedAsWhole(root: string) {
-  pastRacyWindow();
-  const after = await prepared(root);
-  expect(after.scans).toBe(0);
-  expect(after.results).toEqual(after.expected);
-  const { stored, scanned } = await indexes(root);
-  expect(stored).toEqual(scanned);
-  const kept = await keptWitness(root);
-  // The same corpus is answered from what the patch kept, without another look at any file.
-  const again = await reused(root);
-  expect(again).toEqual({ scans: 0, results: after.expected });
-  return { ...after, kept };
-}
 
 /** The hit of the document at `path` in any of the answers. */
 function hitOf({ results }: Awaited<ReturnType<typeof reused>>, path: string) {
@@ -241,14 +226,12 @@ describe("a corpus follows the files that came and went (ADR-1185)", () => {
     const ignored = await patchedAsWhole(root);
     expect(hitOf(ignored, runtime)).toMatchObject({ freshness: "stale" });
     expect(hitOf(ignored, DERIVED)).toBeUndefined();
-    // Beyond the walk, only its own observation tells that it changed, and not at once.
-    const kept = await keptWitness(root);
+    // Beyond the walk, only its own observation tells that it changed.
     await edit(root, runtime, (text) => `${text}\nOchrepatch just now.\n`);
     await atLastChangeOf(root, runtime);
     const racy = await prepared(root);
     expect(racy.scans).toBe(0);
     expect(racy.results).toEqual(racy.expected);
-    expect(await keptWitness(root)).toEqual(kept);
     await edit(root, runtime, (text) => `${text}\nOchrepatch beyond the walk.\n`);
     const edited = await patchedAsWhole(root);
     expect(hitOf(edited, runtime)?.contentHash).not.toBe(hitOf(ignored, runtime)?.contentHash);
@@ -362,13 +345,6 @@ describe("a corpus follows the files that came and went (ADR-1185)", () => {
           edit(root, REPOSITORY_KNOWLEDGE_POLICY_PATH, (text) =>
             text.replace(/maxTotalBytes: \d+/u, "maxTotalBytes: 5000"),
           ),
-      ],
-      [
-        "stored knowledge moved too",
-        async (root) => {
-          await put(root, CAME, TEXT);
-          await edit(root, REPOSITORY_KNOWLEDGE_POLICY_PATH, (text) => `${text}# A remark.\n`);
-        },
       ],
       [
         "a document goes whose identity a registration at another path has",

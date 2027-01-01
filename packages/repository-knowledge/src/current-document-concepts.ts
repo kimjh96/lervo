@@ -1,8 +1,8 @@
 import { documentConceptId, documentConceptTitle, isConceptDocument } from "./document-concepts.js";
 import type { ReadConcept } from "./prepared-concept-reads.js";
 import { observedOnlySource } from "./scan-retention.js";
+import type { SearchedSources } from "./searched-sources.js";
 import type { StoredConcept, StoredValue } from "./store-reader.js";
-import type { RepositoryKnowledgeScan, RepositorySourceUnitIdentity } from "./types.js";
 
 /** The concepts a query searches, and the registrations it does not. */
 export interface CurrentDocumentConcepts {
@@ -21,20 +21,20 @@ export interface CurrentDocumentConcepts {
  * document's earlier path yields to the document at its current one.
  */
 export function currentDocumentConcepts(input: {
-  scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>;
+  searched: Pick<SearchedSources, "projectId" | "sources" | "fileUnitVersions">;
   stored: readonly StoredValue<StoredConcept>[];
   language: string;
   fallbackTitle: string;
 }): CurrentDocumentConcepts {
-  const { scan } = input;
-  const documents = scan.sources
+  const { projectId, sources, fileUnitVersions } = input.searched;
+  const documents = sources
     .filter(
       (source) =>
         source.status === "included" && !observedOnlySource(source) && isConceptDocument(source),
     )
     .map((source) => ({
       source,
-      conceptId: documentConceptId(scan.projectId, source.sourceId),
+      conceptId: documentConceptId(projectId, source.sourceId),
     }));
   const currentPaths = new Map(documents.map(({ source, conceptId }) => [conceptId, source.path]));
   const registered: StoredValue<StoredConcept>[] = [];
@@ -47,23 +47,18 @@ export function currentDocumentConcepts(input: {
     else yieldedConceptIds.push(value.conceptId);
   }
   const registeredPaths = new Set(registered.flatMap(({ value }) => (value ? [value.path] : [])));
-  const fileUnits = new Map(
-    scan.units
-      .filter((unit) => unit.unitKind === "file")
-      .map((unit) => [unit.sourceId, unit.unitVersionId]),
+  const unregistered = documents.filter(({ source }) => !registeredPaths.has(source.path));
+  const fileUnits = fileUnitVersions(unregistered.map(({ source }) => source));
+  const derived = unregistered.map(({ source, conceptId }) =>
+    derivedDocumentConcept({
+      path: source.path,
+      conceptId,
+      fileUnitVersionId: fileUnits.get(source.sourceId),
+      language: input.language,
+      fallbackTitle: input.fallbackTitle,
+    }),
   );
-  const unregistered = documents
-    .filter(({ source }) => !registeredPaths.has(source.path))
-    .map(({ source, conceptId }) =>
-      derivedDocumentConcept({
-        path: source.path,
-        conceptId,
-        fileUnitVersionId: fileUnits.get(source.sourceId),
-        language: input.language,
-        fallbackTitle: input.fallbackTitle,
-      }),
-    );
-  return { concepts: [...registered, ...unregistered], yieldedConceptIds };
+  return { concepts: [...registered, ...derived], yieldedConceptIds };
 }
 
 /** The concept a current document is searched by while no concept file registers it. */

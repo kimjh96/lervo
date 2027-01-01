@@ -11,7 +11,7 @@ import {
   createKnowledgeMigrationPlan,
   RepositoryKnowledgeQueryIndex,
 } from "../src/index.js";
-import { REPOSITORY_KNOWLEDGE_POLICY_PATH } from "../src/policy.js";
+import { PREPARATION_CACHE_DIRECTORY } from "../src/preparation-cache-file.js";
 import { extractUnitsWithOutcome } from "../src/repository-source-units.js";
 import { readObservedSourceText, readRepositoryFile } from "../src/scanner-file-source.js";
 
@@ -99,10 +99,10 @@ async function changedAfterCompleteQuery(root: string, names: string[]) {
   return [...names, "added"].map((name) => `docs/specifications/${name}.md`);
 }
 
-/** The same where the next query scans, which a remark in the policy makes it do. */
+/** The same where the next query scans, which it does once the corpus it would patch is lost. */
 async function changedBeforeScan(root: string, names: string[]) {
   const changed = await changedAfterCompleteQuery(root, names);
-  await appendFile(resolve(root, REPOSITORY_KNOWLEDGE_POLICY_PATH), "# A remark.\n");
+  await rm(resolve(root, PREPARATION_CACHE_DIRECTORY, "corpus-witness.cache"));
   return changed;
 }
 

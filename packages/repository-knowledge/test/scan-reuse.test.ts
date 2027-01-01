@@ -1,12 +1,14 @@
 import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 
+import { defaultDecisionTaxonomy } from "@lervo/project";
 import type { SkillManifest } from "@lervo/schemas";
 import { hashSkillPackage } from "@lervo/skills";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { decisionTaxonomyPath } from "../src/decision-taxonomy-refresh.js";
 import {
   defaultRepositoryKnowledgePolicy,
   observeProcessCost,
@@ -121,6 +123,35 @@ describe("repository scan reuse (ADR-0582)", () => {
     expect(result.scans).toBe(3);
     expect(result.value[1]).not.toBe(result.value[0]);
     expect(result.value[2]).not.toBe(result.value[1]);
+  });
+
+  it("scans again once the layout orders its reads another way (ADR-1209)", async () => {
+    const root = await repository();
+    const paths = ["docs/specifications/one.md", "manual/specifications/two.md"];
+    for (const path of paths) {
+      await mkdir(dirname(resolve(root, path)), { recursive: true });
+      await writeFile(resolve(root, path), "# Source\n".padEnd(1024));
+    }
+    await settle(root, "README.md", "docs/guide.md", "main.ts", "debug.txt", ...paths);
+    const limits = { ...defaultRepositoryKnowledgePolicy.limits, maxTotalBytes: 1536 };
+    const released = async () => {
+      const { sources } = await scanRepositoryKnowledge({
+        repositoryRoot: root,
+        projectId: "prj_scanreusefixture",
+        policy: { ...defaultRepositoryKnowledgePolicy, limits },
+      });
+      return paths.filter(
+        (path) =>
+          sources.find((source) => source.path === path)?.contentRetention === "observed_only",
+      );
+    };
+    await withRepositoryKnowledgeScanReuse(async () => {
+      expect(await released()).toEqual([paths[1]]);
+      await mkdir(resolve(root, ".lervo/knowledge"), { recursive: true });
+      const layout = { ...defaultDecisionTaxonomy, decisionRoot: "manual/decisions" };
+      await writeFile(resolve(root, decisionTaxonomyPath), JSON.stringify(layout));
+      expect(await released()).toEqual([paths[0]]);
+    });
   });
 
   it("stops a scan its caller abandons with the abandonment's reason", async () => {
