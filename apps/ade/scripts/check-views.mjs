@@ -78,6 +78,40 @@ const checks = {
     }
   },
 
+  "a view arrives where it stands, from a conversation and from the start screen": async (page) => {
+    for (const [from, to] of [
+      ["first", "second"],
+      ["start", "first"],
+      ["first", "start"],
+    ]) {
+      await page.evaluate((view) => globalThis.__views.show(view), from);
+      await settle(page);
+      const { parts, went } = await page.evaluate(
+        ([view, times]) => {
+          globalThis.__views.show(view);
+          // A glass surface that opens grows from its edge (principle 13); everything else stands.
+          const shown = [
+            ...document.querySelectorAll("[data-views] > :not([data-leaving]) *"),
+          ].filter((element) => element.closest("[data-glass]:not([data-shared])") === null);
+          const motions = document.getAnimations();
+          const tops = times.map((time) => {
+            for (const motion of motions) motion.currentTime = time;
+            return shown.map((element) => element.getBoundingClientRect().top);
+          });
+          return {
+            parts: shown.length,
+            went: Math.max(
+              ...tops.flatMap((at) => at.map((top, each) => Math.abs(top - tops.at(-1)[each]))),
+            ),
+          };
+        },
+        [to, TIMES],
+      );
+      assert.ok(parts > 0, `${from} to ${to}: the view shows nothing`);
+      assert.ok(went < 0.05, `${from} to ${to}: a part of the new view went ${went.toFixed(2)} px`);
+    }
+  },
+
   "views changed 48 ms apart cross on one clock": async (page) => {
     await page.evaluate(() => globalThis.__views.show("first"));
     await settle(page);

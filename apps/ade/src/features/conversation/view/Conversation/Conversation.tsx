@@ -109,6 +109,7 @@ export function Conversation(props: {
   } = list;
   const lineOpens = lineOpener(room.cameWith, arrives, list);
   const flowStart = rows.find(({ index }) => lies(index) === "flow")?.start ?? 0;
+  const flowPlace = { insetBlockStart: flowStart + list.endRest };
   const history = useEarlierPages(shown);
   useLayoutEffect(() => rowsShown(shown), [rowsShown, shown]);
   const jump = useJumpToLatest(scroller, props.sends ?? 0, props.onJumpToLatest, follow, () =>
@@ -137,7 +138,7 @@ export function Conversation(props: {
                 Rows above, mounted only to be measured, are laid aside (`.row[data-aside]`), and
                 those of the other place the view may stand at, apart (`.row[data-apart]`). They
                 are placed by layout, never by a transform, which kept memory (`.list`). */}
-            <div ref={flow} className={styles.rows} style={{ insetBlockStart: flowStart }}>
+            <div ref={flow} className={styles.rows} style={flowPlace}>
               <KeptForRows>
                 {rows.map((row) => {
                   const item = window.items[row.index + behind];
@@ -168,7 +169,7 @@ export function Conversation(props: {
                 })}
               </KeptForRows>
             </div>
-            <ListEnd length={virtualizer.getTotalSize()} />
+            <ListEnd length={virtualizer.getTotalSize() + list.endRest} />
           </div>
         </div>
         <ConversationDock
