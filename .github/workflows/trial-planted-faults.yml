@@ -113,10 +113,10 @@ jobs:
       - *checkout
       - *base
       - name: Download what was counted
-        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
-        with:
-          pattern: trial-count-*
-          path: ${{ runner.temp }}/counted
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # Each artifact gets a folder of its name, also when there is one.
+        run: gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -p 'trial-count-*' -D "${RUNNER_TEMP}/counted"
       - *native
       - *node
       - *pnpm
