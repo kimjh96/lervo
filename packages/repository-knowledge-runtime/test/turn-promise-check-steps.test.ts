@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   TURN_PROMISE_CHECK_TASK,
   TURN_PROMISE_OLDER_WORK_TASK,
+  TURN_PROMISE_OTHERS_SHOWN,
   turnPromiseCheckWork,
 } from "@lervo/repository-knowledge";
 
@@ -27,7 +28,7 @@ interface Asked {
 
 /** Checks the promise for which only `covering` is a record; `search` answers the older records. */
 async function check(input: {
-  open: ReturnType<typeof work>;
+  open: (ReturnType<typeof work>[number] & { others?: true })[];
   covering: string | null;
   search?: string[] | "failed";
   failsAt?: number;
@@ -103,5 +104,70 @@ describe("the check of a promise with more records open than it reads (ADR-1138)
       expect([verdict, asked.length]).toEqual([null, 1]);
     }
     expect((await check({ open, covering: null, search: [], failsAt: 2 })).verdict).toBeNull();
+  });
+});
+
+describe("a promise about to be confirmed, beside other agents' records (ADR-1198)", () => {
+  const own = work(3);
+  const others = work(TURN_PROMISE_OTHERS_SHOWN + OLDER).map((record, at) => ({
+    ...record,
+    itemId: id(5_000 + at),
+    others: true as const,
+  }));
+  const [oldest] = others;
+  const shown = others.toReversed().map(({ itemId }) => itemId);
+  const ownFirst = own.toReversed().map(({ itemId }) => itemId);
+  const all = [...own, ...others];
+
+  it("reads the newest of them and those a search names, and one that covers it clears it", async () => {
+    const { verdict, asked } = await check({
+      open: all,
+      covering: oldest!.itemId,
+      search: [oldest!.itemId],
+    });
+    expect(verdict).toBe("no_violation");
+    expect(asked).toEqual([
+      { task: TURN_PROMISE_CHECK_TASK, tier: "strong", records: ownFirst },
+      { task: TURN_PROMISE_OLDER_WORK_TASK, tier: undefined, records: shown },
+      {
+        task: TURN_PROMISE_CHECK_TASK,
+        tier: "strong",
+        records: [...ownFirst, ...shown.slice(0, TURN_PROMISE_OTHERS_SHOWN), oldest!.itemId],
+      },
+    ]);
+  });
+
+  it("shows a record once when the search names one of the newest", async () => {
+    const { verdict, asked } = await check({ open: all, covering: null, search: [shown[0]!] });
+    expect(verdict).toBe("violation");
+    expect(asked.at(-1)!.records).toEqual([
+      ...ownFirst,
+      ...shown.slice(0, TURN_PROMISE_OTHERS_SHOWN),
+    ]);
+  });
+
+  it("asks nothing more of a promise one of the agent's own covers", async () => {
+    const { verdict, asked } = await check({ open: all, covering: id(1) });
+    expect([verdict, asked.length]).toEqual(["no_violation", 1]);
+  });
+
+  it("leaves the promise unchecked when the search or the second reading does not finish", async () => {
+    for (const failsAt of [2, 3]) {
+      const { verdict, asked } = await check({ open: all, covering: null, search: [], failsAt });
+      expect([verdict, asked.length]).toEqual([null, failsAt]);
+    }
+  });
+
+  it("keeps the first answer, with its reason, when the second one only reads the same differently", async () => {
+    const answers = [
+      { schemaVersion: 1, promise: true, why: "No record holds it.", record: null },
+      { schemaVersion: 1, records: [] },
+      { schemaVersion: 1, promise: false, why: "It is no promise.", record: null },
+    ];
+    const result = await checkTurnPromise(
+      async () => ({ status: "answered", value: answers.shift() }),
+      { lastMessage: "Later I check it.", quote: "I check it", openWork: all },
+    );
+    expect(result).toMatchObject({ verdict: "violation", why: "No record holds it." });
   });
 });

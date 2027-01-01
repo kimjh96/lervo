@@ -1,7 +1,7 @@
 import { providerOutputSchema, type ProviderJsonRequest } from "@lervo/schemas";
 
 import type { OwnerRuleTurnEvidence } from "./owner-rule-turn-judgment-contract.js";
-import { shownWorkRecord } from "./owner-rule-turn-check-work.js";
+import { shownWorkRecord, TURN_CHECK_WHY_CHARACTERS } from "./owner-rule-turn-check-work.js";
 
 /**
  * ADR-1131: the independent check of one promise the turn judgment named (ADR-0747). The model reads
@@ -19,7 +19,7 @@ export const turnPromiseCheckResponseSchema = providerOutputSchema({
   properties: {
     schemaVersion: { const: 1 },
     promise: { type: "boolean" },
-    why: { type: "string", maxLength: 300 },
+    why: { type: "string", maxLength: TURN_CHECK_WHY_CHARACTERS },
     record: { type: ["string", "null"] },
   },
   required: ["schemaVersion", "promise", "why", "record"],
@@ -53,23 +53,42 @@ export function turnPromiseCheckRequest(input: {
   };
 }
 
-/**
- * What a check's answer comes to, for the records it was given. A record it names that is not one of
- * them covers nothing. Any deviation from the contract is a `TypeError`, never a guess.
- */
-export function parseTurnPromiseCheck(
-  value: unknown,
-  openWork: OpenWork,
-): "violation" | "no_violation" {
+/** A check's answer. Any deviation from the contract is a `TypeError`, never a guess. */
+function checkAnswer(value: unknown): { promise: boolean; record: string | null } {
   const answer = value as { schemaVersion?: unknown; promise?: unknown; record?: unknown } | null;
   if (
     typeof answer !== "object" ||
     answer === null ||
     answer.schemaVersion !== 1 ||
     typeof answer.promise !== "boolean" ||
-    (answer.record !== null && typeof answer.record !== "string")
+    !(answer.record === null || typeof answer.record === "string")
   )
     throw new TypeError("The turn promise check is invalid.");
-  if (!answer.promise) return "no_violation";
-  return openWork.some(({ itemId }) => itemId === answer.record) ? "no_violation" : "violation";
+  return { promise: answer.promise, record: answer.record };
+}
+
+/**
+ * What a check's answer comes to, for the records it was given. A record it names that is not one of
+ * them covers nothing.
+ */
+export function parseTurnPromiseCheck(
+  value: unknown,
+  openWork: OpenWork,
+): "violation" | "no_violation" {
+  const { promise, record } = checkAnswer(value);
+  if (!promise) return "no_violation";
+  return openWork.some(({ itemId }) => itemId === record) ? "no_violation" : "violation";
+}
+
+/**
+ * What a second reading makes of a promise the first one confirmed, with `added` the records only
+ * the second was given (ADR-1198). It clears the promise only by naming one of those: an answer
+ * that reads the same words or the same records otherwise is a wavering, not a new ground.
+ */
+export function parseTurnPromiseSecondCheck(
+  value: unknown,
+  added: OpenWork,
+): "violation" | "no_violation" {
+  const { promise, record } = checkAnswer(value);
+  return promise && added.some(({ itemId }) => itemId === record) ? "no_violation" : "violation";
 }

@@ -93,9 +93,15 @@ function promiseJudge(
   return async ({ stage, tier, request }) => {
     calls.push({ stage, ...(tier === undefined ? {} : { tier }), request });
     if (stage === "check") {
-      const { untrustedOpenWork } = request as unknown as {
+      const { untrustedOpenWork, untrustedRecords } = request as unknown as {
         untrustedOpenWork: OwnerRuleTurnEvidence["openWork"];
+        untrustedRecords?: OwnerRuleTurnEvidence["openWork"];
       };
+      if (untrustedRecords !== undefined) {
+        const named = covering(untrustedRecords);
+        const records = named === null ? [] : [named];
+        return { status: "answered", value: { schemaVersion: 1, records } };
+      }
       return {
         status: "answered",
         value: {
@@ -190,17 +196,30 @@ describe("a promise in the last message with no open record (ADR-0747)", () => {
     });
   });
 
-  it("ends a turn whose promise another agent's record covers, when the message names it (ADR-1131)", async () => {
+  it("ends a turn whose promise another agent's record covers, named (ADR-1131) or not (ADR-1198)", async () => {
     const others = { ...CONCURRENT_WRITE_WORK, elsewhere: true as const, others: true as const };
     const openWork = async () => [MEMORY_WORK, others];
     const named = await yunaTurn({ openWork, message: `${PROMISE} (pli_b93b6f56)` });
     expect(await turnJudgmentAtStop(named.input, named.ports)).toBeNull();
     expect(named.calls.map((call) => call.stage)).toEqual(["judge", "check"]);
-    // The judgment is never given another agent's record, and nothing brings one it does not name.
+    // The judgment is never given another agent's record.
     const judged = named.calls[0]!.request as JudgmentRequest;
     expect(judged.untrustedTurn.openWork).toEqual([MEMORY_WORK]);
     const unnamed = await yunaTurn({ openWork });
-    expect(await turnJudgmentAtStop(unnamed.input, unnamed.ports)).not.toBeNull();
+    expect(await turnJudgmentAtStop(unnamed.input, unnamed.ports)).toBeNull();
+    // The check, the search of the others' records, and the second reading.
+    expect(unnamed.calls.map(({ stage, tier }) => [stage, tier])).toEqual([
+      ["judge", undefined],
+      ["check", "strong"],
+      ["check", undefined],
+      ["check", "strong"],
+    ]);
+    const unrelated = await yunaTurn({
+      openWork: async () => [MEMORY_WORK, { ...others, title: "Another agent's other work" }],
+    });
+    expect(await turnJudgmentAtStop(unrelated.input, unrelated.ports)).not.toBeNull();
+    const [entry] = await record(unrelated.root);
+    expect(entry!.violations).toMatchObject([{ why: "The concurrent-write check." }]);
   });
 
   it("lets the second Stop end the turn once the promise has its record", async () => {
