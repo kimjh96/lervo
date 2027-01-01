@@ -214,6 +214,8 @@ export function useConversationList<W extends ShownWindow>(input: ListInput<W>):
   );
   const follow = useJump(virtualizer, reader, window.hasLater, tellsAtEnd);
   const keyed = useKeyScroll(virtualizer);
+  const [restOf] = useState(endRest);
+  const rest = restOf(virtualizer.getTotalSize(), height, live);
   const settled = useEndInView({
     scroller,
     virtualizer,
@@ -223,9 +225,9 @@ export function useConversationList<W extends ShownWindow>(input: ListInput<W>):
     whole: !landing.waits,
     rows: shown,
     endRoom,
+    rest,
     onAtEnd: tellsAtEnd,
   });
-  const [rest] = useState(endRest);
   const mounted = virtualizer.getVirtualItems();
   const { range } = virtualizer;
   const told = rowsInView(virtualizer, toldPlace);
@@ -264,7 +266,7 @@ export function useConversationList<W extends ShownWindow>(input: ListInput<W>):
       start !== undefined && lies(index) === "flow" && start >= (virtualizer.scrollOffset ?? 0),
     marks: (index) => rooms.marks(index + behind),
     live,
-    endRest: rest(virtualizer.getTotalSize(), live),
+    endRest: rest,
     ...placement,
     follow,
     showItem: (itemId) => {
