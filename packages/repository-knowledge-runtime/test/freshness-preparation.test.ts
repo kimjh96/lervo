@@ -11,6 +11,8 @@ import {
   FRESHNESS_PREPARATION_CALLS_PER_TURN,
   prepareDocumentFreshness,
 } from "../src/freshness-preparation.js";
+import { COMMITTED_DOCUMENTS_UNREAD } from "../src/freshness-narrower-question.js";
+import { boundFullCycleHold, type FullCycleHoldBound } from "../src/full-cycle-hold-bound.js";
 import { listFreshnessCandidates, readFreshnessCycleState } from "../src/freshness-state-store.js";
 import { makePreparationDue } from "./preparation-due.js";
 import { freshnessFixture, type FreshnessFixture } from "./freshness-fixture.js";
@@ -23,22 +25,37 @@ vi.mock("../src/knowledge-write-route.js", async (original) => ({
   readKnowledgeOwnerWriteRoute: async () => ({ route: "view" }),
 }));
 
-const observed = vi.hoisted(() => ({ times: 0 }));
+const observed = vi.hoisted(() => ({ times: 0, after: () => undefined as void }));
 vi.mock("@lervo/repository-knowledge", async (original) => {
   const actual = await original<typeof import("@lervo/repository-knowledge")>();
   return {
     ...actual,
-    observeDocumentFreshnessFindings: (
+    observeDocumentFreshnessFindings: async (
       ...input: Parameters<typeof actual.observeDocumentFreshnessFindings>
     ) => {
       observed.times += 1;
-      return actual.observeDocumentFreshnessFindings(...input);
+      const observation = await actual.observeDocumentFreshnessFindings(...input);
+      observed.after();
+      return observation;
     },
+  };
+});
+
+/** The reading of committed bytes, counted from 1, that Git does not answer. */
+const committed = vi.hoisted(() => ({ reads: 0, unread: 0 }));
+vi.mock("../src/committed-blob-hashes.js", async (original) => {
+  const actual = await original<typeof import("../src/committed-blob-hashes.js")>();
+  return {
+    ...actual,
+    readCommittedBlobHashes: async (...input: Parameters<typeof actual.readCommittedBlobHashes>) =>
+      ++committed.reads === committed.unread ? null : actual.readCommittedBlobHashes(...input),
   };
 });
 
 const fixtures: FreshnessFixture[] = [];
 afterEach(async () => {
+  observed.after = () => undefined;
+  Object.assign(committed, { reads: 0, unread: 0 });
   for (const f of fixtures.splice(0)) {
     await f.storage.close();
     await rm(f.directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
@@ -122,6 +139,7 @@ function turnsOver(f: FreshnessFixture) {
         calls?: number;
         shared?: number;
         mustYield?: () => Promise<boolean>;
+        hold?: FullCycleHoldBound;
         live?: () => Promise<boolean>;
         signal?: AbortSignal;
         executable?: string;
@@ -142,9 +160,15 @@ function turnsOver(f: FreshnessFixture) {
           liveWorkPending: options.live ?? (async () => false),
           now: () => now,
           providerQuantum: shared,
+          ...(options.hold === undefined
+            ? {}
+            : {
+                yieldToUpgrade: options.hold.mustAbandon,
+                abandonCall: options.hold.mustAbandonCall,
+              }),
         },
         options.calls ?? FRESHNESS_PREPARATION_CALLS_PER_TURN,
-        options.mustYield ?? (async () => false),
+        options.hold ?? { mustYield: options.mustYield ?? (async () => false) },
       );
       return { result, shared: shared.remaining };
     },
@@ -364,6 +388,65 @@ describe("the reserved freshness preparation of a resident turn (ADR-1025)", () 
     });
     expect([await states(), await calls()]).toEqual([["verified"], 2]);
   });
+
+  it(
+    "asks about what it found although another repository waited past the bound while it read",
+    { timeout: 240_000 },
+    async () => {
+      const { turn, states, calls } = await changedParts(["first", "second", "third"]);
+      let clock = 0;
+      const hold = boundFullCycleHold(
+        { contended: async () => true, preempted: async () => false },
+        () => clock,
+      );
+      observed.after = () => void (clock = 60 * 60_000);
+      try {
+        expect(await turn({ hold })).toMatchObject({
+          result: { admittedCount: 3, verifiedCount: 3, deferred: null },
+        });
+        // The check ended, so the cycle gives way before its next step.
+        expect(await hold.mustYield()).toBe(true);
+      } finally {
+        hold.end();
+      }
+      expect([await states(), await calls()]).toEqual([["verified", "verified", "verified"], 6]);
+    },
+  );
+
+  it(
+    "leaves every finding waiting, by name, when Git gave no committed bytes",
+    { timeout: 240_000 },
+    async () => {
+      const { f, turn, states, calls } = await changedParts(["first", "second", "third"]);
+      const before = await readFreshnessCycleState(f.root);
+      committed.unread = 1;
+      expect((await turn()).result).toEqual({
+        status: "unavailable",
+        reason: COMMITTED_DOCUMENTS_UNREAD,
+      });
+      // No summary says that nothing is stale, and no fence says that the stage is done.
+      const { observationKey, summary } = await readFreshnessCycleState(f.root);
+      expect([observationKey, summary]).toEqual([before.observationKey, before.summary]);
+      expect(await calls()).toBe(0);
+      expect(await turn()).toMatchObject({ result: { admittedCount: 3, verifiedCount: 3 } });
+      expect([await states(), await calls()]).toEqual([["verified", "verified", "verified"], 6]);
+    },
+  );
+
+  it(
+    "says so and goes on in the next turn when Git fails after the first finding settled",
+    { timeout: 240_000 },
+    async () => {
+      const { turn, states } = await changedParts(["first", "second", "third"]);
+      // The first cycle asks, the second reviews, and the third looks for the next finding.
+      committed.unread = 2;
+      expect(await turn()).toMatchObject({
+        result: { status: "completed", verifiedCount: 1, deferred: COMMITTED_DOCUMENTS_UNREAD },
+      });
+      await turn();
+      expect(await states()).toEqual(["verified", "verified", "verified"]);
+    },
+  );
 
   it(
     "answers no later finding from what the turn read before its source moved",

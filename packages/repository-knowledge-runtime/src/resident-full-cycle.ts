@@ -80,6 +80,7 @@ export function residentFullCycle(
                 yieldToUpgrade: hold.mustAbandon,
                 abandonCall: hold.mustAbandonCall,
                 mustYield: hold.mustYield,
+                beginAsking: hold.beginAsking,
                 yieldReason: hold.yieldReason,
                 onBoundary: step.moved,
                 signal,
