@@ -160,9 +160,11 @@ it("opens one store for two uses at once while the one it replaces still closes"
   let closed = () => {};
   state.closing = new Promise((done) => (closed = done));
   const first = stores.open("s8");
-  const second = await stores.open("s8");
+  const second = stores.open("s8");
+  // Either use may be the one that closes the store in the way, so the first to open is waited for.
+  await Promise.race([first, second]);
   closed();
-  expect(nameOf(await first)).toBe(nameOf(second));
+  expect(nameOf(await first)).toBe(nameOf(await second));
   expect(log.filter((line) => line.startsWith("open s8"))).toHaveLength(1);
 });
 
