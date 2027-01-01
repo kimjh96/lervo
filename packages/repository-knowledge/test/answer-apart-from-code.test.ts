@@ -3,7 +3,7 @@
 import { lervoRelativePaths } from "@lervo/project";
 import { afterEach, beforeEach, expect, it } from "vitest";
 
-import { answerApartFromCode } from "../src/answer-apart-from-code.js";
+import { answerApartFromCode, revisionApartFromCode } from "../src/answer-apart-from-code.js";
 import {
   scanConfiguredKeepingFiles,
   type RepositoryKnowledgeScan,
@@ -57,4 +57,17 @@ it("keeps the code file that shows it, with the hash the knowledge was made from
 
 it("needs no code file where a document shows it too", async () => {
   expect(await askedWith(withEarlier(CODE, DOCUMENT))).toMatchObject({ outdatedBy: null });
+});
+
+it.each([
+  ["a code file", CODE, true],
+  ["a code file whose bytes a scan reads", "src/read.ts", false],
+  ["a document", DOCUMENT, false],
+  ["a script of a skill", ".agents/skills/release/run.py", false],
+  ["a script in Lervo's folder", ".lervo/hooks/check.ts", false],
+])("leaves the bytes of %s out of the revision: %s, %s", (_what, path, leftOut) => {
+  const held = { ...files, [path]: EARLIER_HASH };
+  const revision = (of: Readonly<Record<string, string>>) =>
+    revisionApartFromCode(of, ["src/read.ts"]);
+  expect(revision({ ...held, [path]: `${EARLIER_HASH}1` }) === revision(held)).toBe(leftOut);
 });
