@@ -1133,12 +1133,19 @@ it("lets only the shards read the choice by proofs, and its jobs no part in the 
   assert.ok(runs("proof-set", { test: "failure" }));
   for (const without of [
     { plan: { recordFunctions: "false" } },
+    // It would hold no proof and end every older one.
+    { plan: { reuseTests: "7" } },
     { attempt: 2 },
     { test: "cancelled" },
     { vars: { LERVO_CI_TEST_FUNCTIONS: "off" } },
     { vars: { LERVO_CI_TEST_LEDGER: "off" } },
   ])
     assert.ok(!runs("proof-set", without), JSON.stringify(without));
+  // A set or a report of misses that could not be made shows a red job. Once nobody saw that no run
+  // left a set.
+  for (const name of ["proof-set", "proof-misses"])
+    for (const { name: step, "continue-on-error": hidden } of workflow.jobs[name].steps)
+      assert.equal(hidden, undefined, `${name}: ${step}`);
   assert.ok(runs("proof-misses", { test: "failure" }));
   assert.ok(!runs("proof-misses"));
   assert.ok(!runs("proof-misses", { test: "failure", made: "false" }));

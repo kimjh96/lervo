@@ -12,10 +12,10 @@ import {
   readProofRecords,
 } from "./ci-proof-record.mjs";
 import { commitHere } from "./ci-proof-git.mjs";
+import { readProofs } from "./ci-proof-ledger.mjs";
 import { TIMES } from "./ci-proof-verdict.mjs";
 import { CI_TEST_LEDGER_DIRECTORY } from "./ci-test-ledger-artifacts.mjs";
 import { CI_TEST_LEDGER_FOLDER } from "./ci-test-ledger-output.mjs";
-import { readCiTestLedgerFiles } from "./ci-test-ledger-read.mjs";
 
 /** Jobs of one sweep. Two run at a time beside the checks that people wait for. */
 export const MAXIMUM_TREES = 16;
@@ -103,9 +103,6 @@ export async function runTries({ root, directory, tree, files, run = spawnSync }
 
 const LEDGER_NAME = /^ledger-shard-\d+-of-\d+\.json$/u;
 
-/** What a proof, or the global setup of its run, names by path beside its modules and listings. */
-export const PATH_LISTS = ["inputs", "read", "trees", "absent", "dependencies"];
-
 /** One of the runs of a tree: each file's outcome, and what a proof of it holds. */
 async function readOneRun(directory) {
   const ledgerDirectory = resolve(directory, CI_TEST_LEDGER_FOLDER);
@@ -117,34 +114,6 @@ async function readOneRun(directory) {
     ? await readProofRecords(resolve(directory, PROOF_RECORD_DIRECTORY))
     : new Map();
   return readProofs(ledger, functions);
-}
-
-/** `{ outputs, setup, proofs }` of a ledger and its function record, as `createProofComparison` takes them. */
-export function readProofs(ledger, functions) {
-  const path = (id) => ledger.paths[id];
-  const files = readCiTestLedgerFiles(ledger);
-  const setup = ledger.setup ?? null;
-  return {
-    setup: setup && {
-      ...Object.fromEntries(PATH_LISTS.map((list) => [list, setup[list].map(path)])),
-      listings: setup.listings.map(([id, kind]) => [path(id), kind]),
-      uncacheableReasons: setup.uncacheableReasons,
-    },
-    outputs: new Map(
-      ledger.buildOutputs.map(({ output, sources }) => [path(output), sources.map(path)]),
-    ),
-    proofs: new Map(
-      files.map((file, index) => [
-        file.file,
-        {
-          ...file,
-          failures: ledger.files[index].failures ?? [],
-          read: (ledger.files[index].read ?? []).map(path),
-          modules: functions.get(file.file) ?? null,
-        },
-      ]),
-    ),
-  };
 }
 
 /** What the jobs left below `directory`: `Map<tree, { code } | { runs }>`. */

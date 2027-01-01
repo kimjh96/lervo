@@ -28,7 +28,7 @@ It leaves no receipt for the reuse of its tests and no times for the placement p
 
 ## The proof set
 
-After a run that recorded functions, the job `Keep the proofs of this run` publishes `lervo-ci-proofs` for seven days: one compressed file, contract `lervo-ci-proof-set-v1`. It is also written when tests failed. A landing starts only after the runs of its heads have ended, so it finds their sets.
+After a run that recorded functions, the job `Keep the proofs of this run` publishes `lervo-ci-proofs` for seven days: one compressed file, contract `lervo-ci-proof-set-v1`. It is also written when tests failed. A run that took its tests from an earlier run for identical content leaves none: it recorded nothing, and an empty set would end every older proof. A landing starts only after the runs of its heads have ended, so it finds their sets.
 
 | Field        | Holds                                                                                                                                                                                                                                                                                                                        |
 | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -78,7 +78,7 @@ The guard writes the stop before the mark of the red `main`. A stop that it coul
 
 ## When it cannot say
 
-A set that does not read, or a GitHub call that fails, ends the choice: the run then has no `lervo-ci-proof-choice`, and its step shows the error. It never falls back to an older set, which could lack a later failure. Most failures leave the jobs green. A job that fails before its own step, such as at its checkout, shows red and still decides nothing: `scripts/quality/lib/ci-consequent-jobs.mjs` names these jobs for the readers of a cancelled run and for the main guard, which pass over them. A run without a choice counts as unknown, not as one without a miss.
+A set that does not read, or a GitHub call that fails, ends the choice: the run then has no `lervo-ci-proof-choice`, and its step shows the error while the job stays green. It never falls back to an older set, which could lack a later failure. A proof set or a report of misses that could not be made shows a red job, and so does a job that fails before its own step, such as at its checkout. None of them decides anything: `scripts/quality/lib/ci-consequent-jobs.mjs` names these jobs for the readers of a cancelled run and for the main guard, which pass over them. A run without a choice counts as unknown, not as one without a miss.
 
 ## Known limits
 
@@ -93,7 +93,7 @@ A set that does not read, or a GitHub call that fails, ends the choice: the run 
 - `scripts/quality/lib/proof-finding.mjs`: what a failed run says of the proofs. `scripts/quality/lib/proof-stop.mjs`: the stop. `scripts/quality/lib/main-guard-clear.mjs`: how a stop that is still owed and the mark that holds it end. `scripts/quality/lib/marker-ref.mjs` keeps it in Git, as it keeps the mark of a red `main`.
 - `scripts/quality/ci-proof-set.mjs`, `scripts/quality/ci-proof-choose.mjs`, and `scripts/quality/ci-proof-misses.mjs`: the three commands.
 - `scripts/quality/lib/ci-proof-places.mjs`: where a pass has to stand. The shadow asks the same function.
-- `scripts/quality/lib/ci-proof-set.mjs` and `ci-proof-sources.mjs`: a set's contents, and finding the newest.
+- `scripts/quality/lib/ci-proof-set.mjs` and `ci-proof-sources.mjs`: a set's contents, and finding the newest. `scripts/quality/lib/ci-proof-ledger.mjs` reads what a proof holds from a shard's ledger. The jobs `Keep the proofs of this run` and `Compare failed tests with their proofs` install no packages, so what their commands import must not need one. `scripts/quality/test/workflow-script-packages.test.mjs` holds every workflow job to that.
 - `scripts/quality/lib/ci-proof-choice.mjs`: the choice, without Git or GitHub. `scripts/quality/lib/ci-proof-choice-run.mjs` brings it the trees, and `scripts/quality/lib/ci-proof-choice-report.mjs` words the result.
 - `scripts/quality/lib/ci-proof-build.mjs`: what makes the built files, for the comparison.
 - `scripts/quality/lib/ci-proof-admission.mjs`: which runs it decides for, and which record.
