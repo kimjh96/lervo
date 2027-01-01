@@ -62,7 +62,7 @@ export interface OutgoingReply {
   readonly stage: "waiting" | "going" | "partly" | "sent";
   /** Why it is `partly` there. */
   readonly cause: ReturnCause | null;
-  /** Whether the session's copy of it arrived, or stands above what is read of the session. */
+  /** Whether the session's copy of it arrived. */
   readonly landed: boolean;
 }
 

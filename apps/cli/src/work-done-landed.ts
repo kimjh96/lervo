@@ -23,6 +23,7 @@ import {
   landedBy,
   type LandedMiss,
   landedMissText,
+  otherWorkIn,
   resultsAsked,
 } from "./work-landed.js";
 
@@ -60,7 +61,7 @@ export async function readDoneLanded(
   const [, ...under] = asked;
   const judged = [itemId, ...childrenOf(ledger, itemId).map((item) => item.itemId)];
   const read = await landedBy(root, [
-    { commit, approved: approvedCommitsOf(ledger, judged) },
+    { commit, approved: approvedCommitsOf(ledger, judged), otherWork: otherWorkIn(ledger) },
     ...resultsAsked(ledger, judged),
   ]);
   const missesOf = (commits: readonly (string | null)[]) =>

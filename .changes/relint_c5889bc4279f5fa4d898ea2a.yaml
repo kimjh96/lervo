@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_c5889bc4279f5fa4d898ea2a"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A reviewer is no longer called again when a result names a later merge of the default branch that already held the approved commit and brought only other approved work."
