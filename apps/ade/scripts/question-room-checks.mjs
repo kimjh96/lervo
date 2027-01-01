@@ -14,6 +14,8 @@ const GIVEN_UP_MS = 5_000;
 const AWAY_PX = 300;
 /** How far a thing may stand from its place, in px: the dock's room is counted in whole ones. */
 const SAME_PX = 1;
+/** How much narrower than its place the card may be: rows pass behind it, so they would show. */
+const WIDE_PX = 0.5;
 /** Halfway through the move, the room is neither shut nor whole. */
 const HALFWAY = 0.5;
 const PART_WAY = { least: 0.2, most: 0.8 };
@@ -52,6 +54,7 @@ const across = (page, told, nth, heldAt) =>
           row: top(row),
           room: place?.getBoundingClientRect().height ?? 0,
           card: card?.height ?? 0,
+          narrower: place === null ? 0 : place.getBoundingClientRect().width - (card?.width ?? 0),
           gap: (place === null ? top(dock) : place.getBoundingClientRect().top) - last.bottom,
           clips: place !== null && getComputedStyle(place).overflowY !== "visible",
         };
@@ -93,6 +96,10 @@ function assertPartWay({ before, during, moved }, whole, scene) {
   assert.ok(
     during.card > whole * PART_WAY.most,
     `${scene}: the card was ${during.card.toFixed(1)} px tall`,
+  );
+  assert.ok(
+    Math.abs(during.narrower) < WIDE_PX,
+    `${scene}: the card was ${during.narrower.toFixed(1)} px narrower than its place`,
   );
   assert.ok(
     Math.abs(during.gap - before.gap) <= SAME_PX,

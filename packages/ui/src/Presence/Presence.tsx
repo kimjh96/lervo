@@ -66,7 +66,8 @@ export function Presence(props: {
   /**
    * Whether the place of a floating surface still takes space, as the question card does above the
    * reply card: the space opens, closes, and resizes under the surface on its clock, and clips
-   * nothing. Away from a dock, where what lies under the surface stays, it takes none.
+   * nothing, and the surface stands at its own size meanwhile. Away from a dock, where what lies
+   * under the surface stays, it takes none.
    */
   docked?: boolean;
   /**
