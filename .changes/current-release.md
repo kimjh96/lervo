@@ -1,14 +1,14 @@
-<!-- lervo-release package="@lervo/cli" version="0.111.12" schema="1" -->
+<!-- lervo-release package="@lervo/cli" version="0.111.15" schema="1" -->
 
 ## What's changed
 
-- After a commit, a lint judges again only the documents that the commit touched something of, and not every document.
-- Build the command line with the native compiler of TypeScript 7; the shipped JavaScript has the same bytes as before.
-- Checking knowledge no longer judges reviewed documents again when nothing they rest on has changed.
-- End an overtaken document fix with a recorded reason, carry what still merges to the newer text, and say in the freshness status which fixes are on the base branch
-- Give a linked worktree of the same files the revision of its repository, so its attention shows the recorded knowledge lifecycle as current
-- Keep an owner's instruction with the agent it was said to when the words mention another agent, instead of making it a rule for everyone
-- Keep looking for files a command may have written when a commit runs beside it
-- Keep the limits of the checks at a turn's end in the one table of hook limits; what each limit is stays the same
-- Stop no Git command for the time Lervo was too busy to read it, and say why a check of agent memory could not read the repository
-- The launch record of a conversation that already runs names the settings and hooks it started with, and the check whether many conversations run on outdated settings no longer parses each settings file again for every hook.
+- A knowledge query after stored knowledge or the document layout changed judges its concepts again from the scan it kept, and no longer scans the whole repository. A first query that read a file just written keeps its work too, so the next one follows it.
+- After an edit of code alone, Lervo keeps the recorded inspection of a repository's knowledge instead of running it again.
+- Ask whether a document is stale also when a file it names changed too much for one question: Lervo reads the changed lines nearest to what the document says and keeps open what rests on a line it did not read.
+- Document upkeep goes on to its work after it applied a layout plan, writes no plan an agent declined, and shows an old count of waiting documents as the last count.
+- Hooks keep what each session was given and what is sent back to it in two small databases that stay open, so macOS reports far fewer file changes.
+- Lervo's background services start again however their process ended, and one agent is told when one stays off.
+- The check of what an agent's memory rests on looks up only the work records the memory names, so a pass no longer reads every record while the knowledge service waits.
+- The process that serves hooks keeps the daily log of judgment calls open, so each line no longer causes a file event of its own
+- The processes that serve hooks keep the knowledge stores they use open, and an open event store keeps the pipes it pings, so recording a delivery makes fewer file events on macOS.
+- Tidying build output no longer skips what was installed in a repository because one of its worktrees was removed during the pass

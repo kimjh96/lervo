@@ -4,6 +4,7 @@ import { lstat, lutimes, mkdir, open, readdir, rename, rm } from "node:fs/promis
 import { resolve } from "node:path";
 import { deserialize, serialize } from "node:v8";
 
+import { forFilesTogether } from "./files-together.js";
 import { sha256 } from "./integrity.js";
 import { readSafePublication } from "./repository-publication-files.js";
 import type { PreparationCacheName, UnwrittenPreparationCache } from "./types.js";
@@ -112,8 +113,8 @@ export async function cacheDirectory(
 /**
  * Stores payloads in one directory, each by atomic replacement. A temporary file is owned by its
  * writing process and swept by a later write only once that process has ended. The directory is
- * checked and swept once for all of them. Returns null once every payload is stored, or why the
- * first one that failed was not; the ones after it are not tried.
+ * checked and swept once for all of them, and several are written at once. Returns null once every
+ * payload is stored, or why the first one that failed was not; no other is started after it.
  *
  * No file is forced to the disk. A file that a power loss cuts short fails its checksum and reads
  * as a miss, and the next preparation stores it again, so the wait would protect nothing (ADR-0831).
@@ -128,8 +129,9 @@ async function writePreparationFiles(
     const directory = await cacheDirectory(root, parts);
     if (directory === null) return { cache: name, code: "preparation_cache_directory_unsafe" };
     await sweepAbandonedTemporaries(directory, name);
-    for (const { fileName, payload } of files)
-      await replaceCacheFile(directory, name, fileName, [`${payload.digest}\n`, payload.bytes]);
+    await forFilesTogether(files, ({ fileName, payload }) =>
+      replaceCacheFile(directory, name, fileName, [`${payload.digest}\n`, payload.bytes]),
+    );
     return null;
   } catch (error) {
     // Persistence is optional: the fresh computation and its failure meanings stay intact.
@@ -219,26 +221,30 @@ export async function writePreparationShards(
 }
 
 /**
- * Marks a stored shard as in use at `now`, so that a concurrent writer's sweep, which removes only
- * shards older than its grace, leaves it. Returns false when the shard is no longer stored; any
- * other failure is thrown for the write to report.
+ * Marks stored shards as in use at `now`, so that a concurrent writer's sweep, which removes only
+ * shards older than its grace, leaves them. Returns the ones marked, without any that is no longer
+ * stored; any other failure is thrown for the write to report.
  */
-export async function touchPreparationShard(
+export async function touchPreparationShards(
   root: string,
   name: CacheName,
-  digest: string,
+  digests: readonly string[],
   now: number,
-): Promise<boolean> {
+): Promise<ReadonlySet<string>> {
+  const marked = new Set<string>();
+  if (digests.length === 0) return marked;
   const directory = await cacheDirectory(root, shardDirectoryParts(name));
-  if (directory === null) return false;
+  if (directory === null) return marked;
   const at = new Date(now);
-  try {
-    await lutimes(resolve(directory, shardFileName(digest)), at, at);
-    return true;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
-    throw error;
-  }
+  await forFilesTogether(digests, async (digest) => {
+    try {
+      await lutimes(resolve(directory, shardFileName(digest)), at, at);
+      marked.add(digest);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+  });
+  return marked;
 }
 
 /**
@@ -255,14 +261,15 @@ export async function sweepUnreferencedShards(
   const directory = await cacheDirectory(root, shardDirectoryParts(name)).catch(() => null);
   if (directory === null) return;
   const keep = new Set(referenced.map(shardFileName));
-  for (const entry of await readdir(directory, { withFileTypes: true }).catch(() => [])) {
-    if (!entry.isFile() || !/^[a-f0-9]{64}\.cache$/u.test(entry.name) || keep.has(entry.name))
-      continue;
-    const path = resolve(directory, entry.name);
+  const unnamed = (await readdir(directory, { withFileTypes: true }).catch(() => [])).filter(
+    (entry) => entry.isFile() && /^[a-f0-9]{64}\.cache$/u.test(entry.name) && !keep.has(entry.name),
+  );
+  await forFilesTogether(unnamed, async ({ name: fileName }) => {
+    const path = resolve(directory, fileName);
     const stats = await lstat(path).catch(() => null);
     if (stats !== null && now - stats.mtimeMs > graceMs)
       await rm(path, { force: true }).catch(() => undefined);
-  }
+  });
 }
 
 /**

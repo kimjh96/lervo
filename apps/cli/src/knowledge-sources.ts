@@ -1,1 +1,4 @@
-export { collectLocalKnowledgeSources } from "@lervo/repository-knowledge-runtime";
+export {
+  citedLocalEvidence,
+  collectLocalKnowledgeSources,
+} from "@lervo/repository-knowledge-runtime";

@@ -35,7 +35,7 @@ import { MainView } from "../../../src/app/MainView";
 import { Sidebar } from "../../../src/app/Sidebar";
 import { TitleBar } from "../../../src/app/TitleBar";
 import { WaitingView } from "../../../src/app/WaitingView";
-import { useRoomStore } from "../../../src/features/conversation/model/room-store";
+import { beginRoom } from "../../../src/features/conversation/model/room-store";
 import {
   holdConversationStore,
   useConversationStore,
@@ -82,6 +82,7 @@ import { failChange, failOpen, OpenFailurePlace } from "./pane-failure";
 import { landPage, pagesRead, readBack, readWhole } from "./read-back";
 import { startedSession } from "./started-session";
 import { jumpToLatest, readRoomToItsEnd, showTeamRoom } from "./team-room";
+import { ToldConversation, toldConversation } from "./told-conversation";
 import {
   followRoomAnew,
   leadAnswers,
@@ -270,7 +271,7 @@ function show(
   later = false,
 ): void {
   document.documentElement.dataset.theme = theme;
-  useRoomStore.setState({ leadAgentId: null, members: {}, opening: new Set() });
+  beginRoom(null);
   indexHolds(view === "start" ? [] : windowOf(view, ending).items);
   if (view !== "start")
     useConversationStore.setState({
@@ -330,6 +331,13 @@ function open(theme: "light" | "dark", joined = 0): void {
 function change(view: string, theme: "light" | "dark"): void {
   document.documentElement.dataset.theme = theme;
   render(view, <Opening source={TAKES_STORE} />);
+}
+
+/** Changes to the app's own view of the conversation `view` of `messages`, whose host `tell` speaks for. */
+function changeToTold(view: string, theme: "light" | "dark", messages: number): void {
+  document.documentElement.dataset.theme = theme;
+  toldConversation.agentIs(view, "idle");
+  render(view, <ToldConversation view={view} messages={messages} adapters={ADAPTERS} />);
 }
 
 /** Brings the items of a conversation `show` opened `later`, or `open` opened. */
@@ -406,6 +414,8 @@ const page = {
   saysAfterHold,
   open,
   change,
+  changeToTold,
+  ...toldConversation,
   asked,
   deliver,
   deliverPage,

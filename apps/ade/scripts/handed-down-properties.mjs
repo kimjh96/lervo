@@ -19,7 +19,7 @@ const HANDED_DOWN = new Map([
   ["--window-tint", "the page's own, read by the window's layers"],
   ["--overlay-origin", "where a popover, a menu, or a dock's card opens from"],
   ["--motion-rise", "a view's still arrival"],
-  ["--motion-scale", "the first view's still arrival"],
+  ["--motion-scale", "the first view's and a docked card's still arrival"],
   ["--glass-corner", "a floating surface's corner, read by its glass and its cap"],
   ["--field-bleed-start", "a field's room at its card's edge"],
   ["--field-bleed-end", "a field's room at its card's edge"],

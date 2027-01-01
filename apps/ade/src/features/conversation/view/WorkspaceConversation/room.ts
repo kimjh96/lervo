@@ -3,13 +3,15 @@ import { useLayoutEffect, useMemo, useRef } from "react";
 
 import type { SentImage } from "@lervo/session-host-contract";
 
-import type { ApplicationCommands, SessionHost } from "../../../../ports";
+import type { ApplicationCommands } from "../../../../ports";
 import { managesAgents, useAgentStore } from "../../../agents";
 import { useAskHostKnows } from "../../../connection";
 import { useWorkspaceStore } from "../../../workspaces";
+import type { HeldHost } from "../../model/held-host";
 import { mentionablesOf } from "../../model/mentionables";
 import type { HandingOver } from "../../model/reply-sending";
 import { RoomMembers } from "../../model/room-members";
+import { leadOr } from "../../model/room-mention-check";
 import { roomPause } from "../../model/room-pause";
 import { routeTurn } from "../../model/room-routing";
 import { useRoomStore } from "../../model/room-store";
@@ -28,7 +30,7 @@ import { useMemberRows } from "../window-rows";
 export function useRoom(input: {
   /** The lead's session, whose history the timeline reads with the joined agents'. */
   source: ConversationSource;
-  host: SessionHost;
+  host: HeldHost;
   commands: ApplicationCommands;
   workspaceId: string | null;
   sessionId: string | null;
@@ -70,7 +72,7 @@ export function useRoom(input: {
   // Both run before paint: the conversation knows whose pages it opens with before it first shows.
   useLayoutEffect(() => {
     if (workspaceId === null || sessionId === null || !followsMembers) return;
-    const created = new RoomMembers(host, leadAgentId, follows, pagesNameSequence);
+    const created = new RoomMembers(host, leadAgentId, follows, pagesNameSequence, host.nextFrame);
     room.current = created;
     return () => {
       created.close();
@@ -129,14 +131,14 @@ export function useRoom(input: {
       images: readonly SentImage[],
       handing: HandingOver,
     ): Promise<readonly string[] | null> =>
-      workspaceId === null || sessionId === null || !coreRooms || leadAgentId === null
+      workspaceId === null || sessionId === null || !coreRooms || workspace === undefined
         ? Promise.resolve(null)
         : routeTurn({
             host,
             commands,
             room: room.current,
             workspaceId,
-            leadAgentId,
+            leadAgentId: leadOr(leadAgentId),
             text,
             images,
             joinTakesImages: joinTakesImages(),

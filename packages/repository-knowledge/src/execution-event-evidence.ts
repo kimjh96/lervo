@@ -6,7 +6,8 @@ import { RepositoryKnowledgeError } from "./types.js";
 
 export const EXECUTION_EVENT_SOURCE_ADAPTER = "execution-event-v1+event-chain";
 
-const MAX_EVENT_BYTES = 256 * 1024;
+/** The most content bytes one execution event may have as evidence. */
+export const MAX_EVENT_BYTES = 256 * 1024;
 
 /** The event types the execution evidence adapter selects, in no particular order. */
 export const EXECUTION_EVENT_TYPES: readonly EventType[] = [

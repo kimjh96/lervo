@@ -539,10 +539,16 @@ describe("observing which delivered rules reached the model (ADR-0687)", () => {
     const old = await readTerminalKnowledgeSession(root, "claude", "old-session");
     expect(old.delivered).toEqual({});
     expect(old.deniedScopes).toEqual(["action:x"]);
-    await writeTerminalKnowledgeSession(root, "claude", "old-session", {
-      ...old,
-      delivered: { [required]: "sha256:shown" },
-    });
+    await writeTerminalKnowledgeSession(
+      root,
+      "claude",
+      "old-session",
+      {
+        ...old,
+        delivered: { [required]: "sha256:shown" },
+      },
+      new Date(),
+    );
     expect((await readTerminalKnowledgeSession(root, "claude", "old-session")).delivered).toEqual({
       [required]: "sha256:shown",
     });

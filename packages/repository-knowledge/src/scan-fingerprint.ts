@@ -81,6 +81,10 @@ function lineagesDigest(lineages: DocumentMoveLineages): string {
   );
 }
 
+function taxonomyDigest(taxonomy: DecisionTaxonomy): string {
+  return sha256(canonicalJson(taxonomy));
+}
+
 /** The taxonomy exactly as the scan resolves it. */
 export async function scanDocumentTaxonomy(root: string): Promise<DecisionTaxonomy> {
   return (await loadDocumentLayoutContract(root)).taxonomy ?? defaultDecisionTaxonomy;
@@ -108,7 +112,7 @@ export class RepositoryScanFingerprintRecorder {
   /** The lineages and taxonomy the scan resolved paths and priorities with. */
   layout(lineages: DocumentMoveLineages, taxonomy: DecisionTaxonomy): void {
     this.lineages = lineagesDigest(lineages);
-    this.taxonomy = sha256(canonicalJson(taxonomy));
+    this.taxonomy = taxonomyDigest(taxonomy);
   }
 
   git(revision: GitRevisionObservation, ignored: GitIgnoredPaths): void {
@@ -188,6 +192,7 @@ export interface ObservedScanInputs extends ObservedScanListings {
   /** Files of the scan that are not there. */
   missing: string[];
   lineages: DocumentMoveLineages;
+  taxonomy: string;
 }
 
 async function observedListings(
@@ -226,12 +231,9 @@ async function observedWalkInputs(
     repositoryRoot: fingerprint.root,
     projectId: fingerprint.projectId,
   });
-  if (
-    lineagesDigest(lineages) !== fingerprint.lineages ||
-    sha256(canonicalJson(await scanDocumentTaxonomy(fingerprint.root))) !== fingerprint.taxonomy
-  )
-    return null;
-  return { ...listings, ...files, lineages };
+  if (lineagesDigest(lineages) !== fingerprint.lineages) return null;
+  const taxonomy = taxonomyDigest(await scanDocumentTaxonomy(fingerprint.root));
+  return { ...listings, ...files, lineages, taxonomy };
 }
 
 /**
@@ -320,7 +322,8 @@ export async function repositoryScanFingerprintChanges(
 ): Promise<RepositoryScanChanges | null> {
   const asked = { fingerprint, bytesHold, observations, paths: "held" as const, signal };
   return observedScanInputs(asked, (inputs) =>
-    isDeepStrictEqual(inputs.ignoredNames, fingerprint.ignored)
+    isDeepStrictEqual(inputs.ignoredNames, fingerprint.ignored) &&
+    inputs.taxonomy === fingerprint.taxonomy
       ? scanInputChanges(fingerprint, inputs)
       : null,
   );
@@ -329,7 +332,7 @@ export async function repositoryScanFingerprintChanges(
 /** The files and the revision that moved, for a scan whose paths are the ones it had. */
 export function scanInputChanges(
   fingerprint: RepositoryScanFingerprint,
-  { moved, revision, lineages }: ObservedScanInputs,
+  { moved, revision, lineages, taxonomy }: ObservedScanInputs,
 ): RepositoryScanChanges {
   const now = JSON.stringify(revision);
   const files = new Map(fingerprint.files);
@@ -340,7 +343,7 @@ export function scanInputChanges(
       now === fingerprint.revision
         ? null
         : { before: JSON.parse(fingerprint.revision) as GitRevisionObservation, now: revision },
-    fingerprint: { ...fingerprint, revision: now, files },
+    fingerprint: { ...fingerprint, revision: now, files, taxonomy },
     lineages,
   };
 }

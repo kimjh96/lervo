@@ -4,6 +4,7 @@ Status: `accepted`
 Decision date: 2026-11-16
 Amends: [ADR-0628](../../coordination/sync/0628-bounded-replica-transport-and-service-completion.md) (peer transport), [ADR-0461](0461-drive-resident-runtime-service-work-from-changes-not-timers.md) (replica recovery back-off)
 Related: [ADR-0468](../../coordination/sync/0468-propagate-knowledge-supersession-across-replicated-checkouts.md), [ADR-0483](../../coordination/sync/0483-run-replica-commands-through-one-current-runtime.md)
+Amended by: [ADR-0602](../../knowledge/maintenance/0602-wait-on-change-tokens-and-guard-idle-timers.md)
 
 ## Context
 

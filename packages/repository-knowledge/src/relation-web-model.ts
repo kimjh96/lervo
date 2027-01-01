@@ -115,8 +115,15 @@ export interface RelationWorkspacePackage {
   directory: string;
 }
 
+const PATH_NODE = "path:";
+
 export function pathNode(path: string): string {
-  return `path:${path}`;
+  return `${PATH_NODE}${path}`;
+}
+
+/** The path that a node names, or null when the node is not a path. */
+export function nodePath(node: string): string | null {
+  return node.startsWith(PATH_NODE) ? node.slice(PATH_NODE.length) : null;
 }
 
 export function adrNode(number: string): string {

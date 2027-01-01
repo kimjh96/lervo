@@ -21,6 +21,7 @@ import { endRest } from "./end-rest";
 import { judgeHeight } from "./first-height";
 import { measureMounted, measureNow, useDrawnInFrame } from "./growth-in-frame";
 import { useKeyScroll } from "./key-scroll";
+import { useKnownToThread } from "./known-to-thread";
 import { type ReadersScroll, readersScroll } from "./live-end";
 import { useMeasuredAbove } from "./measure-above";
 import { useEdges } from "./page-edges";
@@ -116,7 +117,7 @@ interface ListView {
   measureWaiting: (node: HTMLElement | null) => void;
   /** Whether the view stands at the conversation's live end. */
   live: boolean;
-  /** How far down the whole list lies, less than a pixel, so that it ends on a whole one (`endRest`). */
+  /** How far down the whole list lies, less than a pixel, so that what is in view stands still. */
   endRest: number;
   /** Whether and how the list shows, and what marks its scroller until then (`usePlacement`). */
   placed: Placed;
@@ -160,8 +161,10 @@ export function useConversationList<W extends ShownWindow>(input: ListInput<W>):
   const endRoom = useDockRoom(input.dock, live);
   const [reader] = useState(readersScroll);
   const [toldPlace, doubt] = useToldPlace();
+  const isKnownToThread = useKnownToThread();
+  const [rested] = useState(endRest);
   const [scroll] = useState(() => {
-    const options = distanceScroll(doubt);
+    const options = distanceScroll(doubt, isKnownToThread, rested);
     return { ...options, scrollToFn: reader.writes(input.writes(options.scrollToFn)) };
   });
   const drawing = useDrawnInFrame(live);
@@ -214,8 +217,13 @@ export function useConversationList<W extends ShownWindow>(input: ListInput<W>):
   );
   const follow = useJump(virtualizer, reader, window.hasLater, tellsAtEnd);
   const keyed = useKeyScroll(virtualizer);
-  const [restOf] = useState(endRest);
-  const rest = restOf(virtualizer.getTotalSize(), height, live);
+  const length = virtualizer.getTotalSize();
+  const rest = rested.of({
+    length,
+    view: height,
+    live,
+    rows: virtualizer.getVirtualItems(),
+  });
   const settled = useEndInView({
     scroller,
     virtualizer,
@@ -233,6 +241,8 @@ export function useConversationList<W extends ShownWindow>(input: ListInput<W>):
   const told = rowsInView(virtualizer, toldPlace);
   useLayoutEffect(() => {
     drawing.committed(range, mounted);
+    const first = mounted.find(({ index }) => index === range?.startIndex);
+    rested.committed({ length, rest, first, atEnd: settled && live });
     const heights = settled ? virtualizer.itemSizeCache : null;
     above.committed(heights, mounted, firstInFlow(range, OVERSCAN_ROWS));
   });

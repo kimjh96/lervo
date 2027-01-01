@@ -81,7 +81,11 @@ describe("reading the queue", () => {
 
   it("keeps the heads that ask, with what a landing needs of each", async () => {
     const { requests, landings } = await queueFrom([
-      node(1, { statuses: { [LANDING_CONTEXT]: asked, [URGENT_CONTEXT]: urgency } }),
+      node(1, {
+        statuses: { [LANDING_CONTEXT]: asked, [URGENT_CONTEXT]: urgency },
+        messageHeadline: "chore(cli): prepare release",
+        author: { name: "lervo-release[bot]" },
+      }),
       node(2),
       node(3, { statuses: { other: "PENDING" } }),
       node(4, { statuses: { [LANDING_CONTEXT]: { ...asked, state: "FAILURE" } } }),
@@ -97,6 +101,7 @@ describe("reading the queue", () => {
         branch: "noel/1",
         draft: false,
         fork: false,
+        tip: { author: "lervo-release[bot]", subject: "chore(cli): prepare release" },
         mergeState: "BLOCKED",
         status: asked,
         urgency,
@@ -107,6 +112,16 @@ describe("reading the queue", () => {
         urgent: true,
       },
     ]);
+  });
+
+  it("reads the newest commit of one head as it reads those of the queue", async () => {
+    const message = "chore(ade): prepare release\n\nCo-Authored-By: x";
+    const commit = { author: { name: "lervo-release[bot]" }, message };
+    const { github } = adapter({ [`GET commits/${sha(1)}`]: { commit } });
+    assert.deepEqual(await github.tip(sha(1)), {
+      author: "lervo-release[bot]",
+      subject: "chore(ade): prepare release",
+    });
   });
 
   it("lists the open landings oldest first, and takes none from a fork", async () => {
@@ -138,6 +153,20 @@ describe("building and merging a landing", () => {
     assert.deepEqual(await joinOn({ sha: sha(2) }), { outcome: "joined" });
     // GitHub answers 204 without a body when the branch holds the head already.
     assert.deepEqual(await joinOn(null), { outcome: "contained" });
+  });
+
+  it("tells a merge that the login may not write a workflow file for from any other refusal", async () => {
+    // The merges API answers 409, as for a conflict; the calls of Git's own merge answer 403.
+    for (const status of [409, 403]) {
+      const merges = () => {
+        throw new GitHubCallError(`HTTP ${status}`, status, { workflowText: true });
+      };
+      const { github, calls } = adapter({ "POST merges": merges });
+      assert.deepEqual(await github.join("landing/1-a", sha(1), "Merge"), {
+        outcome: "workflow_text",
+      });
+      assert.equal(calls.length, 1);
+    }
   });
 
   it("calls a head refused only while GitHub still answers for the branch", async () => {
@@ -189,17 +218,18 @@ describe("building and merging a landing", () => {
   const runsOf = (digit) =>
     `GET actions/workflows/code-quality.yml/runs?event=pull_request&head_sha=${sha(digit)}&per_page=20`;
   const checksOf = (digit) => runsOf(digit).replace("pull_request", "workflow_dispatch");
+  /** A run of the landing's check, as GitHub lists it. */
+  const check = (id, status) => ({
+    ...{ id, status },
+    ...{ event: "workflow_dispatch", head_branch: "landing/1-a" },
+  });
 
   it("closes the pull request, its branch, and its checks, also when some are gone", async () => {
     const { github, calls } = adapter({
       "PATCH pulls/9": {},
       "DELETE git/refs/heads/landing/1-a": 422,
       [checksOf(1)]: {
-        workflow_runs: [
-          { id: 7, status: "in_progress" },
-          { id: 6, status: "queued" },
-          { id: 5, status: "completed" },
-        ],
+        workflow_runs: [check(7, "in_progress"), check(6, "queued"), check(5, "completed")],
       },
       "POST actions/runs/7/cancel": 409,
       "POST actions/runs/6/cancel": {},
@@ -222,7 +252,7 @@ describe("building and merging a landing", () => {
     const { github } = adapter({
       "PATCH pulls/9": {},
       "DELETE git/refs/heads/landing/1-a": {},
-      [checksOf(1)]: { workflow_runs: [{ id: 7, status: "in_progress" }] },
+      [checksOf(1)]: { workflow_runs: [check(7, "in_progress")] },
       "POST actions/runs/7/cancel": 403,
     });
     const closing = github.close({ number: 9, branch: "landing/1-a", head: sha(1) });
@@ -238,7 +268,7 @@ describe("building and merging a landing", () => {
       "POST pulls": { number: 9, head: { sha: sha(1) } },
       "POST actions/workflows/code-quality.yml/dispatches": null,
       [checksOf(1)]: () => ({
-        workflow_runs: (listed += 1) < 3 ? [] : [{ id: 7, status: "completed" }],
+        workflow_runs: (listed += 1) < 3 ? [] : [check(7, "completed")],
       }),
     });
     const branch = "landing/1-a";
@@ -367,8 +397,10 @@ describe("building and merging a landing", () => {
     for (const state of [goingOn, stoppedRun]) {
       const optional = [verification, job("Test reuse shadow", "failure"), job("ADE checks", null)];
       assert.equal((await newestOf(state, { jobs: optional })).jobFailed, false);
-      const failed = [verification, job("Tests (shard 1/6)", "failure")];
-      assert.equal((await newestOf(state, { jobs: failed })).jobFailed, true);
+      for (const tests of ["Tests (shard 1/6)", "Tests without a proof (shard 1/2)"]) {
+        const failed = [verification, job(tests, "failure")];
+        assert.equal((await newestOf(state, { jobs: failed })).jobFailed, true);
+      }
       // Unread jobs blame no head: the step fails and the next one reads them again.
       await assert.rejects(newestOf(state, 502), GitHubCallError);
     }

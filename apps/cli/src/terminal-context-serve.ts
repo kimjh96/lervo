@@ -43,6 +43,11 @@ import { TERMINAL_HOOK_TIMES_DIRECTORY } from "./terminal-hook-times-file.js";
 import { terminalHookTimes } from "./terminal-hook-times.js";
 import { terminalContextWarmth, type TerminalContextWarmth } from "./terminal-context-warmth.js";
 import { keepTerminalCachedBase } from "./terminal-cached-base.js";
+import {
+  keepHookStores,
+  withKeptHookStores,
+  type KeptHookStores,
+} from "./terminal-kept-knowledge-stores.js";
 
 async function runtimeHash(entry: string): Promise<string> {
   const manifest = JSON.parse(
@@ -65,12 +70,13 @@ async function runtimeHash(entry: string): Promise<string> {
 export function servedTerminalContextWarmRunner(
   store: string,
   warmth: TerminalContextWarmth,
+  stores: KeptHookStores,
 ): Required<Pick<TerminalContextRunner, "admit" | "run">> {
   return {
     admit: async () => {
       if (!(await warmth.beforeRequest())) throw new TerminalContextRunBlocked(["warming"]);
     },
-    run: servedRun(store, warmth),
+    run: servedRun(store, warmth, stores),
   };
 }
 
@@ -78,24 +84,29 @@ export function servedTerminalContextWarmRunner(
  * What a lane runs: a served hook that warms nothing. A run that warms comes only with its
  * admission, from `servedTerminalContextWarmRunner`.
  */
-export function servedTerminalContextRun(store: string): TerminalContextRunner["run"] {
-  return servedRun(store, null);
+export function servedTerminalContextRun(
+  store: string,
+  stores: KeptHookStores,
+): TerminalContextRunner["run"] {
+  return servedRun(store, null, stores);
 }
 
 /**
  * What a served hook runs: the hook, then, after a prompt, keeping its checkout's base. Only the
- * server warms the checkout it served last.
+ * server warms the checkout it served last. The stores it opens stay open in `stores`.
  */
 function servedRun(
   store: string,
   warmth: TerminalContextWarmth | null,
+  stores: KeptHookStores,
 ): TerminalContextRunner["run"] {
+  const runHook: typeof runServedTerminalHook = (request, awaited) =>
+    withKeptHookStores(stores, () => runServedTerminalHook(request, awaited));
   return async (request, awaited) => {
     // A tool call's hook is no prompt to come: it neither warms a checkout nor keeps its base.
-    if (request.kind !== "prompt" && request.kind !== "stop")
-      return runServedTerminalHook(request, awaited);
+    if (request.kind !== "prompt" && request.kind !== "stop") return runHook(request, awaited);
     warmth?.served(request.cwd);
-    const answer = await runServedTerminalHook(request, awaited);
+    const answer = await runHook(request, awaited);
     if (request.kind !== "prompt") return answer;
     // ADR-0645: a drained prompt records its checkout's cached-base deliveries and refreshes
     // its base, while its lane stays busy, so nothing else shares the process.
@@ -215,6 +226,7 @@ export async function serveTerminalContext(entry: string): Promise<void> {
     const around = kind === TOOL_HOOK_KIND ? conditions.at(lane) : undefined;
     times.answered(kind, milliseconds, clientMilliseconds, runMilliseconds, around, stages);
   };
+  const stores = keepHookStores();
   let busy = () => false;
   const warmth = terminalContextWarmth({ busy: () => busy() });
   const lanes = startTerminalContextLanes({
@@ -254,7 +266,7 @@ export async function serveTerminalContext(entry: string): Promise<void> {
     onTaken: () => conditions.taken(TERMINAL_CONTEXT_SERVER_LANE),
     now: Date.now,
     onBusyDecline: (kind, slots, at) => stats.busyDecline(kind, slots, at),
-    ...servedTerminalContextWarmRunner(store, warmth),
+    ...servedTerminalContextWarmRunner(store, warmth, stores),
     // Exit so the host starts a fresh server: abandoned work must not reach the next request. Its
     // lanes finish the hooks they hold and exit when their channel closes. The code tells the
     // supervisor that this exit followed served work, so it restarts the server without backing off.
@@ -283,7 +295,7 @@ export async function serveTerminalContext(entry: string): Promise<void> {
     warmth.stop();
     void server
       .finish()
-      .then(() => Promise.all([stats.flush(), times.flush()]))
+      .then(() => Promise.all([stats.flush(), times.flush(), stores.close()]))
       .then(() => process.exit(0));
   });
   // Keep serving: the listening socket holds the event loop open.
@@ -299,18 +311,21 @@ export async function serveTerminalContextLaneProcess(entry: string, lane: numbe
   if (process.send === undefined) throw new Error("A context lane needs its server's channel.");
   const store = enterStore(entry);
   watchOpenProcessCostScopes();
+  const stores = keepHookStores();
   let served: TerminalContextLane | null = null;
   let stopping = false;
   // Asked by the server, a signal, or the server's exit: finish the hook in flight, then exit.
   const stop = () => {
     if (stopping) return;
     stopping = true;
-    void (served?.finish() ?? Promise.resolve()).then(() => process.exit(0));
+    void (served?.finish() ?? Promise.resolve())
+      .then(() => stores.close())
+      .then(() => process.exit(0));
   };
   served = serveTerminalContextLane({
     channel: process as unknown as TerminalContextLaneChannel,
     runner: {
-      run: servedTerminalContextRun(store),
+      run: servedTerminalContextRun(store, stores),
       now: Date.now,
       // Exit so the server starts a fresh lane: abandoned work must not reach the next request. The
       // code tells the server that this lane did not crash, so it replaces the lane at once.

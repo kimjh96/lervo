@@ -33,7 +33,7 @@ Entries are keyed by their digests and the header never changes, so storing the 
 
 ### An id of the old scheme names no current snapshot
 
-A compiled bundle names its scheme in `sourceSnapshotScheme`. A bundle that names another scheme, or none, is stale (`packages/repository-knowledge/src/concept-freshness.ts`). A generation manifest (`packages/repository-knowledge/src/lint-query.ts`) and a normalization candidate (`packages/repository-knowledge/src/document-normalization.ts`) are current only when they hold the id of now.
+A compiled bundle names its scheme in `sourceSnapshotScheme`. A bundle that names another scheme, or none, is stale (`packages/repository-knowledge/src/concept-freshness.ts`). A generation manifest (`packages/repository-knowledge/src/generated-output-lint.ts`) and a normalization candidate (`packages/repository-knowledge/src/document-normalization.ts`) are current only when they hold the id of now.
 
 Until 2026-12-30 ids of scheme 1 were made again to compare with, so that nothing read as stale only because the definition changed. That reading is gone. On that day the 8 registered repositories and their 8 store views held no bundle, manifest, or candidate that was current by an old id alone. The day before, one candidate was.
 

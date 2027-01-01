@@ -78,10 +78,10 @@ function judge(entry, { settled, now }) {
 }
 
 /** Joins the tries with `state` and judges each failure that is not settled for good. */
-export function judgeFailures({ state, tries, settled, root, entries, now }) {
+export function judgeFailures({ state, tries, settled, root, entries, builders, now }) {
   state.failures = state.failures.map((entry) => {
     const waits = entry.failed === undefined && entry.unknown === undefined && entry.asked > 0;
-    const joined = waits ? joinTries({ entry, tries, root, entries }) : entry;
+    const joined = waits ? joinTries({ entry, tries, root, entries, builders }) : entry;
     return FINAL.has(joined.verdict) && settled[joined.id] === undefined
       ? joined
       : judge(joined, { settled, now });

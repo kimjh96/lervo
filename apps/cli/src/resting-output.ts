@@ -81,6 +81,8 @@ export interface RestingOutputPort<Place extends OutputPlace = OutputPlace> {
   look(place: Place, worktree: string): Promise<WorktreeLook>;
   /** The links of a worktree that is in no place. */
   lookAtLinks(worktree: string): Promise<LinkHolder>;
+  /** Whether nothing stands at the worktree's path any more; rejects when nobody can tell. */
+  isGone(worktree: string): Promise<boolean>;
   /** The uses of a directory it found, as they are now; null when it no longer is output. */
   lookAgain(place: Place, output: FoundOutput): Promise<readonly DirectoryUse[] | null>;
   /** What stands in the directory, or null when it may hold more than a tool can make again. */
@@ -89,6 +91,18 @@ export interface RestingOutputPort<Place extends OutputPlace = OutputPlace> {
   clear(output: FoundOutput): Promise<void>;
   now(): number;
 }
+
+/** A worktree whose output and links nobody knows. */
+export interface UnreadWorktree {
+  readonly worktree: string;
+  readonly reason: string;
+}
+
+/** How much of what did not read the outcome names, so that it stays one short line of the log. */
+const NAMED_UNREAD = 3;
+const REASON_CHARACTERS = 200;
+const reasonOf = (error: unknown) =>
+  (error instanceof Error ? error.message : String(error)).slice(0, REASON_CHARACTERS);
 
 export interface RestingOutputOutcome {
   /** What output at rest took before, and takes now. */
@@ -103,6 +117,8 @@ export interface RestingOutputOutcome {
    * `after`, and directories whose second look failed, which are in both.
    */
   readonly unread: number;
+  /** The first worktrees that did not read, each with why: they also keep what is installed beside them. */
+  readonly unreadWorktrees: readonly UnreadWorktree[];
   /** Directories that were to go and stayed. */
   readonly failed: number;
   /**
@@ -186,41 +202,58 @@ function withLinkedUses(output: FoundOutput, holders: readonly LinkHolder[]): Fo
   return { ...output, uses: [...output.uses, ...linked.map(({ use }) => use)] };
 }
 
+interface FoundOutputs<Place extends OutputPlace> {
+  readonly found: readonly Found<Place>[];
+  readonly unread: number;
+  readonly unreadWorktrees: readonly UnreadWorktree[];
+}
+
 /**
  * All output of the places, each with every use of it that shows. While a worktree of a repository
- * does not read, nobody knows where its links lead, so what is installed there is `unread` too.
+ * does not read, nobody knows where its links lead, so what is installed there is `unread` too. One
+ * that was removed since the places were listed has no links and no output, so it hides nothing.
  */
 async function findOutput<Place extends OutputPlace>(
   port: RestingOutputPort<Place>,
-): Promise<{ readonly found: readonly Found<Place>[]; readonly unread: number }> {
+): Promise<FoundOutputs<Place>> {
   const { places, beside, unread } = await port.places();
   const found: Found<Place>[] = [];
   const holders: LinkHolder[] = [];
-  const unknownLinks: string[] = [];
-  const reading = async (repositoryRoot: string, look: () => Promise<LinkHolder>) => {
+  const failed: (BesideWorktree & UnreadWorktree)[] = [];
+  const reading = async (
+    { worktree, repositoryRoot }: BesideWorktree,
+    look: () => Promise<LinkHolder>,
+  ) => {
     try {
       const { use, leadsTo } = await look();
       if (leadsTo.length > 0)
         holders.push({ use, leadsTo: leadsTo.map((path) => path.normalize("NFC")) });
-    } catch {
-      unknownLinks.push(repositoryRoot);
+    } catch (error) {
+      failed.push({ worktree, repositoryRoot, reason: reasonOf(error) });
     }
   };
   for (const place of places)
     for (const worktree of place.worktrees)
-      await reading(place.repositoryRoot, async () => {
+      await reading({ worktree, repositoryRoot: place.repositoryRoot }, async () => {
         const look = await port.look(place, worktree);
         found.push(...look.outputs.map((output) => ({ place, output })));
         return look;
       });
-  for (const { worktree, repositoryRoot } of beside)
-    await reading(repositoryRoot, () => port.lookAtLinks(worktree));
+  for (const one of beside) await reading(one, () => port.lookAtLinks(one.worktree));
+  // Asked after all looks: one that was still being removed at its own look is gone by now.
+  const unreadWorktrees: typeof failed = [];
+  for (const one of failed)
+    if (!(await port.isGone(one.worktree).catch(() => false))) unreadWorktrees.push(one);
+  const unknownLinks = new Set(unreadWorktrees.map(({ repositoryRoot }) => repositoryRoot));
   const known = found.filter(
-    ({ place, output }) => output.kind === "built" || !unknownLinks.includes(place.repositoryRoot),
+    ({ place, output }) => output.kind === "built" || !unknownLinks.has(place.repositoryRoot),
   );
   return {
     found: known.map((one) => ({ ...one, output: withLinkedUses(one.output, holders) })),
-    unread: unread + unknownLinks.length + found.length - known.length,
+    unread: unread + unreadWorktrees.length + found.length - known.length,
+    unreadWorktrees: unreadWorktrees
+      .slice(0, NAMED_UNREAD)
+      .map(({ worktree, reason }) => ({ worktree, reason })),
   };
 }
 
@@ -233,7 +266,7 @@ export async function boundRestingOutput<Place extends OutputPlace>(
   port: RestingOutputPort<Place>,
   limits: RestingOutputLimits = RESTING_OUTPUT_LIMITS,
 ): Promise<RestingOutputOutcome> {
-  const { found, unread } = await findOutput(port);
+  const { found, unread, unreadWorktrees } = await findOutput(port);
   const count = { cleared: 0, inUse: 0, recent: 0, unread, failed: 0 };
   const resting: RestingOutput<Place>[] = [];
   let restsAt: number | null = null;
@@ -269,5 +302,5 @@ export async function boundRestingOutput<Place extends OutputPlace>(
     // What is in use again does not rest, so it is not under the bound.
     if (became === "cleared" || became === "inUse") after -= one.bytes;
   }
-  return { before, after, ...count, restsAt };
+  return { before, after, ...count, unreadWorktrees, restsAt };
 }

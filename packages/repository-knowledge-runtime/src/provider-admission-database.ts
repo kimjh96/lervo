@@ -1,8 +1,12 @@
-import { chmod, lstat, mkdir } from "node:fs/promises";
+import { lstat, mkdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { openSqliteDatabase, SQLITE_BUSY_TIMEOUT_MS } from "@lervo/sqlite-connection";
+import {
+  openSqliteDatabase,
+  restrictSqliteFileToOwner,
+  SQLITE_BUSY_TIMEOUT_MS,
+} from "@lervo/sqlite-connection";
 
 import { KnowledgeConvergenceRuntimeError } from "./failure.js";
 import {
@@ -41,7 +45,11 @@ export async function openAdmissionDatabase(
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   }
   const db = openSqliteDatabase(path, { busyTimeoutMs });
-  await chmod(path, 0o600);
+  restrictSqliteFileToOwner(path);
+  // Each commit would otherwise make a journal file and remove it. On macOS each of the two wakes the
+  // file event service on its own, and this is the host's most written database (pli_c5218330). A
+  // journal that stays is as safe, and a connection that does not ask for it works beside it.
+  db.exec("PRAGMA journal_mode = PERSIST;");
   db.exec(`CREATE TABLE IF NOT EXISTS requests (
     repository_hash TEXT PRIMARY KEY, owner_pid INTEGER NOT NULL, requested_at INTEGER NOT NULL,
     last_seen_at INTEGER NOT NULL, provider TEXT, purpose TEXT, nonce TEXT, acquired_at INTEGER, expires_at INTEGER

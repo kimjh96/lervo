@@ -3,7 +3,6 @@
 // made and records which loaded rules reached the model whole. Hooks never parse transcripts.
 // Every waiting delivery ends with a record: what the transcript showed, or unknown after a day
 // (ADR-0900).
-import { openKnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   knowledgeRuleDeliveredText,
   knowledgeRuleDeliveredToken,
@@ -45,6 +44,7 @@ import {
 import { withoutUnobservedDeliveries } from "./terminal-knowledge-unobserved.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
 import { listEndedTurns, recordEndedTurnRuleChecks } from "./terminal-turn-rules-record.js";
+import { openHookKnowledgeStore } from "./terminal-kept-knowledge-stores.js";
 
 interface CurrentKnowledge {
   rules: ReadonlyMap<string, { contentHash: string; text: string }>;
@@ -225,6 +225,7 @@ async function observeTranscript(
         provider,
         providerSessionId,
         repaired,
+        now,
         subagentKey,
       );
     await removePendingKnowledgeObservations(
@@ -289,7 +290,7 @@ async function observeAsTheObserver(
   { waiting, unreadable }: Awaited<ReturnType<typeof listPendingKnowledgeObservations>>,
   now: Date,
 ): Promise<number> {
-  const storage = await openKnowledgeStoreStorage(evidenceRoot);
+  const storage = await openHookKnowledgeStore(evidenceRoot);
   try {
     if (!knowledgeStoreWritable(storage)) return 0;
     await keepKnowledgeObserverStep(

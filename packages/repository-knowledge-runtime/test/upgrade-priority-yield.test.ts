@@ -134,27 +134,36 @@ it(
   { timeout: 120_000 },
   async () => {
     // No upgrade waits: only the full-cycle waiter can end the stages before their budget does.
-    // The first assessment settles the lifecycle plan and queues a second one, a new round.
     const stagesOfOneTurn = async (repositoryWaits: boolean) => {
       const f = await fixture(true);
       fixtures.push(f);
       const stages = () =>
         f.events
           .list({ limit: 1_000, types: ["repository.knowledge.stage.recorded"] })
-          .filter((event) => event.payload.state !== "queued").length;
+          .filter((event) => event.payload.state !== "queued")
+          .map((event) => String(event.payload.stage));
       const result = await runAutonomousKnowledgeWorker({
         storage: f.storage,
         workerId: "resident",
         provider: "claude",
         executable: f.executable,
         admissionDirectory: f.admissionDirectory,
-        shouldYield: async () => repositoryWaits && stages() > 0,
+        shouldYield: async () => repositoryWaits && stages().length > 0,
       });
       expect(result.status).toBe("processed");
       return stages();
     };
-    expect(await stagesOfOneTurn(false)).toBeGreaterThan(1);
-    expect(await stagesOfOneTurn(true)).toBe(1);
+    // The first assessment applies the lifecycle plan, which is no round of its own (ADR-1213).
+    const round = [
+      "assessment",
+      "assessment",
+      "normalization_generation",
+      "normalization_review",
+      "normalization_apply",
+      "lifecycle_verification",
+    ];
+    expect(await stagesOfOneTurn(false)).toEqual([...round, "lifecycle_verification"]);
+    expect(await stagesOfOneTurn(true)).toEqual(round);
   },
 );
 

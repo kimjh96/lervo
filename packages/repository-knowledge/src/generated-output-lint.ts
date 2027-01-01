@@ -1,11 +1,13 @@
 import { lstat, readFile } from "node:fs/promises";
 
 import { sha256 } from "./integrity.js";
+import { repositoryKnowledgePublicationSnapshotId } from "./publication-snapshot.js";
+import type { GenerationManifest } from "./recorded-generations.js";
 import { safePublicationPath } from "./repository-publication-files.js";
 import type { KnowledgeLintIssue, RepositoryKnowledgePolicy } from "./types.js";
 
 /** Judges every output of the current generation against the bytes that generation recorded. */
-export async function lintGeneratedOutputs(input: {
+async function lintGeneratedOutputs(input: {
   root: string;
   policy: RepositoryKnowledgePolicy;
   outputs: ReadonlyArray<{ path: string; contentHash: string }>;
@@ -63,4 +65,59 @@ export async function lintGeneratedOutputs(input: {
       });
     }
   }
+}
+
+/** The part of a generation manifest that the lint checks and judges by. */
+export type LintedGeneration = Pick<GenerationManifest, "sourceSnapshotId" | "outputs">;
+
+/**
+ * Judges the generation of the current sources, or says that none is. Where the caller asks for
+ * every generation, also tells whether the outputs of each are as written.
+ */
+export async function lintGenerations(input: {
+  root: string;
+  policy: RepositoryKnowledgePolicy;
+  scan: Parameters<typeof repositoryKnowledgePublicationSnapshotId>[0];
+  manifests: readonly LintedGeneration[];
+  issues: KnowledgeLintIssue[];
+  asksEveryGeneration: boolean;
+  knownHashes: ReadonlyMap<string, string> | undefined;
+}): Promise<{ materialized: boolean; generatedOutputsHold: boolean | undefined }> {
+  const { root, policy, manifests, issues, knownHashes } = input;
+  const publicationId = repositoryKnowledgePublicationSnapshotId(input.scan);
+  const current = manifests.find((stored) => stored.sourceSnapshotId === publicationId);
+  if (current === undefined)
+    issues.push({
+      code: "materialization_stale",
+      severity: "warning",
+      path: ".lervo/knowledge",
+      message:
+        "No generation materializes the current source snapshot. Inspect the knowledge refresh plan.",
+    });
+  else await lintGeneratedOutputs({ root, policy, outputs: current.outputs, issues });
+  return {
+    materialized: current !== undefined,
+    generatedOutputsHold: input.asksEveryGeneration
+      ? await everyGeneratedOutputHolds({ root, policy, manifests, knownHashes })
+      : undefined,
+  };
+}
+
+/**
+ * Whether the lint of any of these generations would find nothing. A file whose hash the caller
+ * just read is not opened again; none of those has a further rule to meet.
+ */
+async function everyGeneratedOutputHolds(input: {
+  root: string;
+  policy: RepositoryKnowledgePolicy;
+  manifests: readonly LintedGeneration[];
+  knownHashes: ReadonlyMap<string, string> | undefined;
+}): Promise<boolean> {
+  const { root, policy, manifests, knownHashes } = input;
+  const issues: KnowledgeLintIssue[] = [];
+  const outputs = manifests
+    .flatMap((manifest) => manifest.outputs)
+    .filter(({ path, contentHash }) => knownHashes?.get(path) !== contentHash);
+  await lintGeneratedOutputs({ root, policy, outputs, issues });
+  return issues.length === 0;
 }

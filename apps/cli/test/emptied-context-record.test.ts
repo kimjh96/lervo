@@ -173,6 +173,7 @@ it("a launch's first write counts as made with the rules its system prompt carri
     workingDirectory: root,
     provider: "claude",
     providerSessionId: "session-1",
+    now: new Date(),
   });
   await observeTerminalKnowledgeDeliveries(root, new Date());
   const [checked] = await storeEvents(root, "knowledge.turn.rules_checked");

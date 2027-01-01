@@ -20,21 +20,21 @@ interface BatchAnswer {
 
 /**
  * One interactive `git cat-file --batch`: Git flushes each answer, so a later request can depend
- * on an earlier one. Blob bodies are hashed as they stream and never buffered whole. A failed
- * process answers every outstanding and later request as absent.
+ * on an earlier one. Blob bodies are hashed as they stream and never buffered whole. An ended
+ * process answers every outstanding and later request with `null`: nothing was read.
  */
 function openObjectBatch(root: string) {
   const child = spawn("git", ["-C", root, "cat-file", "--batch"], {
     stdio: ["pipe", "pipe", "ignore"],
   });
-  const waiting: ((answer: BatchAnswer) => void)[] = [];
+  const waiting: ((answer: BatchAnswer | null) => void)[] = [];
   let failed = false;
   let pending: Buffer = Buffer.alloc(0);
   let body: { remaining: number; hash: Hash | null; objectId: string } | null = null;
   const answer = (value: BatchAnswer) => waiting.shift()?.(value);
   const fail = () => {
     failed = true;
-    while (waiting.length > 0) answer({ objectId: null, hash: null });
+    while (waiting.length > 0) waiting.shift()!(null);
   };
   const consume = () => {
     for (;;) {
@@ -73,8 +73,8 @@ function openObjectBatch(root: string) {
   child.on("error", fail);
   child.on("close", fail);
   return {
-    request(name: string): Promise<BatchAnswer> {
-      if (failed) return Promise.resolve({ objectId: null, hash: null });
+    request(name: string): Promise<BatchAnswer | null> {
+      if (failed) return Promise.resolve(null);
       return new Promise((resolveAnswer) => {
         waiting.push(resolveAnswer);
         child.stdin.write(`${name}\n`);
@@ -107,35 +107,51 @@ async function singleBlobHash(root: string, name: string): Promise<string | null
  * each answer equals one `git cat-file blob <revision>:<path>`. `revision` resolves to its tree
  * once, so every path is read from the same tree through one Git process. Nothing is remembered
  * between calls, so a repository that can no longer answer is never answered from an earlier read.
+ * What Git did not answer reads as absent here, for callers that do the same with both;
+ * `readCommittedBlobHashes` tells them apart.
  */
 export async function committedBlobHashes(
   root: string,
   revision: string,
   paths: readonly string[],
 ): Promise<Map<string, string | null>> {
-  const hashes = new Map<string, string | null>();
+  return (await readBlobs(root, revision, paths)).hashes;
+}
+
+/** As `committedBlobHashes`, but `null` when Git ended before it answered or has no such revision. */
+export async function readCommittedBlobHashes(
+  root: string,
+  revision: string,
+  paths: readonly string[],
+): Promise<Map<string, string | null> | null> {
+  const { hashes, answered } = await readBlobs(root, revision, paths);
+  return answered ? hashes : null;
+}
+
+/** `answered` says whether Git resolved the revision and answered the request for every path. */
+async function readBlobs(root: string, revision: string, paths: readonly string[]) {
   const unique = [...new Set(paths)];
-  if (unique.length === 0) return hashes;
+  const hashes = new Map<string, string | null>(unique.map((path) => [path, null]));
+  if (unique.length === 0) return { hashes, answered: true };
   if (NOT_A_BATCH_LINE.test(revision)) {
     for (const path of unique) hashes.set(path, await singleBlobHash(root, `${revision}:${path}`));
-    return hashes;
+    return { hashes, answered: true };
   }
   const batch = openObjectBatch(root);
   try {
-    const tree = (await batch.request(`${revision}^{tree}`)).objectId;
+    const tree = (await batch.request(`${revision}^{tree}`))?.objectId ?? null;
+    if (tree === null) return { hashes, answered: false };
     // Requests are pipelined; Git answers them in order.
     const answers = await Promise.all(
       unique.map((path) =>
-        tree === null
-          ? null
-          : NOT_A_BATCH_LINE.test(path)
-            ? singleBlobHash(root, `${tree}:${path}`)
-            : batch.request(`${tree}:${path}`).then((answer) => answer.hash),
+        NOT_A_BATCH_LINE.test(path)
+          ? singleBlobHash(root, `${tree}:${path}`).then((hash) => ({ hash }))
+          : batch.request(`${tree}:${path}`),
       ),
     );
-    unique.forEach((path, index) => hashes.set(path, answers[index]!));
+    unique.forEach((path, index) => hashes.set(path, answers[index]?.hash ?? null));
+    return { hashes, answered: !answers.includes(null) };
   } finally {
     await batch.close();
   }
-  return hashes;
 }

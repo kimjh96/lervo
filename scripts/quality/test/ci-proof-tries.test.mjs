@@ -15,6 +15,8 @@ import { TIMES } from "../lib/ci-proof-verdict.mjs";
 import { createCiTestLedger } from "../lib/ci-test-ledger.mjs";
 import { createProofRepository } from "./fixtures/ci-proof-repository.mjs";
 
+const NO_BUILDERS = { files: new Set(), packages: [] };
+
 const TEST = "packages/one/test/a.test.ts";
 const SOURCE = "packages/one/src/a.ts";
 const RECORDER = "scripts/quality/lib/ci-proof-recorder.mjs";
@@ -33,8 +35,31 @@ afterEach(() => Promise.all([repository.remove(), rm(output, { recursive: true, 
 
 const treeOf = (commit) => git(["rev-parse", `${commit}^{tree}`]);
 
+const processRecord = (over) => ({
+  ppid: 1,
+  inputs: [],
+  reads: [],
+  modules: [],
+  absent: [],
+  listings: {},
+  trees: [],
+  writes: [],
+  dependencies: [],
+  host: [],
+  children: [],
+  external: [],
+  counts: {},
+  notes: [],
+  truncated: false,
+  invocation: [],
+  ...over,
+});
+
 /** What one run of Vitest leaves below `directory`: a ledger and a function record. */
-async function leaveRun(directory, { result = "passed", ran = ["", "ran"], recorded = true }) {
+async function leaveRun(
+  directory,
+  { result = "passed", ran = ["", "ran"], recorded = true, setup = true },
+) {
   const shard = { index: 1, count: 1 };
   const ledger = createCiTestLedger({
     results: [
@@ -48,28 +73,10 @@ async function leaveRun(directory, { result = "passed", ran = ["", "ran"], recor
       },
     ],
     records: [
-      {
-        pid: 2,
-        ppid: 1,
-        role: "worker",
-        file: TEST,
-        end: "file",
-        inputs: [],
-        reads: [],
-        modules: [TEST, SOURCE],
-        absent: [],
-        listings: {},
-        trees: [],
-        writes: [],
-        dependencies: [],
-        host: [],
-        children: [],
-        external: [],
-        counts: {},
-        notes: [],
-        truncated: false,
-        invocation: [],
-      },
+      processRecord({ pid: 2, role: "worker", file: TEST, end: "file", modules: [TEST, SOURCE] }),
+      ...(setup
+        ? [processRecord({ pid: 1, role: "setup", file: "<global setup>", end: "setup" })]
+        : []),
     ],
     tracked: new Set([TEST, SOURCE]),
     generated: { bundles: [], validators: new Map() },
@@ -178,6 +185,7 @@ describe("marking a failure from what its trees left", () => {
       tries: await readTries(output),
       root: repository.root,
       entries: new Map(),
+      builders: NO_BUILDERS,
     });
     return { joined, pass: joined.passes[0] };
   }
@@ -219,6 +227,11 @@ describe("marking a failure from what its trees left", () => {
     );
   });
 
+  it("leaves a pass unknown whose run did not record the global setup", async () => {
+    const pass = { setup: false };
+    expect((await passMark({ after: source(2, 1), pass })).pass.unknown).toBe("setup_unrecorded");
+  });
+
   it("counts a file that passed in two whole runs and would have run as a false mark", async () => {
     const before = treeOf(await repository.commit({ [SOURCE]: source(1, 1), [TEST]: "" }));
     const after = treeOf(await repository.commit({ [SOURCE]: source(2, 1) }));
@@ -231,6 +244,7 @@ describe("marking a failure from what its trees left", () => {
         after: new Map([[TEST, { result }]]),
         trees: compareTrees(repository.root, before, after),
         entries: new Map(),
+        builders: NO_BUILDERS,
         environmentChanged: null,
       });
     expect(count("passed")).toEqual({

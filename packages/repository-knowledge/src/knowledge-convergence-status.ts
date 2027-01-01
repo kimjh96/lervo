@@ -1,6 +1,9 @@
 import type { EventEnvelope } from "@lervo/schemas";
 import type { OutboxStore } from "@lervo/storage-contract";
-import type { KnowledgeConvergenceStatus } from "./knowledge-convergence-contract.js";
+import {
+  CONVERGENCE_BASELINE_REQUESTED,
+  type KnowledgeConvergenceStatus,
+} from "./knowledge-convergence-contract.js";
 import { convergenceRetryLimit } from "./knowledge-convergence-failure.js";
 import { carriedAttempts } from "./knowledge-convergence-settlement.js";
 import {
@@ -8,9 +11,54 @@ import {
   type KnowledgeConvergenceProjection,
 } from "./knowledge-convergence-replay.js";
 
+type OpenedObligation = Pick<KnowledgeConvergenceProjection["baseline"], "occurredAt" | "payload">;
+
+/** The debt an obligation was opened with, and when it was counted; nothing without one. */
+function countedAtOpening(
+  opened: OpenedObligation | undefined,
+): Pick<KnowledgeConvergenceStatus, "lastCountedDebt"> {
+  return opened === undefined
+    ? {}
+    : {
+        lastCountedDebt: {
+          countedAt: opened.occurredAt,
+          debtCounts: opened.payload.debtCounts,
+        },
+      };
+}
+
+/**
+ * An earlier status as it reads for somebody who did not count: its debt is unknown now, and the
+ * newest count stands beside it with its time, be it the one observed then or the one of an
+ * obligation opened since. Without this a turn that ended inside its look repeated an old count as
+ * if it were today's. A reader that opens no event store passes `null` and knows only the observed
+ * count.
+ */
+export function uncountedConvergenceStatus(
+  events: Pick<OutboxStore, "listNewestFirst"> | null,
+  earlier: { status: KnowledgeConvergenceStatus; observedAt: string },
+): KnowledgeConvergenceStatus {
+  const { debtCounts, lastCountedDebt, ...status } = earlier.status;
+  const [opened] =
+    events?.listNewestFirst?.({ types: [CONVERGENCE_BASELINE_REQUESTED], limit: 1 }) ?? [];
+  const observed =
+    debtCounts === null ? lastCountedDebt : { countedAt: earlier.observedAt, debtCounts };
+  const newest = [
+    observed,
+    countedAtOpening(opened as OpenedObligation | undefined).lastCountedDebt,
+  ]
+    .filter((count) => count !== undefined)
+    .sort((left, right) => Date.parse(right.countedAt) - Date.parse(left.countedAt))[0];
+  return {
+    ...status,
+    debtCounts: null,
+    ...(newest === undefined ? {} : { lastCountedDebt: newest }),
+  };
+}
+
 export function convergenceStatus(
   input: { events: OutboxStore },
-  baseline: Pick<KnowledgeConvergenceStatus, "debtCounts">,
+  baseline: Pick<KnowledgeConvergenceStatus, "debtCounts" | "lastCountedDebt">,
   now: Date,
   transport: KnowledgeConvergenceStatus["transport"],
   rows: readonly KnowledgeConvergenceProjection[] = replayKnowledgeConvergence(input.events),
@@ -35,6 +83,9 @@ export function convergenceStatus(
   return {
     transport,
     debtCounts: baseline.debtCounts,
+    ...(baseline.debtCounts === null && baseline.lastCountedDebt !== undefined
+      ? { lastCountedDebt: baseline.lastCountedDebt }
+      : {}),
     outstanding: active.length,
     oldestAgeMilliseconds:
       oldest === undefined

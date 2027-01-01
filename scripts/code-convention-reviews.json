@@ -25,7 +25,7 @@
     },
     {
       "path": "apps/cli/src/operating-attention-projection.ts",
-      "contentHash": "sha256:f24fe39d4fe1f934d6ea2a4c5a12497db68ef1f7fb8766803227af95424ef452",
+      "contentHash": "sha256:9b622cbee246ce46b20fb075efce3d30cad406ea06f5cae7dce1f6732ee4f4fe",
       "responsibility": "The one operating attention report: every reading in, one ordered, attributed, counted report out.",
       "rationale": "The module is pure: it lists what a report is built from, joins the items each owner's module makes, removes duplicates, orders and caps them, and counts and digests the result. Each kind's reading, item, next step, and text live in that kind's own module, so a new kind adds only its input field and one line here. Splitting the join from the counts would split one invariant.",
       "disposition": "cohesive"
@@ -88,7 +88,7 @@
     },
     {
       "path": "packages/application-contract/src/operating-attention.ts",
-      "contentHash": "sha256:c7edbe0f92d8f82298c004834d2999516b2c4e62eb97a42888a39e7c6be41052",
+      "contentHash": "sha256:d9d86fdb5f484b1b8583d623563edeac9c153c761949af047f1f0e3fe1866a4e",
       "responsibility": "Operating attention report V1 contract",
       "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together. It holds no logic. Item families with their own lifecycle, such as the conversation sweep's, sent work's, the turn judgment's, agent memory's, the knowledge stops', the set-aside private records, the hooks' unfinished deliveries, the unread capture sources, the old hooks of linked worktrees, and the work items, live in their own modules and join by import.",
       "disposition": "cohesive"
@@ -109,14 +109,14 @@
     },
     {
       "path": "packages/event-store-sqlite/src/event-store.ts",
-      "contentHash": "sha256:26a1c3bd628c52d31505ad1128dd52f62e1efaf8a2e3fb52de42466ee72147c0",
+      "contentHash": "sha256:ba442759f6e4b1046241323149d2d73b0e0a12718a3af256fe36e60c4245fa81",
       "responsibility": "SQLite event store facade implementing the EventStore and outbox contracts",
-      "rationale": "One class owns opening, binding verification, transactions, appends, and the closed-state guard; every read delegates in a few lines to the event and outbox repositories, which hold the queries. The ADR-0680 history-move gate and the ADR-0602 commit times are one call each into their own modules, under each transaction's write lock, and undoing a failed one is one call into undo-transaction.ts. Splitting the delegation out would duplicate the open-and-transaction guard each method shares.",
+      "rationale": "One class owns opening, binding verification, transactions, appends, and the closed-state guard; every read delegates in a few lines to the event and outbox repositories, which hold the queries. The ADR-0680 history-move gate, the ADR-0602 commit times, and the ADR-1212 pings are one call each into their own modules, and undoing a failed one is one call into undo-transaction.ts. Splitting the delegation out would duplicate the open-and-transaction guard each method shares.",
       "disposition": "cohesive"
     },
     {
       "path": "packages/orchestrator/src/managed-provider-run.ts",
-      "contentHash": "sha256:8859b9b55d3aaebc0bfba452d10c1e4c9ce6687b4a542fe344e1d4d778dfa97f",
+      "contentHash": "sha256:eea3e01f4ea326380ae9c8c940d165f116f61a8a275d8c82ec94814b50023d76",
       "responsibility": "Managed provider-run coordinator",
       "rationale": "One provider-neutral run lifecycle delegates source capture, process observation, capability policy, result collection and verification to existing ports. Source admission uses the project-storage gate for the complete run; failed reference-result preservation stays behind its own CAS/evidence boundary. The coordinator sequences both without owning SQLite or background retry policy.",
       "disposition": "cohesive"
@@ -130,14 +130,14 @@
     },
     {
       "path": "packages/repository-knowledge/src/agent-memory-delivery.ts",
-      "contentHash": "sha256:853c6dc42ce229dce304018e09f0cf987c240413a0cc9f3e539ca23719bfb0c4",
+      "contentHash": "sha256:f4fc1f063400eafd5f068fc42465a58d6b83f652a8aa41bc2368baf823204ad6",
       "responsibility": "Pure selection of the agent memory a session receives at each moment",
       "rationale": "Session start, a read or action, a recall, and a handoff choose from the same entries under one contract: what rests or was already given is left out, the same canon note and acknowledgement line go with each text, and one selection shape reports what was loaded and cut. The module reads no store, clock, or anchor; the store read, anchor states, and the canon check live in their own modules. A split by moment would copy the shared text layout and the given-once rule.",
       "disposition": "cohesive"
     },
     {
       "path": "packages/repository-knowledge/src/compiler.ts",
-      "contentHash": "sha256:062fe90ade6203ce78857a10b5b13783fb9437cb60e5184156562096f0153ac1",
+      "contentHash": "sha256:4d2958dea06e0ddef5f125db4eec93e9f8493b647a5690780c7af2d89acbab25",
       "responsibility": "Structural knowledge plan",
       "rationale": "Plan creation, comparison with recorded outputs, and run state are one plan contract. What structural knowledge says of a scan is in structural-outputs.ts, -concepts.ts, and -entrypoints.ts; navigation, kept derivations, earlier generations, and the files they left have their own modules, and an inspection asks structural-currency.ts first (ADR-1150). The builder leaves host evidence out of each scan (scan-without-evidence.ts) and refuses an incomplete one (scan-coverage.ts), virtual ones too.",
       "disposition": "cohesive"
@@ -179,7 +179,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/durable-apply.ts",
-      "contentHash": "sha256:7d0325ae26e6661731b0679981de03a653bb0ef2a2d7e07a53009132eb3bb792",
+      "contentHash": "sha256:d02b334b183754e5d027c0de9aef00bb8c0778c77d287a4fdf37be600551717e",
       "responsibility": "Durable knowledge filesystem transaction",
       "rationale": "One transaction owns staging, exact before/after bindings, the order of publication, and crash settlement; materialization-originals owns undoing, kept-saves the saves with no free place, and transaction-disposal the clean-up. Apply snapshots inputs before its source gate; recovery captures the same root. It alone knows whether a failed apply left its writes, tells the caller, and names saves its rollback left. The caller interprets receipts; no provider or artifact policy enters it.",
       "disposition": "cohesive"
@@ -200,9 +200,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/lint-query.ts",
-      "contentHash": "sha256:3c8173958e4c27b47a0cdcf8854d3ba9c66090132c36c099f43c6d2ee6161e02",
+      "contentHash": "sha256:24c245475a7c41a07a42cebe7cdbb8ee7e940efca34d6ef617dbe64bd58636e0",
       "responsibility": "Repository knowledge lifecycle lint",
-      "rationale": "Queries, publication access, drift, the one scan and its text facts (lint-scan.ts, ADR-1107, ADR-1150), Git histories and staleness judgments (lint-git-history.ts), generated outputs, and stored knowledge (ADR-1058) were extracted; evidence is only handed on (ADR-1177). The rest validates layout, normalization, and lineage and composes the parts, store mode included (ADR-0687). Layout lint maps blocking findings to errors and capacity ones to warnings (ADR-0583).",
+      "rationale": "Queries, publication access, drift, the one scan and its text facts (lint-scan.ts, ADR-1107, ADR-1150), Git histories and staleness judgments (lint-git-history.ts), generated outputs, and stored knowledge (ADR-1058) were extracted; evidence is only handed on (ADR-1177). The rest validates layout, normalization, and lineage and composes the parts, store mode included (ADR-0687, ADR-1191). Layout lint maps blocking findings to errors and capacity ones to warnings (ADR-0583).",
       "disposition": "cohesive"
     },
     {
@@ -214,9 +214,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/types.ts",
-      "contentHash": "sha256:65abd244c954a8a2b3615fcd1fd7d9dc4363255ccc76247bdb1c75572922ef51",
+      "contentHash": "sha256:9deadd939a7863ef04b7f94b9aeea877069a51a5140554c93beeca56481b7670",
       "responsibility": "Repository knowledge public contract types",
-      "rationale": "Contracts for scan, source, projection, query, lint, impact, and migration: coverage, incomplete scans, retention markers (ADR-0544, ADR-0831), projection keys (ADR-0843), knowledge authority (ADR-0687), conversation language (ADR-0726), the abort signal (ADR-0825), preparation caches (ADR-0831, 0837, 0839, 0990, 1150, 1163, 1175), unit identity (ADR-0842), unsearched documents (ADR-0906), replaced Lervo bytes (ADR-0933), and unstored lint caches (ADR-1058, ADR-1081). No decisions or effects.",
+      "rationale": "Contracts for scan, source, projection, query, lint, impact, and migration: coverage, incomplete scans, retention markers (ADR-0544, ADR-0831), projection keys (ADR-0843), knowledge authority (ADR-0687), conversation language (ADR-0726), the abort signal (ADR-0825), preparation caches (ADR-0831, 0837, 0839, 0990, 1150, 1163, 1175), unit identity (ADR-0842), unsearched documents (ADR-0906), replaced Lervo bytes (ADR-0933), and lint answers (ADR-1058, ADR-1081, ADR-1191). No decisions or effects.",
       "disposition": "cohesive"
     },
     {

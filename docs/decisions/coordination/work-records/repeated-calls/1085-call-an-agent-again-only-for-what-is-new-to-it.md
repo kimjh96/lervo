@@ -43,6 +43,7 @@ Each rule rests a record only where something else is certain to call it: the en
 - "Answered" means that the turn read the message and said its last words after it. Whether those words answer the owner is not judged here.
 - A turn that hands a wait, goes on working, and then meets a limit rests until the wait ends. The command that hands a wait asks the agent to end its turn.
 - Without a transcript Lervo can read, or when the last words are not in it yet, the message is given again.
+- A message that joined a turn which a limit or a failure ended is not called apart once the owner's next message opened a turn. Its agent has read it by then: with Claude Code 2.1.358 against a local stub on 2027-01-01, the request that answered the next message held it in 8 of 8 runs, over a limit and a failure, each with the message between two tool calls and during the last request (`pli_99f6bebe`). Other providers were not tried.
 - Waking again after a failed connection, and rule 2's own second call, were other causes in Bora's reading. They are not changed here.
 
 ## Rejected alternatives

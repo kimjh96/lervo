@@ -6,8 +6,20 @@ import { dirname, resolve } from "node:path";
 
 import { afterEach, expect, it } from "vitest";
 
-import { applyInitPlan, createInitPlan, loadDecisionTaxonomy } from "@lervo/project";
 import {
+  applyInitPlan,
+  createInitPlan,
+  loadDecisionTaxonomy,
+  resolveProjectPaths,
+} from "@lervo/project";
+import { openProjectStorage } from "@lervo/project-storage";
+import {
+  canonicalJson,
+  DOCUMENT_ANSWERS_UNREAD,
+  DOCUMENT_FRESHNESS_ASSESSMENT_CONTRACT,
+  documentFreshnessDependencyDigest,
+  type DocumentFreshnessAssessmentV1,
+  type DocumentFreshnessDependencyWitness,
   createDocumentRouteClassificationRequest,
   createRepositoryLayoutMigrationPlan,
   createDocumentRouteClassificationRecords,
@@ -40,15 +52,15 @@ it("tells a recording the files moved past from one that was kept (ADR-0923)", a
   await writeFile(resolve(root, "changed.md"), "# Changed\n\nWhile the inspection ran.\n");
 
   // The revision the refresh captured is no longer the repository's: nothing is kept.
-  expect(await recordRepositoryKnowledgeLifecycle(root, before.revision, () => undefined)).toBe(
-    "repository_changed",
-  );
+  expect(await recordRepositoryKnowledgeLifecycle(root, before.revision, () => undefined)).toEqual({
+    status: "repository_changed",
+  });
   expect(await readRecordedKnowledgeLifecycle({ root, repository: before })).toBeNull();
 
   const after = await captureTerminalRepositorySnapshot(root);
-  expect(await recordRepositoryKnowledgeLifecycle(root, after.revision, () => undefined)).toBe(
-    "recorded",
-  );
+  expect(await recordRepositoryKnowledgeLifecycle(root, after.revision, () => undefined)).toEqual({
+    status: "recorded",
+  });
   expect(await readRecordedKnowledgeLifecycle({ root, repository: after })).toMatchObject({
     current: true,
   });
@@ -107,7 +119,7 @@ it.each([
       first = false;
     });
     // Not "not_recorded", after which the resident waits an hour before it tries again.
-    expect(outcome).toBe("repository_changed");
+    expect(outcome).toEqual({ status: "repository_changed" });
     expect((await captureTerminalRepositorySnapshot(root)).revision).toBe(revision);
   },
 );
@@ -130,10 +142,41 @@ it("does not call a file changed that it could not look at", async () => {
   const { revision } = await captureTerminalRepositorySnapshot(root);
   try {
     const close = () => chmodSync(folder, 0o000);
-    expect(await recordRepositoryKnowledgeLifecycle(root, revision, close)).toBe("not_recorded");
+    expect(await recordRepositoryKnowledgeLifecycle(root, revision, close)).toMatchObject({
+      status: "not_recorded",
+      code: expect.stringContaining("EACCES") as string,
+    });
   } finally {
     chmodSync(folder, 0o700);
   }
+});
+
+it("names the code of the cause first where the error itself carries none", async () => {
+  const root = await inspectedRepository();
+  const { revision } = await captureTerminalRepositorySnapshot(root);
+  const cause = Object.assign(new Error("refused"), { code: "EACCES" });
+  const wrapped = new Error("The readings were not kept.", { cause });
+  const refuse = () => {
+    throw wrapped;
+  };
+  expect(await recordRepositoryKnowledgeLifecycle(root, revision, refuse)).toEqual({
+    status: "not_recorded",
+    code: `${cause.code}: ${wrapped.message}`,
+  });
+});
+
+it("records nothing, and names the step, where one step could not finish", async () => {
+  const root = await inspectedRepository();
+  // Only the steps read the layout, and its bytes stay as they are from start to end.
+  writeFileSync(resolve(root, LAYOUT), "{");
+  const repository = await captureTerminalRepositorySnapshot(root);
+  expect(
+    await recordRepositoryKnowledgeLifecycle(root, repository.revision, () => undefined),
+  ).toMatchObject({
+    status: "not_recorded",
+    code: expect.stringMatching(/^repository_layout_inspection_failed: ./u) as string,
+  });
+  expect(await readRecordedKnowledgeLifecycle({ root, repository })).toBeNull();
 });
 
 it("lets a gate take the resident's record, whatever a claim cites (ADR-1177)", async () => {
@@ -141,9 +184,9 @@ it("lets a gate take the resident's record, whatever a claim cites (ADR-1177)", 
   await writeClaimOnMissingUnit(root);
   const repository = await captureTerminalRepositorySnapshot(root);
   const { revision } = repository;
-  expect(await recordRepositoryKnowledgeLifecycle(root, revision, () => undefined)).toBe(
-    "recorded",
-  );
+  expect(await recordRepositoryKnowledgeLifecycle(root, revision, () => undefined)).toEqual({
+    status: "recorded",
+  });
   const { issues } = (await readRecordedKnowledgeLifecycle({ root, repository }))!;
   expect(await gates(root)).toEqual({ issues, inspected: false });
 });
@@ -152,7 +195,7 @@ it("inspects again once a verdict on a document's place has arrived (ADR-1177)",
   const root = await inspectedRepository();
   const { revision } = await captureTerminalRepositorySnapshot(root);
   const record = () => recordRepositoryKnowledgeLifecycle(root, revision, () => undefined);
-  expect(await record()).toBe("recorded");
+  expect(await record()).toEqual({ status: "recorded" });
   const before = await gates(root);
   expect(before.inspected).toBe(false);
   expect(before.issues.map(({ code }) => code)).not.toContain("repository_layout_review_required");
@@ -176,8 +219,56 @@ it("records nothing that a verdict arrived during (ADR-1177)", async () => {
     if (first) writeState(root, documentRouteClassificationStatePath, "{}");
     first = false;
   });
-  expect(outcome).toBe("repository_changed");
+  expect(outcome).toEqual({ status: "repository_changed" });
 });
+
+it("records nothing while the store that proves a review's answer cannot be read", async () => {
+  const root = await inspectedRepository();
+  await (await openProjectStorage(root)).close();
+  writeState(
+    root,
+    resolve(resolveProjectPaths(root).knowledgeState, "document-freshness-assessments.json"),
+    keptAnswerAbout("guide.md"),
+  );
+  const repository = await captureTerminalRepositorySnapshot(root);
+  const record = () =>
+    recordRepositoryKnowledgeLifecycle(root, repository.revision, () => undefined);
+  const history = resolveProjectPaths(root).data;
+  chmodSync(history, 0o000);
+  try {
+    expect(await record()).toEqual({
+      status: "not_recorded",
+      code: expect.stringMatching(
+        new RegExp(`^${DOCUMENT_ANSWERS_UNREAD}: [\\w.:-]+$`, "u"),
+      ) as string,
+    });
+    const { issues, advisories } = await inspectTerminalRepositoryKnowledge({ root, repository });
+    expect(issues.map(({ code }) => code)).not.toContain(DOCUMENT_ANSWERS_UNREAD);
+    expect(advisories.map(({ code }) => code)).toContain(DOCUMENT_ANSWERS_UNREAD);
+    expect(await readRecordedKnowledgeLifecycle({ root, repository })).toBeNull();
+  } finally {
+    chmodSync(history, 0o700);
+  }
+  expect(await record()).toEqual({ status: "recorded" });
+});
+
+/** The file of settled answers with one about `path`, as the background keeps it. */
+function keptAnswerAbout(path: string): string {
+  const contract = DOCUMENT_FRESHNESS_ASSESSMENT_CONTRACT;
+  const dependency: DocumentFreshnessDependencyWitness = {
+    ...{ schemaVersion: 1, policyHash: sha256("policy"), verificationContractHash: contract },
+    ...{ referenceDigest: sha256("references"), objects: [], evidence: [] },
+  };
+  const assessment: DocumentFreshnessAssessmentV1 = {
+    ...{ schemaVersion: 1, documentPath: path, documentHash: sha256("document") },
+    ...{ assessedRevision: "a".repeat(40), assessedAt: "2026-12-01T00:00:00.000Z" },
+    ...{ dependency, dependencyDigest: documentFreshnessDependencyDigest(dependency) },
+    ...{ evidenceBundleHash: sha256("evidence"), reviewerIdentity: "reviewer" },
+    ...{ verificationContractHash: contract, outcome: "verified_no_change" },
+  };
+  const record = { receiptHash: sha256(canonicalJson(assessment)), assessment };
+  return JSON.stringify({ schemaVersion: 1, records: [record] });
+}
 
 /** The gates of a declared turn's end, and whether they were inspected for it. */
 async function gates(root: string) {
@@ -270,9 +361,9 @@ it("leaves for attention what it could not store, until a later try stores it (A
   execFileSync("git", [...identity, "commit", "-qm", "docs: start"], { cwd: root });
 
   let edits = 0;
-  /** Edits a file, so that the inspection has something new to store, and runs it. */
+  /** Edits a document, so that an inspection has something new to store, and runs it. */
   const inspectAfterEdit = async (by: "resident" | "command") => {
-    await writeFile(resolve(root, "main.ts"), `export const value = ${(edits += 1)};\n`);
+    await writeFile(resolve(root, "guide.md"), `# Guide\n\nEdit ${(edits += 1)}.\n`);
     const repository = await captureTerminalRepositorySnapshot(root);
     const told: string[] = [];
     const keepReadings = (unstored: readonly { cache: string }[]) =>

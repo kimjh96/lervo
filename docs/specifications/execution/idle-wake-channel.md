@@ -1,7 +1,7 @@
 # Idle wakeups and the event-store wake channel
 
 Status: `active`
-As of: 2026-12-31
+As of: 2027-01-01
 
 Since [ADR-0694](../../decisions/coordination/hosts/0694-retire-the-hub-and-work-on-one-mac.md) no Hub change wait exists: a resident clears any `hub_knowledge_changes_unavailable`, `hub_runtime_changes_unavailable` or `hub_upgrade_required` record an earlier release left, and every wake below is local.
 
@@ -14,11 +14,13 @@ Each failure is prevented, recovered or visible; the test that proves it follows
 - **A writer exits right after committing.** Prevented: the ping is written synchronously before `transact` returns. → `change-channel.test.ts` (a child pings and calls `process.exit(0)`; a child commits through a real `SQLiteEventStore`).
 - **A rolled-back transaction.** Prevented: only a commit pings. → `event-store-change-ping.test.ts` counts the FIFO bytes.
 - **A stopped, slow or full subscriber.** Prevented and visible: writes are non-blocking, EAGAIN means pings wait, others are unaffected, and the stall shows within 30 seconds from the commit-time ring, as [Telling a stalled subscriber](#telling-a-stalled-subscriber) says. → `change-channel.test.ts` (a `SIGSTOP`ped subscriber; an unobserved commit; two racing writer processes).
-- **A crashed subscriber's FIFO.** Recovered: with no reader on this kernel the open fails with ENXIO, and the writer removes the FIFO, its records and its temporary files through a tombstone. → `change-channel.test.ts` (a `SIGKILL`ed child).
+- **A crashed subscriber's FIFO.** Recovered: with no reader on this kernel the open fails with ENXIO, or a write to an end the writer kept open fails with EPIPE, and the writer removes the FIFO, its records and its temporary files through a tombstone. → `change-channel.test.ts` (a `SIGKILL`ed child), `packages/event-store-sqlite/test/change-channel-ping-writers.test.ts` (an end that was kept).
+- **A kept writing end whose FIFO was replaced.** Prevented: an open store keeps the end of each FIFO it pings ([ADR-1212](../../decisions/operations/storage/file-events/1212-keep-a-served-hooks-knowledge-stores-open.md)) and compares the file at the path before each ping, so another FIFO is opened anew. → `change-channel-ping-writers.test.ts`.
 - **Another host, a previous boot, a clock step, a host-name change or an unknown identity.** Recovered or visible: removal needs ENXIO or a free lock from this host's key; a live FIFO with a stepped boot key stays; another key is reported, kept and still pinged. → `change-channel.test.ts`, `process-identity.test.ts`.
 - **A commit that races the subscription.** Prevented: the sources are armed before the first token read. → `change-token-watch.test.ts`.
 - **Coalesced pings.** Prevented: a ping carries no data, each wake reads the token, and the caller reads from its own cursor. → `change-token-watch.test.ts`.
 - **A failed or removed FIFO, or a removed run directory.** Recovered and visible: every check rebuilds the channel and catches up. While it is missing, the subscriber's record raises `event_channel_unavailable`. → `change-channel.test.ts`, `change-token-watch.test.ts`.
+- **A subscriber that cannot write its record.** Visible: inspection reads that record, so the process itself warns with `event_channel_record_unwritten`, the path and the cause, once until a record is written again. The channel still wakes it. → `change-channel.test.ts`.
 - **A writer that does not ping (an older binary).** Recovered and visible: the directory watch wakes the watch and raises `event_channel_writer_without_ping`. → `change-token-watch.test.ts`.
 - **No directory watch, or no source at all.** Visible: `event_channel_detector_unavailable` and the watch's health. → `change-token-watch.test.ts`.
 - **A symlinked, foreign-owned or group-writable run directory.** Prevented and visible: writers never write there, and `event_channel_refused` is raised. → `change-channel.test.ts`, `wake-channel-attention.test.ts`.
@@ -35,7 +37,7 @@ Each failure is prevented, recovered or visible; the test that proves it follows
 Inspection, given the store and outside Node start or stop, reports `event_channel_subscriber_stalled` when a subscriber has not seen an event that was committed over 30 seconds ago (`packages/event-store-sqlite/src/change-channel-inspection.ts`; `apps/cli/src/wake-channel-attention.ts` gives it the store and shows the result). It compares two records:
 
 - **When each recent commit was made** is a ring of the last 64 commits: each one's sequence range, and the writer's clock just before the commit. It is one row of the event database (`store_meta`), and the transaction it times writes it, so racing writers take turns and a commit that fails takes its entry back. An event without an entry is timed by the next later commit, never sooner. → `event-store-change-ping.test.ts`, `change-channel.test.ts` (two racing writer processes). `packages/event-store-sqlite/src/change-channel-commit-times.ts` holds it, and `transact` of `packages/event-store-sqlite/src/event-store.ts` calls it.
-- **The head each subscriber last saw** is in the subscriber's own record. It is written when it changes, at most once in 10 seconds, a third of the 30, so a subscriber that saw a commit at once is written well before it could be called stalled. → `change-channel.test.ts`. `packages/event-store-sqlite/src/change-channel-listener.ts` holds the interval.
+- **The head each subscriber last saw** is in the subscriber's own record. It is written when it changes, at most once in 10 seconds, a third of the 30, so a subscriber that saw a commit at once is written well before it could be called stalled. → `change-channel.test.ts`. `packages/event-store-sqlite/src/change-channel-listener.ts` holds the interval. The subscriber keeps the record open and changes it by one write of the same length (`packages/event-store-sqlite/src/change-channel-held-record.ts`), which reports no change to a file watch; it replaces the file whole when the record is missing, is another file, or has no room ([ADR-1207](../../decisions/operations/storage/file-events/1207-write-a-file-only-when-something-changed-and-keep-a-busy-one-open.md)). → `change-channel-held-record.test.ts`.
 
 Neither is written more often than the check needs. On macOS each changed file wakes the file event service, and after enough wakes that service frees nothing any more until it restarts (`pli_c5218330`). Before, the ring was a file replaced at every commit, and the head was written up to once a second.
 

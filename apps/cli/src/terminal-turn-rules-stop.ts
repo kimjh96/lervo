@@ -1,7 +1,6 @@
 // What a `Stop` does for the turn's rule checks (delivery, "Rules a turn's writes were checked
 // against"): it looks once more for files the turn's shell commands wrote (ADR-0886), then ends
 // the turn's checks, so the observer it launches records them.
-import { openKnowledgeStoreStorage } from "@lervo/project-storage";
 import { sha256, type TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 import { readDeliverableKnowledgeRules } from "@lervo/repository-knowledge-runtime";
 
@@ -19,6 +18,7 @@ import {
 import { resolveTerminalRoots } from "./terminal-roots.js";
 import { appendTurnWriteLine, endTurnRuleChecks } from "./terminal-turn-rules-record.js";
 import { foundWriteLines, uncheckedWriteLine, type TurnWriteLine } from "./terminal-turn-rules.js";
+import { openHookKnowledgeStore } from "./terminal-kept-knowledge-stores.js";
 
 /** How long ending the turn's rule checks may add to a `Stop`. */
 const TURN_RULES_END_MS = 500;
@@ -29,6 +29,8 @@ interface StoppedTurn {
   workingDirectory: string;
   provider: TerminalIntegrationProvider;
   providerSessionId: string;
+  /** When the provider said that the turn ended. */
+  now: Date;
 }
 
 /**
@@ -41,7 +43,7 @@ async function lateWriteLines(
   roots: { evidenceRoot: string; executionRoot: string },
   session: TerminalKnowledgeSession,
 ): Promise<{ lines: (TurnWriteLine | null)[]; paths: string[] }> {
-  const now = new Date();
+  const { now } = turn;
   const line = { adapter: turn.provider, providerSessionId: turn.providerSessionId, now };
   const { unprovenWrites, committedElsewhere } = session;
   const [here, elsewhere] = await Promise.all([
@@ -62,7 +64,7 @@ async function lateWriteLines(
   const counted = new Set(session.writtenPaths);
   const found = [...(here ?? []), ...elsewhere.files].filter(({ path }) => !counted.has(path));
   if (found.length === 0) return { lines: unchecked, paths: [] };
-  const storage = await openKnowledgeStoreStorage(roots.evidenceRoot);
+  const storage = await openHookKnowledgeStore(roots.evidenceRoot);
   try {
     const rules = await readDeliverableKnowledgeRules(
       storage,
@@ -126,7 +128,7 @@ async function countContextWrites(
         calls: [{ kind: "write" }],
         adapter: turn.provider,
         providerSessionId: turn.providerSessionId,
-        now: new Date(),
+        now: turn.now,
       }),
     ],
     paths: [],
@@ -145,6 +147,7 @@ async function countContextWrites(
     turn.provider,
     turn.providerSessionId,
     withWrittenPaths(kept, paths),
+    turn.now,
     subagentKey,
   );
 }
@@ -161,7 +164,7 @@ export async function endTurnRuleChecksAtStop(turn: StoppedTurn): Promise<void> 
     "turn_rules_end",
     async () => {
       const { evidenceRoot } = await resolveTerminalRoots(turn.workingDirectory);
-      await endTurnRuleChecks({ ...turn, evidenceRoot, endedBy: "stop", now: new Date() });
+      await endTurnRuleChecks({ ...turn, evidenceRoot, endedBy: "stop" });
     },
   ).catch(() => undefined);
 }

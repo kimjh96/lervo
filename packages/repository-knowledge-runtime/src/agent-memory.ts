@@ -60,6 +60,7 @@ export {
   type AgentMemoryRecall,
   type RecalledAgentMemory,
 } from "./agent-memory-recall.js";
+export { withheldAgentMemory } from "./agent-memory-withheld.js";
 export { measureAgentMemoryUse, type AgentMemoryUse } from "./agent-memory-use.js";
 export {
   reportAgentMemory,

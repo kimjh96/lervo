@@ -33,14 +33,21 @@ export interface ReservedFreshnessTurn {
   othersWait(): boolean;
 }
 
-export function reservedFreshnessTurn(): ReservedFreshnessTurn {
+export function reservedFreshnessTurn(
+  /** Called once the turn has its observation: what follows asks about it. */
+  observed: () => void = () => undefined,
+): ReservedFreshnessTurn {
   let kept: DocumentFreshnessObservation | undefined;
   const taken = new Set<string>();
   // Until a cycle of the turn has looked, a review left by an earlier turn may stand before others.
   let othersWait = true;
   return {
     async observation(observe, candidates) {
-      if (kept === undefined) return (kept = await observe());
+      if (kept === undefined) {
+        kept = await observe();
+        if (kept !== undefined) observed();
+        return kept;
+      }
       const settled = new Set(
         candidates
           .filter(({ state, documentPath }) => SETTLED.has(state) && taken.has(documentPath))

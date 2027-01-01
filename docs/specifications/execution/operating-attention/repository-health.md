@@ -41,8 +41,10 @@ Only a running resident prepares the projection, and each preparation reads the
 convergence state again from the queue in the event store. A full cycle can wait
 for other repositories longer than its own observation is valid, and the queue
 stays readable meanwhile. The repeated read resumes from the last event it read,
-writes nothing, and keeps the debt counts and the scan time of the last full
-cycle, because only a cycle scans the repository.
+writes nothing, and keeps the scan time of the last full cycle, because only a
+cycle scans the repository. The debt now is therefore unknown, and the newest
+count stands beside it with its time
+([ADR-1213](../../../decisions/knowledge/maintenance/admission/slot/1213-finish-a-convergence-round-after-its-layout-plan-and-write-no-plan-an-agent-declined.md)).
 
 The observation time is when the resident last moved, not when it read the queue.
 Preparation runs on a timer, also while a cycle is stuck, so it proves only that

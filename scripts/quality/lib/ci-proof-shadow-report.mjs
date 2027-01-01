@@ -1,8 +1,8 @@
 // The words of one sweep of the function shadow (ADR-1183, step 3).
 import { VERDICT, countFailures } from "./ci-proof-verdict.mjs";
 
-/** What the step is done by; the roadmap has the conditions. */
-const GOAL = { days: 7, repaired: 100 };
+/** How many repaired failures the step needs; the roadmap has all its conditions. */
+const REPAIRED_GOAL = 100;
 /** How many comparisons of whole runs a report lists; the state keeps them all. */
 const LISTED_WHOLE_RUNS = 4;
 /** Where a person settles what the runs leave undecided, from the repository root. */
@@ -53,8 +53,8 @@ export function shadowReport({ state, countFrom, repository, now, notes }) {
     "Nothing here chooses, skips, or judges a test (ADR-1183, step 3).",
     "",
     ...notes.map((note) => `- ${note}`),
-    `- Counted ${countFrom === null ? "from the first failure" : `from ${countFrom}`}: ${summary.days} of ${GOAL.days} days.`,
-    `- Failures a change repaired: ${marked} of ${GOAL.repaired} marked to run, **${missed.length} missed**, unknown: ${listed(unknown)}. Another ${testEdited} changed the test file itself and are not counted.`,
+    `- Counted ${countFrom === null ? "from the first failure" : `from ${countFrom}`}: ${summary.days} days so far.`,
+    `- Failures a change repaired: ${marked} of ${REPAIRED_GOAL} marked to run, **${missed.length} missed**, unknown: ${listed(unknown)}. Another ${testEdited} changed the test file itself and are not counted.`,
     `- Failures without a known repair that would have been skipped: **${unsettled.length}**. None is counted as a miss, and a person reads each.`,
     `- Failures of unsteady tests, by mark: ${listed(counts.unsteady)}.`,
     `- All ${counts.failures} judged failures, by verdict: ${listed(counts.verdicts)}. Unknown because: ${listed(counts.unknownVerdicts)}. Not run again yet: ${summary.notYetRun}.`,

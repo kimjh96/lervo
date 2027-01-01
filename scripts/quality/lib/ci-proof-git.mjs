@@ -15,6 +15,9 @@ export const gitIn =
       ...options,
     }).trim();
 
+/** What Git may be given from an artifact: the full name of a commit or a tree, and never an option. */
+export const isObjectName = (name) => /^[0-9a-f]{40}$/u.test(name);
+
 const lines = (text) => text.split("\n").filter(Boolean);
 
 /** What Git's own "no" exits with: no such commit, not an ancestor, a merge with conflicts. */

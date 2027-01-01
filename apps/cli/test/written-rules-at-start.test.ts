@@ -221,6 +221,7 @@ describe("the rules for written files at the start that emptied the context (ADR
       workingDirectory: root,
       provider: PROVIDER,
       providerSessionId: SESSION,
+      now: new Date(),
     });
     await observeTerminalKnowledgeDeliveries(root, new Date());
     const checks = await storeEvents(root, "knowledge.turn.rules_checked");

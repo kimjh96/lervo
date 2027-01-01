@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 
 import { describe, it } from "vitest";
 
-import { GitHubCallError } from "../lib/ci-github-rest.mjs";
+import { GitHubCallError, STATUS_DESCRIPTION_LIMIT } from "../lib/ci-github-rest.mjs";
 import { parseRequest, requestDescription } from "../lib/landing-queue.mjs";
 import { withdraw } from "../lib/landing-request.mjs";
 import { requestAndDrive } from "./fixtures/drive-landing.mjs";
@@ -37,7 +37,7 @@ describe("asking for a head to land", () => {
     const double = one();
     const { code, exitCode, logs } = await drive(double);
     assert.deepEqual([code, exitCode], ["landing_landed", 0]);
-    assert.deepEqual(logs, ["landing_waits: #1001 is being verified, 1 asked for."]);
+    assert.deepEqual(logs, ["landing_waits: #1 is being verified, 1 asked for."]);
     assert.equal(double.state.stepStarts, 1);
   });
 
@@ -142,6 +142,124 @@ describe("asking for a head to land", () => {
       throw new TypeError("defect");
     };
     await assert.rejects(drive(broken), /defect/u);
+  });
+
+  describe("when the merge needs workflow text that is on no branch", () => {
+    const textBranches = ({ state }) =>
+      [...state.branches.keys()].filter((name) => name.startsWith("landing-text/"));
+
+    it("writes the merge with its own login, asks again, and deletes its branch at the end", async () => {
+      const double = one({}, { rewrites: (head) => head === "h1" });
+      await double.github.writeStatus("h1", "pending", requestDescription({ review, limit: 2 }));
+      const { code, logs } = await drive(double);
+      assert.equal(code, "landing_landed");
+      assert.match(logs[0], /^landing_workflow_text: merged #1 on landing-text\/1 /u);
+      assert.deepEqual(parseRequest(double.state.statuses.get("h1")), { review, limit: 2 });
+      assert.deepEqual(textBranches(double), []);
+    });
+
+    it("writes it again when another change reached main first", async () => {
+      const double = one({}, { rewrites: (head) => head === "h1" });
+      let looks = 0;
+      const { code, logs } = await drive(double, {
+        sleep: async () => {
+          looks += 1;
+          // The text written for the older main fits no more.
+          if (looks === 1) double.state.main.push("h9");
+          double.finishRuns();
+        },
+      });
+      assert.equal(code, "landing_landed");
+      assert.equal(logs.filter((line) => line.startsWith("landing_workflow_text")).length, 2);
+    });
+
+    it("tells the requester when its login may not write the text either, or it never helps", async () => {
+      const unable = one({}, { rewrites: () => true });
+      const { join } = unable.github;
+      unable.github.join = async (branch, head) =>
+        branch.startsWith("landing-text/") ? { outcome: "workflow_text" } : join(branch, head);
+      const moving = one({}, { rewrites: () => true });
+      const moved = async () => moving.state.main.push("h9");
+      for (const [double, overrides, writes] of [
+        [unable, {}, 0],
+        [moving, { sleep: moved }, 5],
+      ]) {
+        const { code, exitCode, text, logs } = await drive(double, overrides);
+        assert.deepEqual([code, exitCode], ["landing_left_queue", 3]);
+        assert.match(text, /^landing_workflow_text: /u);
+        assert.ok(text.length <= STATUS_DESCRIPTION_LIMIT, text);
+        assert.equal(
+          logs.filter((line) => line.startsWith("landing_workflow_text")).length,
+          writes,
+        );
+        assert.deepEqual(textBranches(double), []);
+      }
+    });
+
+    it("does not ask again for a head that was withdrawn just before the refusal", async () => {
+      const double = one({}, { rewrites: () => true });
+      const { join, writeStatus } = double.github;
+      double.github.join = async (branch, head) => {
+        const answer = await join(branch, head);
+        await withdraw({ github: { ...double.github, writeStatus }, head });
+        return answer;
+      };
+      assert.equal((await drive(double)).code, "landing_left_queue");
+      assert.equal(parseRequest(double.state.statuses.get("h1")), null);
+      assert.deepEqual(textBranches(double), []);
+    });
+
+    it("lands no head that is withdrawn while its text is written", async () => {
+      // A withdrawal right before each call that `land` makes between the refusal and its request.
+      const calls = ["deleteBranch", "mainHead", "createBranch", "join", "writeStatus"];
+      for (const call of calls) {
+        const double = one({}, { rewrites: (head) => head === "h1" });
+        const github = { ...double.github };
+        let writes = false;
+        let withdrawn = false;
+        for (const name of calls)
+          github[name] = async (...values) => {
+            writes ||= name === "deleteBranch" && values[0].startsWith("landing-text/");
+            if (writes && !withdrawn && name === call) {
+              withdrawn = true;
+              await withdraw({ github: double.github, head: "h1" });
+            }
+            return double.github[name](...values);
+          };
+        const { code } = await drive({ ...double, github });
+        assert.equal(withdrawn, true, call);
+        assert.equal(code, "landing_left_queue", call);
+        assert.deepEqual(double.state.main, [], call);
+        assert.equal(parseRequest(double.state.statuses.get("h1")), null, call);
+        assert.deepEqual(textBranches(double), [], call);
+      }
+    });
+
+    it("deletes the branch that a killed command left", async () => {
+      const double = one();
+      await double.github.createBranch("landing-text/1", await double.github.mainHead());
+      assert.equal((await drive(double)).code, "landing_landed");
+      assert.deepEqual(textBranches(double), []);
+    });
+
+    it("goes on waiting when another command asked for the head meanwhile", async () => {
+      const double = one({}, { rewrites: (head) => head === "h1" });
+      const { landingStatus, writeStatus } = double.github;
+      let reads = 0;
+      double.github.landingStatus = async (head) => {
+        const status = await landingStatus(head);
+        // Both commands read the refusal; the other one writes the text and asks first.
+        if (/^landing_workflow_text:/u.test(status?.description ?? "") && ++reads === 1) {
+          await double.github.createBranch("landing-text/1", await double.github.mainHead());
+          await double.github.join("landing-text/1", "h1", "Merge the head");
+          await writeStatus("h1", "pending", requestDescription({ review }), "pull/1");
+        }
+        return status;
+      };
+      const { code, logs } = await drive(double);
+      assert.equal(code, "landing_landed");
+      assert.equal(logs.filter((line) => line.startsWith("landing_workflow_text")).length, 0);
+    });
   });
 
   it("starts the landing step for a withdrawal, which closes the landing at once", async () => {

@@ -1,4 +1,4 @@
-import { access, chmod, mkdtemp, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { access, mkdtemp, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -9,7 +9,6 @@ import { describe, expect, it } from "vitest";
 
 import { runKnowledgeAck, runKnowledgeRules } from "../src/knowledge-store-command.js";
 import { deliverTerminalKnowledge } from "../src/terminal-knowledge-delivery.js";
-import { knowledgeDeliveryStateDirectory } from "../src/terminal-knowledge-session.js";
 import { promptKnowledge } from "../src/terminal-session-knowledge.js";
 import {
   afterFixtureCommit,
@@ -23,6 +22,12 @@ import {
   sideCheckout,
   tool,
 } from "./knowledge-delivery-fixture.js";
+import {
+  allowSessionWrites,
+  REFUSED_WRITE,
+  refuseSessionWrites,
+  SESSION_RECORDS,
+} from "./session-record-fixture.js";
 
 /** What Node calls the failure of a store whose file is no database. */
 const BROKEN_STORE_CODE = "ERR_SQLITE_ERROR";
@@ -190,10 +195,9 @@ describe("knowledge delivery through terminal hooks (ADR-0687)", () => {
       (await tool(root, "Read", { file_path: resolve(root, "apps/a.ts") })).hookSpecificOutput
         ?.additionalContext,
     ).toContain("Split CLI modules");
-    const state = (await knowledgeDeliveryStateDirectory(root, false))!;
     const putBack = await breakStore(root);
-    // The session's file still reads, but no new one can be put in its place.
-    await chmod(state, 0o500);
+    // The session's state still reads, but takes no write.
+    refuseSessionWrites(root, SESSION_RECORDS.deliveryStates);
     let failure: unknown;
     let start: string | undefined;
     try {
@@ -215,13 +219,13 @@ describe("knowledge delivery through terminal hooks (ADR-0687)", () => {
       );
       start = (await sessionStart(root, "compact")).hookSpecificOutput?.additionalContext;
     } finally {
-      await chmod(state, 0o700);
+      allowSessionWrites(root, SESSION_RECORDS.deliveryStates);
       await putBack();
     }
     expect(failure).toBeInstanceOf(AggregateError);
     const [delivery, reset, ...rest] = (failure as AggregateError).errors as unknown[];
     expect(rest).toEqual([]);
-    expect((reset as NodeJS.ErrnoException).code).toBe("EACCES");
+    expect((reset as Error).message).toBe(REFUSED_WRITE);
     expect((delivery as NodeJS.ErrnoException).code).toBe(BROKEN_STORE_CODE);
     expect(start).toContain(
       `Lervo could not deliver knowledge at this start (${BROKEN_STORE_CODE}).`,

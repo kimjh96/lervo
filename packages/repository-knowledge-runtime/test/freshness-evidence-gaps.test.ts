@@ -6,7 +6,7 @@ import {
   lintRepositoryKnowledge,
   MAXIMUM_FRESHNESS_DEPENDENCY_PATHS,
   observeDocumentFreshnessFindings,
-  readDocumentFreshnessAssessments,
+  settledFreshnessAnswers,
   REPOSITORY_KNOWLEDGE_POLICY_PATH,
   sha256,
 } from "@lervo/repository-knowledge";
@@ -392,6 +392,7 @@ describe("the changes of a folder (ADR-1070)", () => {
       finding: await folderFinding(f, "src", "src/part0.ts"),
       content: Buffer.from(await f.read(GUIDE)),
       maximumTokens: 30_000,
+      maximumRequests: 5,
     });
     expect(pages).toHaveLength(1);
     const read = new Set(pages.flatMap((page) => page.changedPaths.map(({ path }) => path)));
@@ -649,7 +650,7 @@ describe("what a judgment is bound to (ADR-1070)", () => {
     await f.plan({ [GUIDE]: { operation: "no_change_needed" } });
     await f.cycle();
     await f.cycle();
-    expect(await readDocumentFreshnessAssessments(f.root)).toHaveLength(1);
+    expect(await settledFreshnessAnswers(f.root)).toHaveLength(1);
     expect(await stale()).toBe(false);
     await f.write(LINKED, "# Linked\n\nNew words.\n");
     expect(await stale()).toBe(true);

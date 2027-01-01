@@ -3,6 +3,7 @@ import { once } from "node:events";
 import {
   access,
   appendFile,
+  cp,
   mkdir,
   readFile,
   rm,
@@ -19,7 +20,7 @@ import { resolveRepositoryCoordinationHome } from "@lervo/project-storage";
 
 import { hostedLaunchRecordsPath, type HostedLaunchRecord } from "../src/hosted-launch-records.js";
 import { boundHostRestingOutput } from "../src/resting-output-host.js";
-import { lookAgain, lookAtLinks, lookAtOutput } from "../src/worktree-use.js";
+import { isGone, lookAgain, lookAtLinks, lookAtOutput } from "../src/worktree-use.js";
 import { claimFixture, git, type ClaimFixture } from "./conversation-claim-fixture.js";
 
 const TAG = "Signature: 8a477f597d28d172789f06886806bc55\n";
@@ -115,6 +116,35 @@ it("clears only marked output, in Lervo's worktrees and those made inside them",
   expect(await stands(own, "lervo-cleared-output")).toBe(false);
 }, 60_000);
 
+it("touches nothing outside registered worktrees, also in a copy that names one as its own", async () => {
+  const { repository, first } = fixture;
+  await output(resolve(first.worktree, "out-marked"), true);
+  const elsewhere = resolve(repository, "../elsewhere");
+  const clone = resolve(elsewhere, "clone");
+  const copy = resolve(elsewhere, "copy");
+  await mkdir(elsewhere);
+  await git(repository, "clone", "-q", repository, clone);
+  await appendFile(resolve(clone, ".git/info/exclude"), "/out*/\n");
+  await output(resolve(clone, "out-marked"), true);
+  await writeFile(resolve(clone, "note.txt"), "only here");
+  // Its `.git` file leads to the Git directory of the worktree it was copied from.
+  await cp(first.worktree, copy, { recursive: true });
+  await writeFile(resolve(copy, "note.txt"), "only here");
+  await output(resolve(elsewhere, "target"), true);
+
+  expect(await boundHostRestingOutput(ALL)).toMatchObject({ cleared: 1, unread: 0, failed: 0 });
+
+  expect(await stands(first.worktree, "out-marked")).toBe(false);
+  for (const kept of [
+    "clone/note.txt",
+    "clone/out-marked/built",
+    "copy/note.txt",
+    "copy/out-marked/built",
+    "target/built",
+  ])
+    expect(await stands(elsewhere, kept), kept).toBe(true);
+}, 60_000);
+
 it("clears built output of a place a process works in, and leaves what was installed there", async () => {
   const { first, second } = fixture;
   for (const { worktree } of [first, second]) {
@@ -196,6 +226,18 @@ it("leaves what a recently used worktree reaches through a link, also the owner'
   await touch(resolve(repository, ".git/index"));
   expect(await boundHostRestingOutput(LATER)).toMatchObject({ cleared: 0, recent: 1 });
   expect(await stands(owner, "out-installed/built")).toBe(true);
+}, 60_000);
+
+it("keeps what is installed beside a worktree that stands and does not read, and says which", async () => {
+  const { owner, user } = await sharing();
+  await writeFile(resolve(user, ".git"), "gitdir: /nowhere\n");
+  const outcome = await boundHostRestingOutput(ALL);
+  expect(outcome.unreadWorktrees).toEqual([{ worktree: user, reason: expect.any(String) }]);
+  expect(await stands(owner, "out-installed/built")).toBe(true);
+
+  expect(await isGone(user)).toBe(false);
+  await rm(user, { recursive: true });
+  expect(await isGone(user)).toBe(true);
 }, 60_000);
 
 it("sees at the second look what a linking worktree did since the first, and a mark that went", async () => {

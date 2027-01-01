@@ -3,11 +3,7 @@
 // carries. Only a session with an agent identity receives memory; the owner's terminal none.
 import { lstat } from "node:fs/promises";
 
-import {
-  openKnowledgeStoreStorage,
-  openProjectStorage,
-  type KnowledgeStoreStorage,
-} from "@lervo/project-storage";
+import { openProjectStorage, type KnowledgeStoreStorage } from "@lervo/project-storage";
 import { readAgentRoleId } from "@lervo/agent-workforce";
 import {
   agentMemoryReaches,
@@ -43,6 +39,7 @@ import {
   type HoldDeliveredMark,
   writeTerminalKnowledgeSession,
 } from "./terminal-knowledge-session.js";
+import { openHookKnowledgeStore } from "./terminal-kept-knowledge-stores.js";
 
 export interface SessionMemory {
   /** The entries that reach the agent, then those a handoff gave this session. */
@@ -268,7 +265,7 @@ export async function deliverPromptMemory(input: {
   now: Date;
 }): Promise<string | null> {
   if (input.agentId === null) return null;
-  const storage = await openKnowledgeStoreStorage(input.evidenceRoot);
+  const storage = await openHookKnowledgeStore(input.evidenceRoot);
   try {
     const seq = storage.events.latestSeq?.();
     if (seq !== undefined) input.opened?.(seq ?? 0);
@@ -332,6 +329,7 @@ export async function deliverPromptMemory(input: {
         input.provider,
         input.providerSessionId,
         { ...current, delivered: { ...current.delivered, ...recalled.deliveredText } },
+        input.now,
       );
     };
     if (input.holdMark === undefined) await mark();

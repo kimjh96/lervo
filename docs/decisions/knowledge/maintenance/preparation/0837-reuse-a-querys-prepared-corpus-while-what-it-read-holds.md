@@ -7,6 +7,7 @@ Amended by: [ADR-0839](0839-keep-a-querys-concept-and-publication-reads-across-e
 Amended by: [ADR-0840](0840-read-the-evidence-window-apart-from-a-querys-scan.md)
 Amended by: [ADR-0906](0906-search-every-current-document.md) (every current document is in the corpus)
 Amended by: [ADR-0988](0988-search-a-stored-inverted-index.md) (field hashing is gone), [ADR-0990](0990-prepare-only-what-an-edit-changed.md) (the edited case), [ADR-1043](1043-observe-a-reuse-checks-files-on-one-thread-beside-git.md) (how the check observes files)
+Amended by: [ADR-1209](following/1209-follow-stored-knowledge-that-moved-in-a-query.md) (a stamp within the racy window stores a corpus that reads that file again, and stored knowledge that moved is followed)
 Related: [ADR-0829](0829-reuse-an-unchanged-files-reading-across-query-processes.md), [ADR-0835](0835-walk-a-querys-repository-concurrently-in-recorded-order.md)
 
 ## Context
@@ -33,7 +34,7 @@ Only then are the entries read. An entry the witness names but the store lost ma
 
 ### Reads beyond the walk are observed before they are read
 
-`QueryReadRecorder` in `packages/repository-knowledge/src/query-read-observation.ts` lists and stamps the stored-knowledge roots before preparation reads them, and each publication outside the walk before it is read. A write after an observation therefore changes the next check instead of hiding behind it. A stamp within the racy window of its observation, or an entry that could not be observed, makes the record inexact, and an inexact record stores no corpus. The time of each observation is taken before its stat is asked for, from a clock the caller passes in, so a write that lands while the stat is pending still counts as recent.
+`packages/repository-knowledge/src/query-corpus-preparation.ts` prepares the corpus and keeps to this order. `QueryReadRecorder` in `packages/repository-knowledge/src/query-read-observation.ts` lists and stamps the stored-knowledge roots before preparation reads them, and each publication outside the walk before it is read. A write after an observation therefore changes the next check instead of hiding behind it. A stamp within the racy window of its observation, or an entry that could not be observed, makes the record inexact, and an inexact record stores no corpus. The time of each observation is taken before its stat is asked for, from a clock the caller passes in, so a write that lands while the stat is pending still counts as recent.
 
 ### The reuse check and a fresh scan share one observation
 

@@ -13,6 +13,7 @@ import { landingGitHub } from "./landing-github.mjs";
 import { landingOutcome } from "./landing-notices.mjs";
 import { rejoin } from "./landing-rejoin.mjs";
 import { landingTurns, withdraw } from "./landing-request.mjs";
+import { gitPort } from "./main-red-marker.mjs";
 
 const OPTIONS = Object.fromEntries(
   ["pull-request", "head", "review", "urgent", "landing", "cause"].map((name) => [
@@ -51,6 +52,7 @@ export function landingDriver({ checkout, log }) {
   const github = landingGitHub({
     api: retryTransient(githubApi({ token: gh("auth", "token") })),
     repository,
+    git: gitPort(checkout),
   });
   const turns = landingTurns({
     github,

@@ -8,6 +8,16 @@ const MENTION_SIGN = "@";
 /** Whether a turn mentions nobody, so it goes to the lead without a question to the core. */
 export const goesToLead = (text: string): boolean => !text.includes(MENTION_SIGN);
 
+/** Stands for the lead where no agent leads, so it names no agent the core can answer. */
+const NO_AGENT = "session";
+
+/**
+ * Who a turn that mentions nobody goes to: the lead, or the conversation's own session when work
+ * started without an agent, as after a Product Owner that could not be hired. That session takes
+ * the lead's place wherever a turn is routed, so the agents the turn mentions still get it.
+ */
+export const leadOr = (agentId: string | null): string => agentId ?? NO_AGENT;
+
 /**
  * The agents the turn mentions, by the core's `room.route`. A turn that goes to the lead (`goesToLead`)
  * waits for no answer of the core's.

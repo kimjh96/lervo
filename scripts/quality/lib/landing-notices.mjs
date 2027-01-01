@@ -1,6 +1,7 @@
 // What the landing queue tells a requester (ADR-1047): each outcome's fixed code first, then what
 // happened and what to do next. Outcomes also carry the exit code of `landing.mjs`.
 import { MAIN_BRANCH } from "./ci-main-moved.mjs";
+import { CONFLICTING } from "./landing-merge-state.mjs";
 import { RUN_ATTEMPTS_LIMIT, SILENCE_LIMIT_HOURS } from "./landing-verdict.mjs";
 
 /** The exit codes of `landing.mjs`. */
@@ -42,6 +43,12 @@ const OUTCOMES = {
     code: "landing_head_moved",
     exitCode: EXIT.refused,
     text: ({ number, now }) => `#${number} is on ${now}. Ask for that head once it is approved.`,
+  },
+  releaseUntagged: {
+    code: "landing_release_untagged",
+    exitCode: EXIT.refused,
+    text: ({ number, head }) =>
+      `No release tag names ${head}, so #${number} may not merge yet. Tag it from its pull request first, then ask again.`,
   },
   notApproved: {
     code: "landing_not_approved",
@@ -146,29 +153,40 @@ const ENDED_WITHOUT_PASS = {
   checksSilent: () => `no check moved for ${SILENCE_LIMIT_HOURS} hours`,
 };
 
+/** The code of a head whose merge needs workflow text that only a person's login may write. */
+export const LEFT_FOR_WORKFLOW_TEXT = "landing_workflow_text";
+
 /** Why a head left the queue, as its commit status says it. */
 const LEFT_QUEUE = {
   withdrawn: () => `${OUTCOMES.withdrawn.code}: ask again to land this head.`,
-  checksFailed: ({ number, runUrl }) =>
-    `landing_checks_failed: failed alone in #${number}. Fix it and ask again. ${runUrl}`,
-  jobTimedOut: ({ number, job }) =>
-    `landing_job_timed_out: "${job}" ran out of time in #${number}. Read the job, then ask again.`,
+  checksFailed: ({ runUrl }) =>
+    `landing_checks_failed: failed alone on ${MAIN_BRANCH}. Fix it and ask again. ${runUrl}`,
+  jobTimedOut: ({ runId, job }) =>
+    `landing_job_timed_out: "${job}" ran out of time in run ${runId}. Read the job, then ask again.`,
   requiredCheckFailed: ({ number, name }) =>
     `landing_required_check_failed: "${name}" failed alone in #${number}. Fix it and ask again.`,
-  checksStopped: ({ number, runUrl }) =>
-    `landing_checks_stopped: #${number} stopped ${RUN_ATTEMPTS_LIMIT} times without a verdict. Ask again. ${runUrl}`,
-  checksSilent: ({ number }) =>
-    `landing_checks_silent: no check of #${number} moved for ${SILENCE_LIMIT_HOURS} hours. Read its checks, then ask again.`,
+  checksStopped: ({ runUrl }) =>
+    `landing_checks_stopped: stopped ${RUN_ATTEMPTS_LIMIT} times without a verdict. Ask again. ${runUrl}`,
+  checksSilent: () =>
+    `landing_checks_silent: no check of its landing moved for ${SILENCE_LIMIT_HOURS} hours. Read the Landing runs, then ask again.`,
   headNotPassed: ({ reason, values }) =>
     `landing_head_not_passed: ${ENDED_WITHOUT_PASS[reason](values)} on this head. Read its checks, then ask again.`,
   mergeRefused: ({ number, status }) =>
     `landing_merge_refused: GitHub does not merge #${number}, which passed (HTTP ${status}). Read its Landing run.`,
-  mainUnverified: ({ number }) =>
-    `landing_main_unverified: #${number} failed, and no run says whether ${MAIN_BRANCH} was the cause. Ask again.`,
+  mainUnverified: ({ runId }) =>
+    `landing_main_unverified: run ${runId} failed, and no run says whether ${MAIN_BRANCH} was the cause. Ask again.`,
   joinRefused: ({ status }) =>
     `landing_join_refused: GitHub did not merge this head (HTTP ${status}). Check it and the scopes of \`gh\`, then ask again.`,
+  workflowText: () =>
+    `${LEFT_FOR_WORKFLOW_TEXT}: the merge needs a login that may write workflow files. Ask again with \`land\`, which makes it.`,
   mergeChanged: () =>
     `landing_merge_changed: GitHub did not keep Git's merge of this head as it is. Merge ${MAIN_BRANCH} into it, then ask again.`,
+  releaseUntagged: () =>
+    `${OUTCOMES.releaseUntagged.code}: no release tag names this head. Tag it first, then ask again.`,
+  releaseConflicts: () =>
+    `landing_release_conflicts: merge ${MAIN_BRANCH} into it, then merge it by hand when no landing is open.`,
+  conflictsWithHead: ({ number }) =>
+    `landing_conflicts_with_head: conflicts with ${number === undefined ? "heads" : `#${number}`} now landing. Merge ${number === undefined ? "them" : "it"} into this one, or wait for ${MAIN_BRANCH}, then ask again.`,
   conflictsWithMain: () =>
     `landing_conflicts_with_main: merge ${MAIN_BRANCH} into the pull request, then ask again.`,
 };
@@ -207,9 +225,31 @@ export const headWaitsLine = ({ number, cause }) =>
 export const mergeRefusedLine = ({ landing, cause }) =>
   `landing_merge_refused: GitHub did not merge #${landing}. ${cause}`;
 
+const ownMergeCause = ({ refusal, mergeState }) => {
+  if (refusal) return refusal;
+  return mergeState === CONFLICTING
+    ? "GitHub calls it a conflict"
+    : `Its merge state is ${mergeState}`;
+};
+
+/**
+ * The log line of a verified head whose own pull request GitHub does not merge: what GitHub answered
+ * as its `refusal`, or the `mergeState` that kept the landing from asking.
+ */
+export const ownMergeRefusedLine = ({ number, ...why }) =>
+  `landing_own_merge_refused: #${number} passed, but GitHub does not merge it. ${ownMergeCause(why)}. The landing opens a pull request of its own.`;
+
 /** The log line of a look at the queue: its open `landing` and how many heads are `waiting`. */
 export const waitsLine = ({ landing, waiting }) =>
   `landing_waits: ${landing ? `#${landing} is being verified` : "no landing is open"}, ${waiting} asked for.`;
+
+/** The log line of a look at a release that waits for the open `landing`, or for GitHub to allow it. */
+export const releaseWaitsLine = ({ number, landing, mergeState }) =>
+  `landing_release_waits: #${number} merges ${landing ? `when #${landing} has ended` : "at the next step"}. Its merge state is ${mergeState}.`;
+
+/** The log line of merged workflow text that `land` put on `branch`, after which it asked again. */
+export const workflowTextLine = ({ number, branch }) =>
+  `${LEFT_FOR_WORKFLOW_TEXT}: merged #${number} on ${branch} for the landing step, and asked again.`;
 
 /** The log line of a look GitHub did not answer. */
 export const failedLookLine = (cause) =>

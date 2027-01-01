@@ -41,6 +41,7 @@ const CACHES: Record<PreparationCacheName, true> = {
   "author-histories": true,
   "document-revisions": true,
   "staleness-judgments": true,
+  "question-answers": true,
   "document-facts": true,
   "concept-files": true,
 };

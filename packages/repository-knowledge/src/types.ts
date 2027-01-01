@@ -370,6 +370,11 @@ export interface KnowledgeLintResult {
   issues: KnowledgeLintIssue[];
   /** Per-file caches this lint could not store, each with its reason; absent when none failed. */
   unstoredPreparationCaches?: UnstoredPreparationCache[];
+  /**
+   * Whether every output of a generation is as it was written, one of other sources included.
+   * Absent unless it was asked: a lint judges only the outputs of the present sources.
+   */
+  generatedOutputsHold?: boolean;
   /** Document staleness coverage; absent when staleness was not evaluated for this lint. */
   documentStaleness?: {
     coverage: RepositoryKnowledgeScan["coverage"];
@@ -471,6 +476,7 @@ export type PreparationCacheName =
   | "author-histories"
   | "document-revisions"
   | "staleness-judgments"
+  | "question-answers"
   | "document-facts"
   | "concept-files";
 
@@ -567,6 +573,8 @@ export class RepositoryKnowledgeError extends Error {
       | "knowledge_recovery_not_found"
       | "knowledge_recovery_busy"
       | "knowledge_recovery_invalid"
+      /** A write that recovery could not settle after a crash; nothing was written. */
+      | "knowledge_journal_unrecoverable"
       | "knowledge_materialization_busy"
       | "knowledge_materialization_wait_expired"
       | "knowledge_source_gate_invalid"

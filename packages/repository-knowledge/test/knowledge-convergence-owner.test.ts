@@ -616,6 +616,42 @@ it("finishes its round of stages while another repository waits, and gives way b
   }
 });
 
+/** Assessment first makes the repository ready for itself, as an applied layout plan does. */
+function readiesFirst(f: Awaited<ReturnType<typeof fixture>>) {
+  const runStage = f.host.runStage;
+  let ready = false;
+  f.host.runStage = async (stage, input, assertLease) => {
+    // A stage that runs again replaces its receipt.
+    const receipts = input.receipts.filter((receipt) => receipt.stage !== stage);
+    const result = await runStage(stage, { ...input, receipts }, assertLease);
+    if (ready || stage !== "assessment") return result;
+    ready = true;
+    return { ...result, nextStage: "assessment", madeReady: true };
+  };
+}
+
+it("assesses in the turn that made the repository ready, while another repository waits (ADR-1213)", async () => {
+  const f = await fixture();
+  try {
+    readiesFirst(f);
+    await turnOf(f, { shouldYield: () => true });
+    expect(f.calls).toEqual(["assessment", ...knowledgeConvergenceStages]);
+  } finally {
+    f.events.close();
+  }
+});
+
+it("still stops for an upgrade after it made the repository ready (ADR-1213)", async () => {
+  const f = await fixture();
+  try {
+    readiesFirst(f);
+    await turnOf(f, { shouldStop: () => f.calls.length > 0 });
+    expect(f.calls).toEqual(["assessment"]);
+  } finally {
+    f.events.close();
+  }
+});
+
 it("gives way before a second stage while two obligations are queued (ADR-0901)", async () => {
   const f = await fixture();
   // Two processes that each read the history before the other wrote leave both obligations open.
@@ -794,6 +830,42 @@ it("reports the settled stage with the debt unknown when the closing scan is aba
       throw gaveWay;
     };
     await expect(turn()).rejects.toBe(gaveWay);
+  } finally {
+    f.events.close();
+  }
+});
+
+it("names the count that opened a turn as the last one when its closing scan is abandoned", async () => {
+  const f = await fixture();
+  const gaveWay = new Error("the scan gave way");
+  const discover = f.host.discover;
+  const turn = (at: string, normalization: number, closes: boolean) => {
+    let scans = 0;
+    f.host.discover = async () => {
+      if (++scans > 1 && !closes) throw gaveWay;
+      const baseline = await discover();
+      return { ...baseline, debtCounts: { ...baseline.debtCounts, normalization } };
+    };
+    return processKnowledgeConvergence({
+      ...f,
+      workerId: "worker",
+      maximumStages: 1,
+      writableEventSchemaVersion: 4,
+      now: () => new Date(at),
+      scanAbandoned: (error) => error === gaveWay,
+    });
+  };
+  try {
+    // One obligation through three turns: it was opened with 10, and the second turn closed at 7.
+    await turn("2027-01-01T01:00:00.000Z", 10, true);
+    await turn("2027-01-01T02:00:00.000Z", 7, true);
+    expect(await turn("2027-01-01T03:00:00.000Z", 5, false)).toMatchObject({
+      debtCounts: null,
+      lastCountedDebt: {
+        countedAt: "2027-01-01T03:00:00.000Z",
+        debtCounts: { normalization: 5 },
+      },
+    });
   } finally {
     f.events.close();
   }

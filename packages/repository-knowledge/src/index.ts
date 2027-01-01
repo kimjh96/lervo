@@ -208,7 +208,8 @@ export {
   RecentExecutionEventProjection,
 } from "./recent-execution-event-source.js";
 export * from "./git-revision-source.js";
-export { EvidenceWhenCited } from "./evidence-when-cited.js";
+export { heldByEvidenceIndex } from "./cited-evidence-index.js";
+export { type CitedEvidenceReads, EvidenceWhenCited } from "./evidence-when-cited.js";
 export * from "./impact.js";
 export * from "./incremental-reconciliation.js";
 export * from "./instruction-bootstrap.js";
@@ -238,6 +239,12 @@ export * from "./knowledge-build-state.js";
 export * from "./lint-query.js";
 export { withKeptGitHistory } from "./lint-git-history.js";
 export { recordedJudgmentsDigest } from "./recorded-judgments.js";
+export {
+  answerApartFromCode,
+  answerStandsApartFromCode,
+  revisionApartFromCode,
+  type AnswerApartFromCode,
+} from "./answer-apart-from-code.js";
 export { generatedKnowledgeDigest } from "./generated-knowledge-stamps.js";
 export { unrevisedScanInputsDigest } from "./unrevised-scan-inputs.js";
 export type { LintPreparationCache } from "./lint-scan.js";
@@ -256,6 +263,7 @@ export {
   documentDriftAttentionIssues,
   type DocumentDriftAttentionIssue,
 } from "./document-drift-attention.js";
+export { DOCUMENT_ANSWERS_UNREAD } from "./document-drift-lint.js";
 export type { DocumentStalenessFinding } from "./document-staleness-judgment.js";
 export type { DocumentStalenessReport } from "./document-staleness-evaluation.js";
 export {
@@ -276,8 +284,11 @@ export {
   answeredCodeNames,
   answeredQuestions,
   provenFreshnessAnswer,
-  readDocumentFreshnessAssessments,
+  readSettledFreshnessAnswers,
+  settledFreshnessAnswers,
+  SettledAnswersUnreadError,
   storeDocumentFreshnessAssessment,
+  type SettledFreshnessAnswer,
 } from "./document-freshness-assessment-store.js";
 export {
   documentFreshnessAssessmentEventId,
@@ -333,6 +344,7 @@ export { documentFreshnessWritingContract } from "./document-freshness-checks.js
 export { documentFreshnessSelectedOutput } from "./document-freshness-output.js";
 export {
   documentFreshnessGenerationInstruction,
+  documentFreshnessFileListingInstruction,
   documentFreshnessListingInstruction,
   documentFreshnessResponseContract,
   type DocumentFreshnessEvidenceCitation,
@@ -478,6 +490,7 @@ export type { WorkstreamChange } from "./workstream-revision.js";
 export * from "./workstream-revision-plan.js";
 export * from "./knowledge-convergence-contract.js";
 export * from "./knowledge-convergence-owner.js";
+export { uncountedConvergenceStatus } from "./knowledge-convergence-status.js";
 export * from "./knowledge-convergence-artifact.js";
 export {
   KNOWLEDGE_STAGE_FAILURE_EVALUATION_CONTRACT,

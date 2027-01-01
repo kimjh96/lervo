@@ -7,15 +7,16 @@ import { resolve } from "node:path";
 import { expect, it, vi } from "vitest";
 
 import base from "../../../vitest.config.ts";
-import ciConfiguration from "../ci-vitest.config.mjs";
+import { PROOF_RECORDING_SWITCH } from "../lib/ci-proof-record.mjs";
+import { CI_TEST_LEDGER_DIRECTORY } from "../lib/ci-test-ledger-artifacts.mjs";
 import { ciTestLedgerConfiguration } from "../lib/ci-test-ledger-configuration.mjs";
 import CiTestLedgerReporter from "../lib/ci-test-ledger-reporter.mjs";
-import CiTestSequencer from "../lib/ci-test-sequencer.mjs";
 
 const root = resolve(import.meta.dirname, "../../..");
 /** A nested Vitest starts a process of its own, which takes longer than one test's deadline. */
 const NESTED_VITEST_TIMEOUT_MS = 60_000;
 const fixture = "scripts/quality/test/fixtures/ci-test-ledger-sample.fixture.mjs";
+const setupFixture = "scripts/quality/test/fixtures/ci-test-setup-reads.fixture.mjs";
 
 /** The environment of a CI shard, without any recorder of an enclosing run. */
 function shardEnvironment(directory) {
@@ -40,7 +41,8 @@ it(
       await writeFile(
         configuration,
         `import { ciTestLedgerConfiguration } from ${JSON.stringify(library)};
-export default { root: ${JSON.stringify(root)}, cacheDir: ${JSON.stringify(resolve(scratch, "cache"))}, test: { include: [${JSON.stringify(fixture)}], ...ciTestLedgerConfiguration() } };
+const ledger = ciTestLedgerConfiguration();
+export default { root: ${JSON.stringify(root)}, cacheDir: ${JSON.stringify(resolve(scratch, "cache"))}, test: { include: [${JSON.stringify(fixture)}], ...ledger, globalSetup: [${JSON.stringify(resolve(root, setupFixture))}, ...ledger.globalSetup] } };
 `,
       );
       const run = spawnSync(
@@ -78,6 +80,18 @@ export default { root: ${JSON.stringify(root)}, cacheDir: ${JSON.stringify(resol
       expect(file.processes.complete).toBeGreaterThanOrEqual(2);
       expect(file.uncacheableReasons).not.toContain("module_graph_unavailable");
       expect(file.uncacheableReasons).not.toContain("unobserved_child");
+      // The global setup ran in Vitest's own process: its files, what they import, and what they read
+      // stand apart, and nothing that Vitest read for the tests afterwards is among them.
+      const setup = ledger.setup.read.map((index) => ledger.paths[index]);
+      expect(setup).toEqual(
+        expect.arrayContaining([
+          setupFixture,
+          "scripts/quality/lib/generated-text.mjs",
+          "scripts/quality/ci-proof-settlements.json",
+        ]),
+      );
+      expect(setup).not.toContain(fixture);
+      expect(inputs).not.toContain("scripts/quality/ci-proof-settlements.json");
       // While the run went on, the reporter kept what a cancelled shard's salvage needs: the start
       // with the same G, and one result line per finished file.
       const start = JSON.parse(await readFile(resolve(scratch, "ledger/start.json"), "utf8"));
@@ -95,12 +109,53 @@ export default { root: ${JSON.stringify(root)}, cacheDir: ${JSON.stringify(resol
   },
 );
 
+it(
+  "marks the ledger of a run that failed although every test passed",
+  { timeout: NESTED_VITEST_TIMEOUT_MS },
+  async () => {
+    const scratch = await mkdtemp(resolve(tmpdir(), "lervo-ci-ledger-unnamed-"));
+    try {
+      const test = resolve(scratch, "rejected.test.mjs");
+      await writeFile(
+        test,
+        `import { expect, it } from "vitest";
+it("passes and leaves a rejected promise", () => {
+  void Promise.reject(new Error("late"));
+  expect(1).toBe(1);
+});
+`,
+      );
+      const configuration = resolve(scratch, "vitest.config.mjs");
+      const library = new URL("../lib/ci-test-ledger-configuration.mjs", import.meta.url).href;
+      await writeFile(
+        configuration,
+        `import { ciTestLedgerConfiguration } from ${JSON.stringify(library)};
+export default { root: ${JSON.stringify(root)}, cacheDir: ${JSON.stringify(resolve(scratch, "cache"))}, server: { fs: { strict: false } }, resolve: { alias: { vitest: ${JSON.stringify(resolve(root, "node_modules/vitest"))} } }, test: { dir: ${JSON.stringify(scratch)}, include: ["**/rejected.test.mjs"], ...ciTestLedgerConfiguration() } };
+`,
+      );
+      const run = spawnSync(
+        process.execPath,
+        [resolve(root, "node_modules/vitest/vitest.mjs"), "run", "--config", configuration],
+        { cwd: scratch, env: shardEnvironment(resolve(scratch, "ledger")), encoding: "utf8" },
+      );
+      expect(run.status, `${run.stdout}\n${run.stderr}`).toBe(1);
+      const ledger = JSON.parse(
+        await readFile(resolve(scratch, "ledger/ledger/ledger-shard-1-of-1.json"), "utf8"),
+      );
+      expect(ledger.files.map(({ result }) => result)).toEqual(["passed"]);
+      expect(ledger.unnamedFailure).toBe(true);
+    } finally {
+      await rm(scratch, { recursive: true, force: true });
+    }
+  },
+);
+
 it("never fails the run when the ledger cannot be written", async () => {
   const write = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
   try {
     const reporter = new CiTestLedgerReporter({ directory: "/dev/null/lervo-ci-test-ledger" });
     reporter.onInit({ config: { root, setupFiles: [], globalSetup: [] } });
-    await expect(reporter.onTestRunEnd([])).resolves.toBeUndefined();
+    await expect(reporter.onTestRunEnd([], [], "passed")).resolves.toBeUndefined();
     expect(write).toHaveBeenCalledWith(expect.stringMatching(/^CI test ledger not written: /u));
   } finally {
     write.mockRestore();
@@ -108,7 +163,7 @@ it("never fails the run when the ledger cannot be written", async () => {
   expect(existsSync("/dev/null/lervo-ci-test-ledger")).toBe(false);
 });
 
-it("says by its code that the trees were not compared, and goes on", async () => {
+it("says by its codes that the trees were not compared and the setup not recorded, and goes on", async () => {
   const write = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
   try {
     const reporter = new CiTestLedgerReporter({ directory: "/dev/null/lervo-ci-test-ledger" });
@@ -118,6 +173,8 @@ it("says by its code that the trees were not compared, and goes on", async () =>
     });
     await expect(reporter.onTestRunStart()).resolves.toBeUndefined();
     expect(write).toHaveBeenCalledWith(expect.stringMatching(/^ci_test_trees_not_compared: /u));
+    // This process is a test's worker, or has no recorder: neither runs a global setup.
+    expect(write).toHaveBeenCalledWith(expect.stringMatching(/^ci_test_setup_not_recorded: /u));
   } finally {
     write.mockRestore();
   }
@@ -168,12 +225,40 @@ it(
   },
 );
 
-it("leaves test selection, setup and placement of the CI configuration unchanged", () => {
-  expect(ciConfiguration.test.include).toEqual(base.test.include);
-  expect(ciConfiguration.test.globalSetup).toEqual(base.test.globalSetup);
-  expect(ciConfiguration.test.setupFiles.slice(0, base.test.setupFiles.length)).toEqual(
-    base.test.setupFiles,
-  );
-  expect(ciConfiguration.test.sequence.sequencer).toBe(CiTestSequencer);
-  expect(ciConfiguration.test.shard).toBeUndefined();
-});
+/** What each run adds to the setup files, by whether it records functions: first, and last. */
+const added = {
+  off: { first: [], last: ["ci-test-input-binding.mjs"] },
+  on: { first: ["ci-proof-recorder.mjs"], last: ["ci-test-input-binding.mjs"] },
+};
+
+// The configuration reads its switches when it loads, so each run's is loaded anew. Only whole runs
+// of `main` record functions; a pull request checks that configuration here too.
+it.each(Object.entries(added))(
+  "leaves test selection, setup and placement as they are with the function record %s",
+  async (recording, { first, last }) => {
+    vi.resetModules();
+    vi.stubEnv(CI_TEST_LEDGER_DIRECTORY, "/ledger");
+    vi.stubEnv("LERVO_CI_TEST_LEDGER", "");
+    vi.stubEnv("LERVO_CI_TEST_UNITS", undefined);
+    vi.stubEnv(PROOF_RECORDING_SWITCH, recording);
+    try {
+      const { default: configuration } = await import("../ci-vitest.config.mjs");
+      const { default: sequencer } = await import("../lib/ci-test-sequencer.mjs");
+      const library = (name) => resolve(root, "scripts/quality/lib", name);
+      expect(configuration.test.include).toEqual(base.test.include);
+      expect(configuration.test.globalSetup).toEqual([
+        ...base.test.globalSetup,
+        library("ci-test-setup-record.mjs"),
+      ]);
+      expect(configuration.test.setupFiles).toEqual([
+        ...first.map(library),
+        ...base.test.setupFiles,
+        ...last.map(library),
+      ]);
+      expect(configuration.test.sequence.sequencer).toBe(sequencer);
+      expect(configuration.test.shard).toBeUndefined();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  },
+);

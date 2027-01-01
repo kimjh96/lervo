@@ -13,10 +13,11 @@ import {
 import {
   removeRecord,
   stalledRecordPath,
+  subscriberRecord,
   subscriberRecordPath,
-  writeSubscriberRecord,
   type EventStoreChannelIssue,
 } from "./change-channel-state.js";
+import { heldRecord } from "./change-channel-held-record.js";
 import { sweepDeadChannels } from "./change-channel-inspection.js";
 import { observationWriter, type EventStoreChannelListener } from "./change-channel-listener.js";
 import { listenWindows } from "./change-channel-windows.js";
@@ -64,6 +65,15 @@ export function listenEventStoreChanges(
     : listenUnix(databasePath, onPing, onUnavailable, options.mkfifo ?? MKFIFO);
 }
 
+/** Inspection reads the record itself, so a record that is not written is said by the process. */
+function warnRecordUnwritten(path: string, error: unknown): void {
+  const issue: EventStoreChannelIssue = {
+    code: "event_channel_record_unwritten",
+    detail: `The channel record ${path} could not be written: ${String(error)}.`,
+  };
+  process.emitWarning(issue.detail, { type: "EventStoreChannelWarning", code: issue.code });
+}
+
 function listenUnix(
   databasePath: string,
   onPing: () => void,
@@ -81,13 +91,24 @@ function listenUnix(
   let channelIssue: EventStoreChannelIssue | null = null;
   let watchIssues: readonly EventStoreChannelIssue[] = [];
   let observed: { seq: number; at: number } | undefined;
-  const record = () =>
-    writeSubscriberRecord(
-      location.records,
-      id,
-      [...(channelIssue === null ? [] : [channelIssue]), ...watchIssues],
-      observed,
-    );
+  const ownRecord = heldRecord(subscriberRecordPath(location.records, id));
+  let recordWritten = true;
+  const record = (): void => {
+    try {
+      ownRecord.write(
+        subscriberRecord(
+          id,
+          [...(channelIssue === null ? [] : [channelIssue]), ...watchIssues],
+          observed,
+        ),
+      );
+      recordWritten = true;
+    } catch (error) {
+      // The channel still wakes its process, so the loss is said once, until a record is written.
+      if (recordWritten) warnRecordUnwritten(subscriberRecordPath(location.records, id), error);
+      recordWritten = false;
+    }
+  };
   const stalled = stalledRecordPath(location.records, id);
   const observer = observationWriter((next) => {
     observed = next;
@@ -161,6 +182,7 @@ function listenUnix(
       readDescriptor = null;
       removeRecord(path);
       removeRecord(subscriberRecordPath(location.records, id));
+      ownRecord.close();
     },
     verify: () => {
       if (closed) return false;

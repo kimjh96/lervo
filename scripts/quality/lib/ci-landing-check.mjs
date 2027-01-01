@@ -28,9 +28,14 @@ export const landingAsPullRequest = ({ ref, head, main }) => ({
   pull_request: { base: { sha: main }, head: { sha: head, ref: ref.slice(BRANCH_REF.length) } },
 });
 
-/** The checks of the landing whose branch is at `head`, newest first. */
-export const landingChecks = (api, repository, head) =>
-  headRuns(api, repository, CODE_QUALITY_WORKFLOW, head, LANDING_CHECK_EVENT);
+/**
+ * The checks of the landing whose branch is at `head`, newest first. A branch that a cut off step left
+ * before it joined a head is still at a commit of `main`, whose own check is dispatched too.
+ */
+export const landingChecks = async (api, repository, head) =>
+  (await headRuns(api, repository, CODE_QUALITY_WORKFLOW, head, LANDING_CHECK_EVENT)).filter(
+    isLandingCheck,
+  );
 
 /** Starts the check of the landing on `branch`, whose commit `head` was joined on `main`. */
 export const startLandingCheck = ({ api, repository, branch, head, main, sleep }) =>

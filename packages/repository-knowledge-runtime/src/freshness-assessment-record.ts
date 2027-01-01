@@ -1,6 +1,7 @@
 import {
   canonicalJson,
   DOCUMENT_FRESHNESS_EVIDENCE_CONTRACT,
+  SettledAnswersUnreadError,
   storeDocumentFreshnessAssessment,
   type DocumentFreshnessAssessmentV1,
 } from "@lervo/repository-knowledge";
@@ -11,7 +12,8 @@ import { appendFreshnessMaintenanceEvent } from "./freshness-maintenance-events.
 /**
  * Keeps an answer (ADR-0494): its receipt, the event that proves the receipt, then the answer the
  * readers find by its document. Returns the receipt's hash, or null when this store may not record
- * the event yet. The same answer kept twice has one receipt and one event.
+ * the event yet or the answers kept beside it could not be read, which an observation then reports
+ * (ADR-1117). The same answer kept twice has one receipt and one event.
  */
 export async function recordFreshnessAssessment(input: {
   storage: FreshnessGenerationContext["storage"];
@@ -35,9 +37,15 @@ export async function recordFreshnessAssessment(input: {
     },
   });
   if (!recorded) return null;
-  await storeDocumentFreshnessAssessment(storage.paths.repositoryRoot, {
-    receiptHash: receipt.contentHash,
-    assessment,
-  });
-  return receipt.contentHash;
+  const { contentHash: receiptHash } = receipt;
+  try {
+    await storeDocumentFreshnessAssessment(storage.paths.repositoryRoot, {
+      receiptHash,
+      assessment,
+    });
+  } catch (error) {
+    if (error instanceof SettledAnswersUnreadError) return null;
+    throw error;
+  }
+  return receiptHash;
 }

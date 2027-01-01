@@ -689,6 +689,7 @@ describe("a write in a session with subagents (ADR-0941)", () => {
         "claude",
         environment.CLAUDE_CODE_SESSION_ID!,
         { ...EMPTY_TERMINAL_KNOWLEDGE_SESSION, delivered: context === given ? holding : {} },
+        new Date(),
         context === "session" ? null : knowledgeSubagentKey("sub-1"),
       );
     await record("Refuse unknown kinds.", environment);

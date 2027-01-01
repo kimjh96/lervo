@@ -11,7 +11,7 @@ import { lintKnowledgeAuthorityAgreement } from "@lervo/repository-knowledge-run
 import { writeCommandError } from "./command-error-output.js";
 import { enclosingKnowledgeTransaction } from "./knowledge-materialization-wait.js";
 import { unstoredPreparationCacheLine } from "./knowledge-query-output.js";
-import { collectLocalKnowledgeSources } from "./knowledge-sources.js";
+import { citedLocalEvidence, collectLocalKnowledgeSources } from "./knowledge-sources.js";
 import { knowledgeUsage } from "./knowledge-usage.js";
 import type { CliIo } from "./types.js";
 
@@ -49,9 +49,7 @@ export async function runKnowledgeLint(
       ...(options.evidence === "in_the_scan"
         ? { supplementalSources: await collectLocalKnowledgeSources(repositoryRoot) }
         : {
-            evidence: new EvidenceWhenCited(repositoryRoot, () =>
-              collectLocalKnowledgeSources(repositoryRoot),
-            ),
+            evidence: new EvidenceWhenCited(repositoryRoot, citedLocalEvidence(repositoryRoot)),
           }),
       // Only a settled repository's readings are kept for the next lint and query (ADR-1058).
       ...(enclosing === null

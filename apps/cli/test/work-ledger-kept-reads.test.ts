@@ -172,6 +172,7 @@ function keptRows(ledger: WorkLedger, looked: { count: number }): KeptLedgerRows
           .filter(([, target]) => target !== null && target >= from)
           .toSorted(([, left], [, right]) => left!.localeCompare(right!))
           .map(([key]) => key),
+      prefixed: (prefix) => [...rows.keys()].filter((key) => key.startsWith(prefix)),
     };
   };
   return { changes: ledger.changes, map: rowsOf };

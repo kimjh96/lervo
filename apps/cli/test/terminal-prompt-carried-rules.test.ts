@@ -6,11 +6,12 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 import { REPOSITORY_RULE_PART_HANDLERS, terminalHookCommand } from "@lervo/repository-knowledge";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { writeSessionPromptEvidence } from "../src/session-prompt-evidence.js";
 import { terminalContextEnvironment } from "../src/terminal-context-request.js";
 import { servedTerminalContextRun } from "../src/terminal-context-serve.js";
+import { keepHookStores } from "../src/terminal-kept-knowledge-stores.js";
 import { deliverTerminalKnowledge } from "../src/terminal-knowledge-delivery.js";
 import {
   commitRule,
@@ -21,6 +22,10 @@ import {
   sessionStart,
   tool,
 } from "./knowledge-delivery-fixture.js";
+
+/** What the context server holds open from one hook to the next. */
+const stores = keepHookStores();
+afterAll(() => stores.close());
 
 const SESSION = "session-1";
 const RULE = `Owner rule ${required}:`;
@@ -97,7 +102,7 @@ describe("the rules a session start printed", () => {
 
   it("come again neither way when the first prompt's hook had ended", async () => {
     const root = await started();
-    const run = servedTerminalContextRun(resolve(root, "no-store"));
+    const run = servedTerminalContextRun(resolve(root, "no-store"), stores);
     const answer = await run(
       {
         version: 1,

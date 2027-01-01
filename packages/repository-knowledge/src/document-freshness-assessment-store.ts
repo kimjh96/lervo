@@ -3,6 +3,7 @@ import { lstat, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { dirname, resolve } from "node:path";
 import { canonicalJson, sha256 } from "./integrity.js";
 import {
+  documentFreshnessDependencyDigest,
   MAXIMUM_FRESHNESS_DEPENDENCY_PATHS,
   type DocumentFreshnessAssessmentV1,
   type DocumentFreshnessQuestion,
@@ -23,6 +24,10 @@ const MAXIMUM_KEPT_RECORDS = 4_096;
 const MAXIMUM_CITED_EVIDENCE = 256;
 /** The form of the file that holds the records; a reader takes no other. */
 const KEPT_RECORDS_SCHEMA_VERSION = 1;
+/** The event that proves one receipt. */
+const ASSESSMENT_RECORDED = "document.freshness.assessment.recorded";
+/** The events one read of the history holds while a damaged file is made again. */
+const HISTORY_PAGE_EVENTS = 500;
 const HASH = /^sha256:[a-f0-9]{64}$/u;
 const relativePath = (path: unknown): path is string =>
   typeof path === "string" &&
@@ -44,14 +49,18 @@ const question = (value: DocumentFreshnessQuestion | null): boolean =>
       typeof item.target === "string" &&
       (item.via === null || typeof item.via === "string"),
   );
-interface Record {
+/** One settled answer and the hash of its receipt. */
+export interface SettledFreshnessAnswer {
   receiptHash: string;
   assessment: DocumentFreshnessAssessmentV1;
 }
 
-/** Whether the record's fields hold and its receipt's hash is that of the answer's bytes. */
-function wellFormedRecord(item: unknown): item is Record {
-  const record = item as Partial<Record> | null;
+/**
+ * Whether the record's fields hold, its dependency digest is that of its own dependency, and its
+ * receipt's hash is that of the answer's bytes.
+ */
+function wellFormedRecord(item: unknown): item is SettledFreshnessAnswer {
+  const record = item as Partial<SettledFreshnessAnswer> | null;
   const a = record?.assessment;
   return (
     typeof record?.receiptHash === "string" &&
@@ -97,28 +106,58 @@ function wellFormedRecord(item: unknown): item is Record {
     Array.isArray(a.dependency.evidence) &&
     a.dependency.evidence.length <= MAXIMUM_CITED_EVIDENCE &&
     a.dependency.evidence.every((item) => relativePath(item.path) && HASH.test(item.hash)) &&
+    a.dependencyDigest === documentFreshnessDependencyDigest(a.dependency) &&
     sha256(canonicalJson(a)) === record.receiptHash
   );
 }
 
-/** The kept records whose own bytes hold, before their history proves them; null when unreadable. */
-async function keptRecords(root: string): Promise<Record[] | null> {
-  let value: { schemaVersion?: unknown; records?: unknown };
+/**
+ * The settled answers, or whether their files still hold what they were given for, could not be
+ * read. That is not the same as no answer (ADR-1117); `reason` is the code of why.
+ */
+export class SettledAnswersUnreadError extends Error {
+  override readonly name = "SettledAnswersUnreadError";
+  readonly code = "settled_answers_unreadable";
+  readonly reason: string;
+  constructor(cause: unknown) {
+    super("The settled freshness answers could not be read.", { cause });
+    const { code, name } = (cause ?? {}) as { code?: unknown; name?: unknown };
+    const kind = typeof name === "string" ? name : typeof cause;
+    // A process that failed carries its exit status as a number, which alone names nothing.
+    this.reason =
+      typeof code === "string" ? code : typeof code === "number" ? `${kind}:${code}` : kind;
+  }
+}
+
+/**
+ * The kept records, whose own bytes hold, before their history proves them. Null when the file was
+ * read and is damaged, if only in one record. It rejects when it was not read.
+ */
+async function keptRecords(root: string): Promise<SettledFreshnessAnswer[] | null> {
+  let text: string;
   try {
     const path = resolve(root, documentFreshnessAssessmentStatePath);
     const stat = await lstat(path);
-    if (!stat.isFile() || stat.isSymbolicLink() || stat.size > MAXIMUM_BYTES) return null;
-    value = JSON.parse(await readFile(path, "utf8")) as typeof value;
+    if (!stat.isFile() || stat.size > MAXIMUM_BYTES) return null;
+    text = await readFile(path, "utf8");
   } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "ENOENT" ? [] : null;
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
+  }
+  let value: { schemaVersion?: unknown; records?: unknown } | null;
+  try {
+    value = JSON.parse(text) as typeof value;
+  } catch {
+    return null;
   }
   if (
-    value.schemaVersion !== KEPT_RECORDS_SCHEMA_VERSION ||
+    value?.schemaVersion !== KEPT_RECORDS_SCHEMA_VERSION ||
     !Array.isArray(value.records) ||
     value.records.length > MAXIMUM_KEPT_RECORDS
   )
     return null;
-  return value.records.filter(wellFormedRecord);
+  // One that does not hold was an answer too: leaving it out would lose it without a word.
+  return value.records.every(wellFormedRecord) ? value.records : null;
 }
 
 /**
@@ -128,13 +167,9 @@ async function keptRecords(root: string): Promise<Record[] | null> {
 export async function provenFreshnessAnswer(
   history: Pick<ProjectStorage, "events" | "artifacts">,
   receiptHash: string,
-): Promise<Record | null> {
+): Promise<SettledFreshnessAnswer | null> {
   const event = history.events.get(documentFreshnessAssessmentEventId(receiptHash));
-  if (
-    event?.type !== "document.freshness.assessment.recorded" ||
-    event.payload.receiptHash !== receiptHash
-  )
-    return null;
+  if (event?.type !== ASSESSMENT_RECORDED || event.payload.receiptHash !== receiptHash) return null;
   const bytes = await history.artifacts.get(artifactUri(receiptHash)).catch((error: unknown) => {
     // A receipt that is gone or altered proves nothing; one that was not read is unknown.
     if (isUnverifiableEvidence(error)) return null;
@@ -152,46 +187,101 @@ export async function provenFreshnessAnswer(
     : null;
 }
 
-/** The kept records their recorded event and receipt prove. It rejects when either cannot be read. */
-async function provenRecords(root: string, records: readonly Record[]): Promise<Record[]> {
-  if (records.length === 0) return [];
-  // A view holds files only: the history of what ran in it is its checkout's.
-  const history = (await knowledgeStoreViewOf(root))?.checkoutRoot ?? root;
-  const storage = await openReadOnlyProjectStorage(history);
+/** The answers of `receipts` that their event and receipt prove. It rejects when either is unread. */
+async function provenAnswers(
+  history: Pick<ProjectStorage, "events" | "artifacts">,
+  receipts: readonly string[],
+): Promise<SettledFreshnessAnswer[]> {
+  const proven: SettledFreshnessAnswer[] = [];
+  for (const receipt of receipts) {
+    const answer = await provenFreshnessAnswer(history, receipt);
+    if (answer !== null) proven.push(answer);
+  }
+  return proven;
+}
+
+/** Reads the history that proves the answers of `root`: a view holds files only, so its checkout's. */
+async function withHistory<T>(root: string, read: (history: ProjectStorage) => Promise<T>) {
+  const checkout = (await knowledgeStoreViewOf(root))?.checkoutRoot ?? root;
+  const storage = await openReadOnlyProjectStorage(checkout);
   try {
-    const verified: Record[] = [];
-    for (const record of records) {
-      const proven = await provenFreshnessAnswer(storage, record.receiptHash);
-      if (proven !== null) verified.push(proven);
-    }
-    return verified;
+    return await read(storage);
   } finally {
     await storage.close();
   }
 }
 
+/** The kept records their recorded event and receipt prove. It rejects when either cannot be read. */
+async function provenRecords(
+  root: string,
+  records: readonly SettledFreshnessAnswer[],
+): Promise<SettledFreshnessAnswer[]> {
+  if (records.length === 0) return [];
+  const receipts = records.map(({ receiptHash }) => receiptHash);
+  return withHistory(root, (history) => provenAnswers(history, receipts));
+}
+
+/** The newest answer of each document that the recorded history proves, for a file that is damaged. */
+function answersFromHistory(root: string): Promise<SettledFreshnessAnswer[]> {
+  return withHistory(root, async (history) => {
+    const newest = new Map<string, SettledFreshnessAnswer>();
+    const page = { types: [ASSESSMENT_RECORDED], limit: HISTORY_PAGE_EVENTS };
+    let events = history.events.list(page);
+    while (events.length > 0) {
+      const receipts = events.flatMap(({ payload }) =>
+        "receiptHash" in payload && typeof payload.receiptHash === "string"
+          ? [payload.receiptHash]
+          : [],
+      );
+      for (const answer of await provenAnswers(history, receipts))
+        newest.set(answer.assessment.documentPath, answer);
+      events = history.events.list({ ...page, afterSeq: events.at(-1)!.seq });
+    }
+    return [...newest.values()];
+  });
+}
+
+/**
+ * What a new answer is kept beside. Answers whose history cannot be read now stay, since a reader
+ * proves each one again (ADR-1117), and a damaged file is made again from the history. A file that
+ * could not be read is no empty one: it rejects with `SettledAnswersUnreadError`, so the file stays.
+ */
+async function answersToKeep(root: string): Promise<SettledFreshnessAnswer[]> {
+  let kept: SettledFreshnessAnswer[];
+  try {
+    const own = await keptRecords(root);
+    if (own === null) return await answersFromHistory(root);
+    kept = own;
+  } catch (error) {
+    throw new SettledAnswersUnreadError(error);
+  }
+  return provenRecords(root, kept).catch(() => kept);
+}
+
 /**
  * The settled answers (ADR-0494): one bounded projection of hash-bound canonical receipts. An entry
- * nothing proves is left out. Null when the projection or its history could not be read, which is
- * not the same as no answer (ADR-1117).
+ * nothing proves is left out, and a damaged projection is read from the history itself. It rejects
+ * with `SettledAnswersUnreadError` when the projection or its history could not be read.
  */
-export async function readSettledFreshnessAnswers(root: string): Promise<Record[] | null> {
+export async function settledFreshnessAnswers(root: string): Promise<SettledFreshnessAnswer[]> {
   try {
-    const records = await keptRecords(root);
-    return records === null ? null : await provenRecords(root, records);
-  } catch {
-    return null;
+    const kept = await keptRecords(root);
+    return await (kept === null ? answersFromHistory(root) : provenRecords(root, kept));
+  } catch (error) {
+    throw new SettledAnswersUnreadError(error);
   }
 }
 
-/** The settled answers for a reader that asks or reports again without them: unread settles nothing. */
-export async function readDocumentFreshnessAssessments(root: string): Promise<Record[]> {
-  return (await readSettledFreshnessAnswers(root)) ?? [];
+/** The settled answers, or null when they could not be read, for a caller that only needs to know that. */
+export async function readSettledFreshnessAnswers(
+  root: string,
+): Promise<SettledFreshnessAnswer[] | null> {
+  return settledFreshnessAnswers(root).catch(() => null);
 }
 
 /** ADR-1066: the removed code names an assessment of exactly these bytes answered. */
 export function answeredCodeNames(
-  records: readonly Record[],
+  records: readonly SettledFreshnessAnswer[],
   path: string,
   documentHash: string,
 ): string[] {
@@ -204,7 +294,7 @@ export function answeredCodeNames(
 
 /** ADR-1125: the questions the assessment of exactly these bytes answered, its own first. */
 export function answeredQuestions(
-  records: readonly Record[],
+  records: readonly SettledFreshnessAnswer[],
   path: string,
   documentHash: string,
 ): DocumentFreshnessQuestion[] {
@@ -218,15 +308,14 @@ export function answeredQuestions(
   );
 }
 
+/** Keeps one answer. It rejects with `SettledAnswersUnreadError` where the kept ones were not read. */
 export async function storeDocumentFreshnessAssessment(
   root: string,
-  record: Record,
+  record: SettledFreshnessAnswer,
 ): Promise<void> {
   if (sha256(canonicalJson(record.assessment)) !== record.receiptHash)
     throw new Error("Freshness assessment receipt is invalid.");
-  // ADR-1117: answers whose history cannot be read now stay; a reader proves each one again.
-  const kept = (await readSettledFreshnessAnswers(root)) ?? (await keptRecords(root)) ?? [];
-  const records = kept.filter(
+  const records = (await answersToKeep(root)).filter(
     (item) => item.assessment.documentPath !== record.assessment.documentPath,
   );
   const retained = [];

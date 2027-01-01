@@ -1,36 +1,21 @@
 import { executionEvidenceFailure } from "./execution-event-evidence.js";
+import { executionPagesBounds, executionPageStarts } from "./execution-event-pages.js";
+import { newestRunStart } from "./newest-run.js";
 import type { RepositoryKnowledgePolicy, RepositorySupplementalSource } from "./types.js";
 import {
   collectVerifiedExecutionWindow,
   type ExecutionEvidenceEvents,
 } from "./verified-execution-window.js";
 
-const maximumPages = 4;
-const maximumPageSources = 32_768;
-const maximumPageBytes = 16 * 1024 * 1024;
-
-/**
- * Fills at most four pages from the newest source backwards. Greedy filling from one end retains
- * the longest suffix that fits, so the oldest sources that would need a fifth page are left out.
- */
+/** The pages of the window, oldest first. */
 function newestPages(window: readonly RepositorySupplementalSource[]) {
-  const pages: RepositorySupplementalSource[][] = [];
-  let page: RepositorySupplementalSource[] = [];
-  let pageBytes = 0;
-  for (let index = window.length - 1; index >= 0; index -= 1) {
-    const source = window[index]!;
-    const bytes = Buffer.byteLength(source.content);
-    if (page.length >= maximumPageSources || pageBytes + bytes > maximumPageBytes) {
-      pages.push(page.reverse());
-      if (pages.length >= maximumPages) return pages.reverse();
-      page = [];
-      pageBytes = 0;
-    }
-    page.push(source);
-    pageBytes += bytes;
-  }
-  if (page.length !== 0) pages.push(page.reverse());
-  return pages.reverse();
+  const sizeOf = (index: number) => Buffer.byteLength(window[index]!.content);
+  const starts = executionPageStarts({ oldest: 0, newest: window.length - 1 }, (end, bounds) =>
+    newestRunStart(sizeOf, { oldest: 0, end }, bounds),
+  );
+  return starts
+    .map((start, index) => window.slice(start, index === 0 ? undefined : starts[index - 1]))
+    .reverse();
 }
 
 /**
@@ -50,16 +35,12 @@ export function collectExecutionEventSourcePages(input: {
   anchorRoot?: string;
   now?: Date;
 }): RepositorySupplementalSource[][] {
-  for (const value of [input.limits.maxFiles, input.limits.maxTotalBytes])
-    if (!Number.isSafeInteger(value) || value < 1)
-      throw new TypeError("The execution evidence aggregate limit is invalid.");
-
+  const bounds = executionPagesBounds(input.limits);
   try {
     return newestPages(
       collectVerifiedExecutionWindow({
         events: input.events,
-        maximumEvents: Math.min(maximumPages * maximumPageSources, input.limits.maxFiles),
-        maximumBytes: Math.min(maximumPages * maximumPageBytes, input.limits.maxTotalBytes),
+        ...bounds,
         ...(input.anchorRoot === undefined ? {} : { anchorRoot: input.anchorRoot }),
         ...(input.now === undefined ? {} : { now: input.now }),
       }),

@@ -198,6 +198,22 @@ describe("a joined agent whose session starts after its attach was refused", () 
     room.close();
   });
 
+  it("shows the reply of a session reported to run while its stored page was on its way", async () => {
+    const host = new Host();
+    host.end();
+    host.afterRead = () => {
+      if (host.runs) return;
+      host.start();
+      reports("working");
+    };
+    const room = follow(host);
+    await settle();
+    host.say(reply(ANSWER, "complete"));
+    expect(shown()).toBe(ANSWER);
+    expect(host.attaches).toBe(2);
+    room.close();
+  });
+
   it("shows the reply of a session that ended after its attach and started again", async () => {
     const host = new Host();
     host.start();

@@ -39,6 +39,7 @@ import {
 } from "./checkpoint-policy.js";
 import { readCommitTimes, recordCommitTime } from "./change-channel-commit-times.js";
 import { notifyEventStoreChange } from "./change-channel-notify.js";
+import { pingWriters } from "./change-channel-ping-writers.js";
 import { ensureDatabasePath } from "./database-lifecycle.js";
 import { initializeDatabase } from "./database-initialization.js";
 import { EventStoreError } from "./errors.js";
@@ -84,6 +85,7 @@ export class SQLiteEventStore implements OutboxStore {
   readonly projectId: string;
   private closed = false;
   private transactionActive = false;
+  private readonly pings = pingWriters();
   private readonly events: SQLiteEventRepository;
   private readonly outbox: SQLiteOutboxRepository;
   private readonly storageVersion: 3 | 4;
@@ -271,7 +273,7 @@ export class SQLiteEventStore implements OutboxStore {
     } finally {
       this.transactionActive = false;
       // ADR-0602: subscribers in any process wake on the commit, never on a timer.
-      if (committed) notifyEventStoreChange(this.path);
+      if (committed) notifyEventStoreChange(this.path, this.pings);
     }
   }
 
@@ -410,6 +412,7 @@ export class SQLiteEventStore implements OutboxStore {
 
   close(): void {
     if (!this.closed) {
+      this.pings.close();
       this.database.close();
       this.closed = true;
     }

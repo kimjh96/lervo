@@ -1,14 +1,4 @@
-import {
-  access,
-  appendFile,
-  mkdir,
-  mkdtemp,
-  readdir,
-  rm,
-  stat,
-  utimes,
-  writeFile,
-} from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readdir, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -289,53 +279,6 @@ describe("prepared corpus reuse (ADR-0837)", () => {
     expect(windowless.reused).toBe(false);
     expect(windowless.results).toEqual(windowless.expected);
     expect(freshness(windowless.results)).toBe("stale");
-  });
-
-  it("records no corpus while a file read is still within the racy window", async () => {
-    const root = await repository();
-    await answers(root, "reuse");
-    await expect(access(resolve(root, cacheDirectory, "corpus-witness.cache"))).rejects.toThrow();
-    pastRacyWindow();
-    expect((await prepared(root)).reused).toBe(false);
-    await expect(
-      access(resolve(root, cacheDirectory, "corpus-witness.cache")),
-    ).resolves.toBeUndefined();
-  });
-
-  it("records no corpus while a file that only the scan reads is within the racy window", async () => {
-    const root = await repository();
-    pastRacyWindow();
-    await writeFile(resolve(root, "notes.txt"), "notes\n");
-    const now = new Date(Date.now());
-    await utimes(resolve(root, "notes.txt"), now, now);
-    await answers(root, "reuse");
-    await expect(access(resolve(root, cacheDirectory, "corpus-witness.cache"))).rejects.toThrow();
-    const long = new Date("2020-01-01T00:00:00Z");
-    await utimes(resolve(root, "notes.txt"), long, long);
-    pastRacyWindow();
-    await answers(root, "reuse");
-    await expect(
-      access(resolve(root, cacheDirectory, "corpus-witness.cache")),
-    ).resolves.toBeUndefined();
-  });
-
-  it("records no corpus while a stored knowledge read is within the racy window", async () => {
-    const root = await repository();
-    pastRacyWindow();
-    // Only the query's own reads stamp files under .lervo/knowledge; the walk does not.
-    const notes = resolve(root, ".lervo/knowledge/notes.txt");
-    await writeFile(notes, "notes\n");
-    const now = new Date(Date.now());
-    await utimes(notes, now, now);
-    await answers(root, "reuse");
-    await expect(access(resolve(root, cacheDirectory, "corpus-witness.cache"))).rejects.toThrow();
-    const long = new Date("2020-01-01T00:00:00Z");
-    await utimes(notes, long, long);
-    pastRacyWindow();
-    await answers(root, "reuse");
-    await expect(
-      access(resolve(root, cacheDirectory, "corpus-witness.cache")),
-    ).resolves.toBeUndefined();
   });
 
   it("prepares the corpus again when a stored entry is lost", async () => {

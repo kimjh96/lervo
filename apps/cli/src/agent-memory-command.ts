@@ -252,6 +252,7 @@ export async function runAgentMemoryCommand(
           caller.session,
           recorded.itemId,
           recorded.contentHash,
+          new Date(),
         ).catch(() => undefined);
         // The new entry is recorded whatever happens to the one it reverses, and says so.
         const supersedes =

@@ -19,6 +19,9 @@ vi.mock("../src/terminal-context-served-hook.js", () => ({
 }));
 
 const { runServedTerminalHook } = await import("../src/terminal-context-served-hook.js");
+/** The hook is a stand-in here, so no store is opened. */
+const { keepHookStores } = await import("../src/terminal-kept-knowledge-stores.js");
+const noStores = keepHookStores();
 const { servedTerminalContextWarmRunner } = await import("../src/terminal-context-serve.js");
 const { TerminalContextRunBlocked } = await import("../src/terminal-context-serving.js");
 const { terminalContextWarmth } = await import("../src/terminal-context-warmth.js");
@@ -76,7 +79,7 @@ const toolRequest = {
 it("refuses a tool hook whose wait for warming ran out, before the hook chose any memory", async () => {
   const { warmth, finish } = await warmingInFlight(50);
   // The server runs what this gives it: a runner without its admission would run the hook at once.
-  const { admit } = servedTerminalContextWarmRunner("/store", warmth);
+  const { admit } = servedTerminalContextWarmRunner("/store", warmth, noStores);
   const refused = await admit().then(
     () => null,
     (error: unknown) => error,
@@ -93,7 +96,7 @@ it("refuses a tool hook whose wait for warming ran out, before the hook chose an
 it("admits a tool hook only once warming ended, and leaves the wait out of the client's part", async () => {
   const { warmth, finish } = await warmingInFlight(60_000);
   // Serving runs the hook only after admission (terminal-context-serving.ts).
-  const { admit, run } = servedTerminalContextWarmRunner("/store", warmth);
+  const { admit, run } = servedTerminalContextWarmRunner("/store", warmth, noStores);
   const answer = admit().then(() => run(toolRequest));
   await new Promise((done) => setTimeout(done, 30));
   expect(runServedTerminalHook).not.toHaveBeenCalled();
@@ -111,7 +114,7 @@ it("remembers the checkout a served prompt or Stop ran in, and never a tool call
   roots.push(root);
   const file = resolve(root, "context-warmth.json");
   const warmth = terminalContextWarmth({ busy: () => false, warm: async () => {}, file });
-  const { run } = servedTerminalContextWarmRunner("/store", warmth);
+  const { run } = servedTerminalContextWarmRunner("/store", warmth, noStores);
   // The server warms the checkout it remembers once requests stop, so the next prompt is fast.
   const remembered = async (kind: string, cwd: string) => {
     await run({ ...toolRequest, kind, cwd } as TerminalContextRequest);

@@ -44,6 +44,17 @@ describe("continuity remediation for resident admission (ADR-0470)", () => {
     expect(remedy).not.toContain("retries automatically");
   });
 
+  it("says that a plan an agent declined needs no work, and when it is planned again (ADR-1213)", () => {
+    const remedy = continuityRemediation({
+      code: "convergence_attention",
+      severity: "attention",
+      detail: "knowledge_sources_parked",
+    });
+    expect(remedy).toContain("proposal_declined source is a change Lervo would write");
+    expect(remedy).toContain("nothing is left to do for it");
+    expect(remedy).toContain("when the committed file or Lervo's own text changes");
+  });
+
   it("never asks for a Node or a manual worker while the host resident serves the checkout", () => {
     const pending = continuityRemediation({
       code: "continuity_pending",

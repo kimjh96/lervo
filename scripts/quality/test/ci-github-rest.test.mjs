@@ -44,4 +44,16 @@ describe("a GitHub call that failed", () => {
     assert.ok(error instanceof GitHubCallError);
     assert.deepEqual([error.status, error.rateLimited], [status, rateLimited]);
   });
+
+  const refusing = (who, missing) =>
+    `refusing to allow ${who} to create or update workflow \`.github/workflows/a.yml\` without ${missing}`;
+  it.each([
+    [409, refusing("a GitHub App", "`workflows` permission"), true],
+    [403, refusing("an OAuth App", "`workflow` scope"), true],
+    [409, "Merge conflict", false],
+    [403, "Resource not accessible by integration", false],
+  ])("tells workflow text it may not write: HTTP %i %s", async (status, message, workflowText) => {
+    const error = await failure(status, message);
+    assert.deepEqual([error.status, error.workflowText], [status, workflowText]);
+  });
 });

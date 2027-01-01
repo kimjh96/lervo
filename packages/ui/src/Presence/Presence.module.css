@@ -65,6 +65,15 @@
   align-self: end;
 }
 
+/* A docked surface hangs from its place's bottom edge while the space opens, and stands at its own
+   size from its first frame to its last: the rows go up behind it, and a card 1% narrower at each
+   side left the first letters of their lines sharp beside its glass (pli_f4ffcbf7). */
+.presence[data-docked] {
+  --motion-scale: 1;
+
+  align-content: end;
+}
+
 /* In a row of controls, layers keep the right edge, so neighbours never move as content changes
    width. */
 .presence[data-justify="end"] > .layer {

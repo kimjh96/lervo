@@ -6,11 +6,9 @@ import {
   chmod,
   mkdir,
   readFile,
-  readdir,
   rename,
   rm,
   symlink,
-  utimes,
   writeFile,
 } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
@@ -56,6 +54,24 @@ import {
   storeEvents,
   tool,
 } from "./knowledge-delivery-fixture.js";
+import {
+  addSessionRows,
+  SESSION_RECORDS,
+  sessionRows,
+  type StoredSessionRow,
+} from "./session-record-fixture.js";
+
+const { deliveryStates } = SESSION_RECORDS;
+/** As many states of other contexts as are kept of one kind. */
+const manyStates = (kind: string, changedAt: number, prefix = ""): StoredSessionRow[] =>
+  Array.from({ length: 256 }, (_, index) => ({
+    name: `${prefix}${index.toString(16).padStart(32, "0")}`,
+    kind,
+    changed_at: changedAt,
+    content: "{}",
+  }));
+const kept = (kind: string, root: string) =>
+  sessionRows(root, deliveryStates).filter((row) => row.kind === kind);
 
 const sub = { agent_id: "sub-1" };
 const since = new Date(Date.now() - 1_000).toISOString();
@@ -77,6 +93,7 @@ const keep = (
     "claude",
     "session-1",
     { ...EMPTY_TERMINAL_KNOWLEDGE_SESSION, preToolHookObservedAt: since, ...fields },
+    new Date(),
     subagent === null ? null : knowledgeSubagentKey(subagent),
   );
 
@@ -357,6 +374,7 @@ describe("what a subagent's commands wrote, at the end of the turn (ADR-0941)", 
       workingDirectory: root,
       provider: "claude",
       providerSessionId: "session-1",
+      now: new Date(),
     });
     expect(await checks(root)).toEqual([
       expect.objectContaining({
@@ -396,41 +414,33 @@ it("keeps subagents' states apart from sessions', so many of them drop no sessio
   const root = await repository();
   await keep(root, null);
   await keep(root, "kept");
-  const directory = (await knowledgeDeliveryStateDirectory(root, false))!;
-  const old = new Date(Date.now() - 60_000);
-  for (const name of await readdir(directory))
-    if (name.endsWith(".json")) await utimes(resolve(directory, name), old, old);
   const other = "f".repeat(32);
-  for (let index = 0; index < 256; index += 1)
-    await writeFile(
-      resolve(directory, `${other}-${index.toString(16).padStart(32, "0")}.json`),
-      "{}",
-    );
+  const now = Date.now();
+  addSessionRows(
+    root,
+    deliveryStates,
+    manyStates("subagent", now - 30_000, `${other}-`),
+    now - 60_000,
+  );
   await keep(root, "newest");
   expect((await state(root)).preToolHookObservedAt).toBe(since);
   expect(await subagentKnowledgeKeys(root, "claude", "session-1")).toEqual([
     knowledgeSubagentKey("newest"),
   ]);
-  // Past 256 the oldest go until 192 are left, so the next 64 subagents read no file's age.
-  expect((await readdir(directory)).filter((name) => name.includes("-"))).toHaveLength(192);
+  // Past 256 the oldest go until 192 are left, so the next 64 subagents take none away.
+  expect(kept("subagent", root)).toHaveLength(192);
   await keep(root, "one-more");
-  expect((await readdir(directory)).filter((name) => name.includes("-"))).toHaveLength(193);
+  expect(kept("subagent", root)).toHaveLength(193);
 });
 
 it("drops the oldest sessions' states, never the one it just wrote", async () => {
   const root = await repository();
   await keep(root, "any");
-  const directory = (await knowledgeDeliveryStateDirectory(root, false))!;
-  // A clock set back leaves every other file newer than the one written now.
-  const ahead = new Date(Date.now() + 60_000);
-  for (let index = 0; index < 256; index += 1) {
-    const file = resolve(directory, `${index.toString(16).padStart(32, "0")}.json`);
-    await writeFile(file, "{}");
-    await utimes(file, ahead, ahead);
-  }
+  // A clock set back leaves every other state newer than the one written now.
+  addSessionRows(root, deliveryStates, manyStates("session", Date.now() + 60_000));
   await keep(root, null);
   expect((await state(root)).preToolHookObservedAt).toBe(since);
-  expect((await readdir(directory)).filter((name) => !name.includes("-"))).toHaveLength(192);
+  expect(kept("session", root)).toHaveLength(192);
 });
 
 it("tells a delivery state folder that is missing from one it cannot read", async () => {

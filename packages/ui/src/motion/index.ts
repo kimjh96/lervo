@@ -20,14 +20,11 @@ export { dropAfterShown, useMoved, usePlaceKeys } from "./moving";
 export { enteringMs, leavingMs, reducedMotion } from "./reduced-motion";
 export { type StatusTone, useStrength } from "./strength";
 export {
-  closedMargins,
   holdSpace,
-  marginsOf,
   movesItsSpace,
   moveSpace,
-  sizeOf,
-  type SpaceAxis,
   spaceStep,
   useItemSpace,
   useResizeSpace,
 } from "./space";
+export { closedMargins, marginsOf, sizeOf, type SpaceAxis } from "./space-size";

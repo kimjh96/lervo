@@ -33,16 +33,21 @@ export function readBundleMetafile(metafile) {
 
 /**
  * Reads the schema validator manifest, whose `inputs` are the exact sources its generator hashed,
- * as `{ output: { via, sources } }` for every file the generator writes into `directory`.
+ * as `{ output: { via, sources } }` for every file the generator writes into `directory`, for that
+ * directory, and for each one below it: which files are there follows from the same sources.
  */
 export function readSchemaValidatorManifest(manifest, directory, outputs) {
   const sources = (manifest?.inputs ?? [])
     .map((input) => input?.[0])
     .filter((path) => typeof path === "string" && !path.startsWith("/"))
     .sort();
-  return new Map(
-    outputs.map((name) => [`${directory}/${name}`, { via: "schema_validator_manifest", sources }]),
-  );
+  const below = outputs.flatMap((name) => {
+    const parts = name.split("/");
+    return parts.map((_, index) => parts.slice(0, index + 1).join("/"));
+  });
+  const paths =
+    outputs.length === 0 ? [] : [directory, ...below.map((name) => `${directory}/${name}`)];
+  return new Map(paths.map((path) => [path, { via: "schema_validator_manifest", sources }]));
 }
 
 /**

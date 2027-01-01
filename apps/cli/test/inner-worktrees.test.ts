@@ -140,6 +140,7 @@ describe("one pass over resting places", () => {
     inUse: 0,
     recent: 0,
     unread: 0,
+    unreadWorktrees: [],
     failed: 0,
     restsAt: null,
   };

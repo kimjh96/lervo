@@ -1,12 +1,12 @@
 // Where the conversation's list ends, which `check-main-area.mjs` runs. A scroll rests on whole pixels
 // and a row can be parts of one tall, so the newest message went up or down by a part of a pixel beside
-// the status line as the rows above a conversation just opened landed (pli_a8ec26c3). The list now ends
-// on a whole pixel (`endRest`), at the live end only, and only where it is longer than its view.
+// the status line as the rows above a conversation just opened landed (pli_a8ec26c3). The list now shows
+// with its end on a whole pixel, and from then on each row in view keeps its part of one (`endRest`).
 /* global document, getComputedStyle, requestAnimationFrame -- handed to the page */
 import assert from "node:assert/strict";
 
 import { lane } from "./opening-still-checks.mjs";
-import { scrollDrawn, settle } from "./page-settle.mjs";
+import { QUIET_FRAMES, scrollDrawn, settle } from "./page-settle.mjs";
 
 const LOG = 'main [role="log"]';
 
@@ -24,6 +24,14 @@ const RETURNED = 300;
 const RESTS_MS = 450;
 /** How far a reader goes up before a message comes, in px. */
 const AWAY_PX = 300;
+/** A history of so many pages, each of which lands when the scene says so, with the newest shown. */
+const PAGES = 6;
+/** How far a reader goes up to ask for the page before, in px: past the top of what is loaded. */
+const TO_TOP_PX = 30_000;
+const TURNS_TO_TOP = 10;
+/** The least a page that lands is watched, and the longest it is waited for, in ms. */
+const PAGE_LANDS_MS = 2_500;
+const PAGE_LIMIT_MS = 15_000;
 /** How far a row may stand from its place, in px: a layout's own error. */
 const SAME_PX = 0.05;
 
@@ -91,11 +99,88 @@ const firstRowPlaces = (page) =>
     [CAME, RESTS_MS],
   );
 
+/**
+ * Lands the page the list asked for while the reader rests, and answers how much longer the list got
+ * and every place the first row in view stood in.
+ */
+const placesAsPageLands = (page) =>
+  page.evaluate(
+    async ([watched, limit, quietFrames]) => {
+      const log = document.querySelector('main [role="log"]');
+      const { top } = log.getBoundingClientRect();
+      const row = [...log.querySelectorAll("[data-index]:not([data-aside])")]
+        .filter((each) => each.getBoundingClientRect().top >= top)
+        .sort(
+          (one, other) => one.getBoundingClientRect().top - other.getBoundingClientRect().top,
+        )[0];
+      const places = [row.getBoundingClientRect().top];
+      const length = log.scrollHeight;
+      globalThis.__mainArea.landPage();
+      const start = performance.now();
+      let long = length;
+      let quiet = 0;
+      // A slow page lands its rows later, so it is over once the list got longer and stays as long.
+      const over = () =>
+        performance.now() - start >= watched && long > length && quiet >= quietFrames;
+      while (!over() && performance.now() - start < limit && row.isConnected) {
+        await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
+        places.push(row.getBoundingClientRect().top);
+        quiet = log.scrollHeight === long ? quiet + 1 : 0;
+        long = log.scrollHeight;
+      }
+      return { places, longer: log.scrollHeight - length, stays: row.isConnected };
+    },
+    [PAGE_LANDS_MS, PAGE_LIMIT_MS, QUIET_FRAMES],
+  );
+
+/**
+ * Brings messages one by one to a conversation at its live end, and answers for each the part of a pixel
+ * its first row in view had gone and how tall the list was, after every frame. A row whose part changes
+ * is drawn again, and so was each in view in every frame of a message's opening (pli_3e678b88).
+ */
+const partsInView = (page) =>
+  page.evaluate(
+    async ([came, watched]) => {
+      const log = document.querySelector('main [role="log"]');
+      const told = [];
+      for (let at = 0; at < came; at += 1) {
+        const top = log.getBoundingClientRect().top;
+        const row = [...log.querySelectorAll("[data-index]")].find(
+          (each) => each.getBoundingClientRect().top >= top,
+        );
+        const frames = [];
+        const stood = row.getBoundingClientRect().top;
+        const start = performance.now();
+        globalThis.__mainArea.arrive("message", 50_000 + at);
+        while (performance.now() - start < watched) {
+          await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
+          const went = row.getBoundingClientRect().top - stood;
+          frames.push({ part: went - Math.round(went), long: log.scrollHeight });
+        }
+        told.push(frames);
+      }
+      return told;
+    },
+    [CAME, RESTS_MS],
+  );
+
 /** Wheels by `px` and waits until the scroll and the list rest. */
 async function wheels(page, px) {
   await page.mouse.wheel(0, px);
   await scrollDrawn(page, LOG, 0);
   await settle(page);
+}
+
+/**
+ * Wheels up until the list has asked for its page `nth` and rests. A row over the view is measured as
+ * the reader comes to it, which can put the top further off than one turn of the wheel went.
+ */
+async function asksForPage(page, nth) {
+  for (let turn = 0; turn < TURNS_TO_TOP; turn += 1) {
+    await wheels(page, -TO_TOP_PX);
+    if ((await page.evaluate(() => globalThis.__mainArea.pagesRead().asked)) >= nth) return;
+  }
+  assert.fail(`the list never asked for page ${nth}`);
 }
 
 /** How the newest row rests: its room to what floats over the end, the room it is due, and the scroll left. */
@@ -143,6 +228,21 @@ export const endRestChecks = (theme, show) => [
     },
   ],
   [
+    `a message that opens moves the rows over it by whole pixels alone, in ${theme}`,
+    async (page) => {
+      await show(page, LONG);
+      for (const [at, frames] of (await partsInView(page)).entries()) {
+        const says = `${theme}, message ${at + 1}`;
+        assert.ok(new Set(frames.map(({ long }) => long)).size > 2, `${says}: it never opened`);
+        const parts = frames.map(({ part }) => part);
+        assert.ok(
+          apart(parts) <= SAME_PX,
+          `${says}: the first row in view went by parts of a pixel ${told(parts)}`,
+        );
+      }
+    },
+  ],
+  [
     `a reader back at the end stands at it, whatever came meanwhile, in ${theme}`,
     async (page) => {
       await show(page, RETURNED, "reply");
@@ -157,6 +257,24 @@ export const endRestChecks = (theme, show) => [
         const { room, due, left } = await atRest(page);
         const says = `${theme}, return ${round + 1}: the room is ${room.toFixed(2)} px of ${due}, and ${left} px are left`;
         assert.ok(left <= SAME_PX && Math.abs(room - due) <= SAME_PX, says);
+      }
+    },
+  ],
+  [
+    `a page that lands above a reader at rest moves no row in view, in ${theme}`,
+    async (page) => {
+      await show(page, RETURNED, "reply");
+      await page.evaluate((pages) => globalThis.__mainArea.readBack(pages, null), PAGES);
+      await settle(page);
+      const box = await page.locator('main [role="log"]').boundingBox();
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      for (let round = 1; round < PAGES; round += 1) {
+        await asksForPage(page, round);
+        const { places, longer, stays } = await placesAsPageLands(page);
+        assert.ok(longer > AWAY_PX, `${theme}, page ${round}: nothing landed`);
+        assert.ok(stays, `${theme}, page ${round}: the row in view was made anew`);
+        const says = `${theme}, page ${round}: the row in view stood at ${told(places)}`;
+        assert.ok(apart(places) <= SAME_PX, says);
       }
     },
   ],

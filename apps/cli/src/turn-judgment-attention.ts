@@ -18,6 +18,7 @@ import {
   readTurnJudgmentRecord,
   readUnrecordedTurnJudgments,
   ruleSendBackCounts,
+  SendBackRecordUnreadableError,
   sentBackRuleIds,
   TURN_JUDGMENT_RECORD_PATH,
   turnAwaitsResident,
@@ -37,6 +38,8 @@ import { settledReads } from "./settled-reads.js";
 import { countedOnlyRuleIds } from "./turn-judgment-rules.js";
 import {
   SEND_BACKS_UNREADABLE,
+  sendBackStoreUnusableNext,
+  sendBackStoreUnusableText,
   uncheckedTurnsInstruction,
   uncountedSendBacksText,
 } from "./turn-judgment-wording.js";
@@ -67,16 +70,18 @@ function uncountedSendBacks(
   entries: readonly TurnJudgmentEntry[],
   now: Date,
   sendBacks: SendBackRead | null,
+  unusableStore: string | null,
 ) {
   const from = new Date(now.getTime() - DAY_MS);
-  // The directory could not be read: how many went uncounted is unknown, from the day's start.
+  // The records could not be read: how many went uncounted is unknown, from the day's start.
   if (sendBacks === null)
     return {
       unattributed: null,
       unreadable: null,
       mayBeCut: null,
       oldestAt: [from.toISOString()],
-      text: SEND_BACKS_UNREADABLE,
+      text:
+        unusableStore === null ? SEND_BACKS_UNREADABLE : sendBackStoreUnusableText(unusableStore),
     };
   const { rows, unreadable, mayBeCut } = ruleSendBackCounts(sendBacks, entries, { from });
   const foundAt = rows.flatMap((row) => (row.agent.status === "unknown" ? row.foundAt : []));
@@ -92,13 +97,15 @@ function uncountedSendBacks(
 
 /**
  * `rule_compliance_unchecked` while any turn waits for its judgment or went without one, or a
- * send-back is in no agent's count. `sendBacks` is null when its records could not be read.
+ * send-back is in no agent's count. `sendBacks` is null when its records could not be read, and
+ * `unusableStore` then names the database when its damage is why.
  */
 export function ruleComplianceUncheckedItems(
   entries: readonly TurnJudgmentEntry[],
   unrecorded: readonly { at: string }[],
   now: Date,
   sendBacks: SendBackRead | null,
+  unusableStore: string | null = null,
 ): RuleComplianceUncheckedAttentionItemV1[] {
   const unchecked = entries.filter((entry) => entry.status === "unchecked");
   const unjudged = entries.filter(
@@ -119,7 +126,7 @@ export function ruleComplianceUncheckedItems(
     .filter(([entry]) => withinDay(entry.at, now))
     .map(([entry, reason]) => ({ at: entry.at, agentId: entry.agentId, reason }))
     .sort((left, right) => inOneOrder(right.at, left.at));
-  const uncounted = uncountedSendBacks(entries, now, sendBacks);
+  const uncounted = uncountedSendBacks(entries, now, sendBacks, unusableStore);
   const times = [...unchecked, ...unjudged, ...recent, ...corrections, ...laterWords].map(
     (item) => item.at,
   );
@@ -152,6 +159,7 @@ export function ruleComplianceUncheckedItems(
       laterWords: laterWords.slice(0, MAXIMUM_NAMED_TURNS),
       sendBacksUnattributed: uncounted.unattributed,
       sendBackRecordsUnreadable: uncounted.unreadable,
+      sendBackStoreUnusable: unusableStore,
       sendBacksMayBeCut: uncounted.mayBeCut,
       oldestAt,
       oldestUncheckedAt,
@@ -219,6 +227,23 @@ export function turnJudgmentsUnreadableItem(
   };
 }
 
+/** The day's send-backs; null when they cannot be read, with the database when it is unusable. */
+async function readDaySendBacks(
+  repositoryRoot: string,
+  now: Date,
+): Promise<{ sendBacks: SendBackRead | null; unusableStore: string | null }> {
+  try {
+    const sendBacks = await readSendBackRecords(repositoryRoot, new Date(now.getTime() - DAY_MS));
+    return { sendBacks, unusableStore: null };
+  } catch (error) {
+    // Shown as unknown, so it takes no other item of the report with it.
+    return {
+      sendBacks: null,
+      unusableStore: error instanceof SendBackRecordUnreadableError ? error.path : null,
+    };
+  }
+}
+
 /**
  * Every turn item for the repository, ADR-0744's repeats too. A record that exists and cannot be
  * read yields the owner's item and the unrecorded turns, never the items of an empty record. The
@@ -228,21 +253,21 @@ export async function readOwnerRuleTurnAttention(
   repositoryRoot: string,
   now: Date,
 ): Promise<OwnerRuleTurnAttentionItem[]> {
-  const [record, unrecorded, authority, countedRules, sendBacks] = await settledReads([
-    readTurnJudgmentRecord(repositoryRoot, now),
-    readUnrecordedTurnJudgments(repositoryRoot, now, DAY_MS),
-    // The ledger the third step's cycle reads, so the report never promises a raise it does not
-    // make, as on a fresh clone whose policy names the store before this host created one.
-    storeRecordedAuthority(repositoryRoot).catch(() => null),
-    // Unreadable rules count none, so every rule reads as one a hold sends back, as before.
-    countedOnlyRuleIds({ evidenceRoot: repositoryRoot, executionRoot: repositoryRoot, now }),
-    // Records that cannot be read show as unknown, and take no other item of the report with them.
-    readSendBackRecords(repositoryRoot, new Date(now.getTime() - DAY_MS)).catch(() => null),
-  ]);
+  const [record, unrecorded, authority, countedRules, { sendBacks, unusableStore }] =
+    await settledReads([
+      readTurnJudgmentRecord(repositoryRoot, now),
+      readUnrecordedTurnJudgments(repositoryRoot, now, DAY_MS),
+      // The ledger the third step's cycle reads, so the report never promises a raise it does not
+      // make, as on a fresh clone whose policy names the store before this host created one.
+      storeRecordedAuthority(repositoryRoot).catch(() => null),
+      // Unreadable rules count none, so every rule reads as one a hold sends back, as before.
+      countedOnlyRuleIds({ evidenceRoot: repositoryRoot, executionRoot: repositoryRoot, now }),
+      readDaySendBacks(repositoryRoot, now),
+    ]);
   if (record.status === "unreadable")
     return [
       turnJudgmentsUnreadableItem(record.reason),
-      ...ruleComplianceUncheckedItems([], unrecorded, now, sendBacks),
+      ...ruleComplianceUncheckedItems([], unrecorded, now, sendBacks, unusableStore),
     ];
   const violated = ownerRuleViolatedItems(record.entries, now, countedRules ?? [], sendBacks);
   const repeated = ownerRuleRepeatedItems(record.entries, now, authority);
@@ -253,7 +278,7 @@ export async function readOwnerRuleTurnAttention(
   );
   return [
     ...itemsOfRulesInForce(violated, standing),
-    ...ruleComplianceUncheckedItems(record.entries, unrecorded, now, sendBacks),
+    ...ruleComplianceUncheckedItems(record.entries, unrecorded, now, sendBacks, unusableStore),
     ...itemsOfRulesInForce(repeated, standing),
   ];
 }
@@ -291,7 +316,9 @@ export function ownerRuleTurnStep(item: OwnerRuleTurnAttentionItem) {
         consequence: null,
         waitingSince: null,
         recommendation:
-          "None: the next Stop of each session and the resident's next cycles judge them",
+          item.sendBackStoreUnusable === null
+            ? "None: the next Stop of each session and the resident's next cycles judge them"
+            : sendBackStoreUnusableNext(item.sendBackStoreUnusable),
         inspectCommand: "lervo knowledge rules violations",
       };
 }

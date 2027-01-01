@@ -66,6 +66,7 @@ export async function markMemoryShown(
   session: MemorySession,
   itemId: string,
   contentHash: string,
+  now: Date,
 ): Promise<void> {
   const state = await readTerminalKnowledgeSession(
     root,
@@ -74,10 +75,13 @@ export async function markMemoryShown(
   );
   const { [itemId]: _earlier, ...others } = state.memoryShown ?? {};
   const shown = Object.entries(others).slice(-(SHOWN_ITEMS - 1));
-  await writeTerminalKnowledgeSession(root, session.provider, session.providerSessionId, {
-    ...state,
-    memoryShown: Object.fromEntries([...shown, [itemId, contentHash]]),
-  });
+  await writeTerminalKnowledgeSession(
+    root,
+    session.provider,
+    session.providerSessionId,
+    { ...state, memoryShown: Object.fromEntries([...shown, [itemId, contentHash]]) },
+    now,
+  );
 }
 
 /** The lines that show the agent every text of a subject written from the same base. */

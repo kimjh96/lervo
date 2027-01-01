@@ -45,7 +45,7 @@ export function parkLifecyclePlan(
   parked: readonly ParkedConvergenceSource[],
   kind: LifecyclePlanKind,
   rejection: { planHash: string; rationale: string },
-  reason: "review_rejected" | "user_owned_content" = "review_rejected",
+  reason: "review_rejected" | "user_owned_content" | "proposal_declined" = "review_rejected",
 ): ParkedConvergenceSource[] {
   return mergeParkedSources(parked, [
     {

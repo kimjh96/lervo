@@ -4,6 +4,7 @@ Status: `accepted`
 Decision date: 2026-12-28
 Amends: [ADR-1036](1036-record-where-convergence-stood-when-its-turn-ends.md) (a convergence turn that an upgrade abandons midway also says where convergence stands)
 Amends: [ADR-1053](../admission/1053-begin-a-turn-with-convergence-after-one-that-never-reached-it.md) (`convergenceObservedAt` can be on a `busy` outcome too)
+Amended by: [ADR-1213](../admission/slot/1213-finish-a-convergence-round-after-its-layout-plan-and-write-no-plan-an-agent-declined.md) (a carried observation shows its debt as the last count, with its time, and not as the present one)
 Related: [ADR-0825](../admission/0825-abandon-a-repository-observation-for-a-waiting-upgrade.md) (a repository observation is abandoned for a waiting upgrade), [ADR-0832](../admission/0832-yield-every-long-resident-stage-to-a-waiting-upgrade.md)
 
 ## Context

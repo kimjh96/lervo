@@ -75,6 +75,8 @@ async function createVerification(
   };
 }
 
+const GIT_ENTRY = `sha256:${"e".repeat(64)}`;
+
 describe("managed project verification boundary", () => {
   it("records only validated result coordinates", async () => {
     const artifacts = new MemoryArtifactStore();
@@ -94,12 +96,14 @@ describe("managed project verification boundary", () => {
       verifier: {
         verify: async (request) => {
           expect(request.producedArtifact).toEqual(producedArtifact);
+          expect(request).toMatchObject({ repositoryRevision, gitEntry: GIT_ENTRY });
           expect(request.producedArtifact).not.toBe(producedArtifact);
           return verification;
         },
       },
       repositoryRoot: "/fixture",
       repositoryRevision,
+      gitEntry: GIT_ENTRY,
       artifactStore: artifacts,
       time: () => "2026-08-19T01:00:00.000Z",
       append: (specs) => events.push(...specs),
@@ -130,6 +134,7 @@ describe("managed project verification boundary", () => {
         verifier: { verify: async () => tampered },
         repositoryRoot: "/fixture",
         repositoryRevision,
+        gitEntry: GIT_ENTRY,
         artifactStore: artifacts,
         time: () => "2026-08-19T01:00:00.000Z",
         append: () => undefined,
@@ -149,6 +154,7 @@ describe("managed project verification boundary", () => {
         verifier: { verify: async () => verification },
         repositoryRoot: "/fixture",
         repositoryRevision,
+        gitEntry: GIT_ENTRY,
         artifactStore: artifacts,
         time: () => "2026-08-19T01:00:00.000Z",
         append: () => undefined,

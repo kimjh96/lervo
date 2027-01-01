@@ -1,14 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { motion } from "@lervo/design-tokens";
-import {
-  layersOf,
-  movesItsSpace,
-  moveSpace,
-  resizeMove,
-  sizeOf,
-  spaceStep,
-} from "../src/motion/space";
+import { layersOf, movesItsSpace, moveSpace, resizeMove, spaceStep } from "../src/motion/space";
+import { sizeOf } from "../src/motion/space-size";
 
 /** An element whose style and animation the test reads, without a DOM. */
 function element(width = 0) {

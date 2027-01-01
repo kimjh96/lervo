@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { currentDocumentConcepts } from "../src/current-document-concepts.js";
 import { documentConceptId } from "../src/document-concepts.js";
+import { scannedSources } from "../src/searched-sources.js";
 import type { StoredConcept, StoredValue } from "../src/store-reader.js";
 import type {
   RepositoryKnowledgeScan,
@@ -48,7 +49,12 @@ function registration(sourceId: string, path: string): StoredValue<StoredConcept
 }
 
 const conceptsOf = (scan: Scan, stored: StoredValue<StoredConcept>[]) =>
-  currentDocumentConcepts({ scan, stored, language: "en", fallbackTitle: "Document" }).concepts;
+  currentDocumentConcepts({
+    searched: scannedSources(scan),
+    stored,
+    language: "en",
+    fallbackTitle: "Document",
+  }).concepts;
 
 describe("the concepts a query searches (ADR-0906)", () => {
   it("keeps a registration and derives a concept only for a document without one", () => {
@@ -87,7 +93,7 @@ describe("the concepts a query searches (ADR-0906)", () => {
       registration("src_gone", "docs/gone.md"),
     ];
     const { yieldedConceptIds } = currentDocumentConcepts({
-      ...{ scan, stored, language: "en", fallbackTitle: "Document" },
+      ...{ searched: scannedSources(scan), stored, language: "en", fallbackTitle: "Document" },
     });
     expect(yieldedConceptIds).toEqual([documentConceptId(projectId, "src_moved")]);
   });

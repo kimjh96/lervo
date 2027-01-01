@@ -41,6 +41,7 @@ import {
   type FreshnessPageAnswers,
 } from "./freshness-candidate-request.js";
 import type { RecordFreshnessSpend } from "./freshness-spend-record.js";
+import { FRESHNESS_WHOLE_CHANGE_REQUESTS } from "./freshness-turns.js";
 
 export type {
   FreshnessFindingOutcome,
@@ -95,6 +96,7 @@ async function proposedFreshnessCandidate(
     finding: entry.finding,
     content: input.content,
     maximumTokens: policy.maximumTokensPerCandidate,
+    maximumRequests: FRESHNESS_WHOLE_CHANGE_REQUESTS,
     ...(input.evidenceCursor === undefined ? {} : { cursor: input.evidenceCursor }),
     ...(input.regeneration === undefined ? {} : { regeneration: input.regeneration }),
   });
@@ -102,9 +104,12 @@ async function proposedFreshnessCandidate(
     root,
     finding: entry.finding,
     evidence: bundle.evidence,
-    listed: bundle.directories.flatMap(({ path, listing }) =>
-      listing === undefined ? [] : [path],
-    ),
+    listed: [
+      ...bundle.directories.flatMap(({ path, listing }) => (listing === undefined ? [] : [path])),
+      ...bundle.changedPaths.flatMap(({ path, renamedTo, listing }) =>
+        listing === undefined ? [] : [renamedTo ?? path],
+      ),
+    ],
   });
   if (captured.witness !== null)
     for (const request of [bundle, ...pages]) request.dependencyWitness = captured.witness;

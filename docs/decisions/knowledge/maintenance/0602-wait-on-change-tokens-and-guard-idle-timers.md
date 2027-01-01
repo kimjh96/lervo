@@ -3,8 +3,18 @@
 Status: `accepted`
 Decision date: 2026-11-20
 Amends: [ADR-0461](../../operations/services/0461-drive-resident-runtime-service-work-from-changes-not-timers.md) (the event head poll behind a directory watch), [ADR-0597](0597-keep-idle-and-non-owner-residents-off-the-repository.md) (the watched poll interval), [ADR-0598](0598-keep-an-owner-resident-from-waking-itself.md) (the wake path every watcher shares)
+Amends: [ADR-0397](../../coordination/sync/0397-event-driven-node-idle-reconciliation.md) (no timed audit of the history; a reader verifies it on open, on a moved anchor, and at use)
+Amends: [ADR-0466](../../coordination/sync/0466-coordinate-cross-host-knowledge-convergence-with-a-hub-owner-lease.md) (the owner lease stays live while its holder holds its Hub wait, not by a heartbeat every 10 minutes)
+Amends: [ADR-0507](../../execution/verification/0507-verify-event-history-at-the-point-of-use.md) (a typed read also checks each returned row's links to its stored neighbours)
+Amends: [ADR-0580](0580-let-a-resident-with-parked-work-back-off.md) (the resident arms a timer for a known deadline and has no idle backoff)
+Amends: [ADR-0595](0595-back-off-held-and-failing-residents-and-refresh-health-only-on-change.md) (no backoff of an idle resident, and no full cycle forced by age)
+Amends: [ADR-0599](0599-read-health-history-incrementally-and-fence-non-owners-without-git.md) (a resident proves it runs by its presence socket, not by rewriting a heartbeat)
+Amends: [ADR-0470](../../operations/services/0470-admit-every-knowledge-resident-and-run-one-host-resident-service.md) (the host resident's file is written only on change, and its process proves that it runs)
+Amends: [ADR-0508](../../operations/services/0508-observe-standing-supervision-only-when-its-source-can-differ.md) (the event channel wakes supervision, so the 60-second tail audit is gone)
+Amends: [ADR-0570](../../operations/services/0570-reuse-one-replica-peer-connection-and-back-off-an-unreachable-peer.md) (no timed recovery cycle runs while every watch and subscription is live)
 Amended by: [ADR-0606](0606-close-the-adr-0598-and-0599-follow-ups.md), [ADR-0611](../../operations/diagnostics/0611-judge-a-settled-node-by-its-process-not-its-snapshot-age.md), [ADR-0660](../../operations/storage/0660-keep-cas-retention-due-until-the-store-settles.md), [ADR-0694](../../coordination/hosts/0694-retire-the-hub-and-work-on-one-mac.md), [ADR-1048](wakes/1048-wake-a-cycle-that-gave-way-after-its-base-delay.md), [ADR-1061](wakes/1061-wake-a-turn-that-only-prepared-after-its-base-delay.md), [ADR-1115](admission/1115-keep-continuity-out-of-a-cycle-that-has-its-turn.md), [ADR-1166](wakes/1166-look-again-after-a-file-watch-opens-or-closes.md)
 Amended by: [ADR-1179](admission/slot/1179-pass-a-waiter-that-does-not-take-its-turn.md) (a waiter also retries where no signal can come)
+Amended by: [ADR-1212](../../operations/storage/file-events/1212-keep-a-served-hooks-knowledge-stores-open.md) (a writer that commits more than once keeps the FIFOs it pings open)
 Related: [ADR-0599](0599-read-health-history-incrementally-and-fence-non-owners-without-git.md), [ADR-0601](0601-read-queues-health-inputs-and-retention-roots-once-per-change.md), [core loop roadmap](../../../roadmap/core-loop.md) item 6
 
 ## Context
@@ -31,7 +41,7 @@ Every event and outbox write goes through `SQLiteEventStore.transact`, in the CL
 
 - **Rendezvous:** for `<repository>/.lervo/data/<name>` the FIFOs live in `<repository>/.lervo/run/<name>/`. That is outside derived state, so `lervo state` status, reset and prune never read or move them. A `.gitignore` of `*` keeps Git away, and snapshots, replicas, workspace seals, document and source scans exclude `.lervo/run`. A database elsewhere keeps `<name>.run/` beside itself. Both directory levels must be real directories, owned by the database owner and by the process's effective user, and writable by nobody else. They are checked with `lstat`, and anything else is refused.
 - **Subscriber:** creates one FIFO `<host>-<boot>-<pid>-<nonce>.fifo` (mode 600) with `mkfifo` (`/usr/bin`, `/bin`, then `PATH`) under a temporary name, opens it for reading and writing, renames it into place, and holds it while it lives. `<host>` hashes the machine id (Linux machine-id, macOS IOPlatformUUID, Windows MachineGuid) with the host name, so cloned ids and shared home directories still give two machines two keys. The key decides only removal and reporting, never pinging, so a host-name change only keeps and reports this host's leftovers. The key is cached per host name in a private 0600 file of the user. `<boot>` is the Linux boot id, or the boot time from the uptime.
-- **Writer:** for each FIFO of its own kernel owned by the directory owner, it opens the FIFO with `O_WRONLY | O_NONBLOCK | O_NOFOLLOW`, checks with `fstat` that it is a FIFO, writes one byte and closes it. This is synchronous and takes about 0.1 ms, so the byte is in the kernel's pipe buffer before `transact` returns, even if the process exits at once. It never blocks and never fails the write.
+- **Writer:** for each FIFO of its own kernel owned by the directory owner, it opens the FIFO with `O_WRONLY | O_NONBLOCK | O_NOFOLLOW`, checks with `fstat` that it is a FIFO, writes one byte and closes it (a store that is open keeps it, ADR-1212). This is synchronous and takes about 0.1 ms, so the byte is in the kernel's pipe buffer before `transact` returns, even if the process exits at once. It never blocks and never fails the write.
 - **Proof of exit:** only ENXIO from a FIFO of this host or kernel (Windows: a lock that opens exclusively) proves a subscriber gone, whatever its boot key says, since a clock step can make a live boot look like another. Writers, inspection and every starting subscriber then remove it, through a tombstone and an inode check, with its records. A boot key alone removes only records, which a live subscriber rewrites. Every FIFO is pinged whatever its identity: one only opens when a reader on this kernel holds it, so an unknown key loses no wake. A FIFO of another host or with an unknown key is never removed; it is reported.
 - **Windows:** a subscriber creates `<id>.ping` in its private run directory, holds `<id>.lock` open with an exclusive share mode, and watches the directory (ReadDirectoryChangesW). A writer appends one byte to each ping file whose lock is held, synchronously. A lock that opens exclusively proves its subscriber gone, so the writer removes its files. Ping files are truncated past 4 KiB, and an append that fails twice writes a new uniquely named file beside it. A file write cannot impersonate the writer, unlike a pipe client.
 
@@ -95,21 +105,7 @@ A process proves it runs by holding a local presence socket, never by a heartbea
 
 ### A structural guard
 
-`scripts/quality/check-idle-timers.mjs` runs in `pnpm architecture:check`. Its scope is the Node runtime, the knowledge runtime, project storage, the event store, the CLI host residents, the Hub, sync, and the conversation platform and Discord adapters. With comments and strings removed, it finds:
-
-- `interval`: a `setInterval` call;
-- `rearm`: a `setTimeout`, `setImmediate`, `process.nextTick` or `queueMicrotask` whose callback reaches a function that encloses it, directly or through calls within the module;
-- `loop`: such a call, an awaited `sleep` or `delay`, or an awaited module function that arms one, inside a loop;
-- `period`: a constant or option whose name contains poll or interval and ends in milliseconds, set to a number.
-
-Each finding must be listed in `scripts/quality/idle-timer-allowlist.json` with a reason and an exact count, and a stale entry fails. Entries that steps 2 and 3 remove say so. The rest run only while bounded work runs, are armed only after a failure, or are rate limits that arm no timer.
-
-## Inventory of periodic work (2026-11-20, v0.29.9)
-
-- Event watchers polled every 1 s and the knowledge resident every 30 s; they now use the FIFO channel. The workstream audit (45 to 60 s) and the supervision audit (15 min, tail 60 s) now verify on open, on an anchor change and at use.
-- Step 2: the change loops' and resident's backoff, the projection, continuity and hold checks, the repository watch poll, replica recovery and peer reconcile, peer re-observation, the writer coordinate poll and the CLI host rescan became watches and single deadlines.
-- Step 3: the resident, admission-hold and CLI host heartbeats, the owner lease renewal, the admission waiter heartbeat and poll, upgrade preemption and the standby host lock retry became presence and signals.
-- Allowlisted: timers that end with their work (provider calls, leases, managed processes, reasoning effects, Discord typing) or are armed only by a change or a failure.
+`scripts/quality/check-idle-timers.mjs` runs in `pnpm architecture:check` and fails on a timer that no list entry with a reason covers. [Idle timer guard](../../../specifications/execution/idle-timer-guard.md) says which files it reads, what it finds, and what was periodic before this decision.
 
 ## Consequences
 

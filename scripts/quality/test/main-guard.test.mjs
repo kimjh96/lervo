@@ -237,6 +237,11 @@ describe("main guard decisions (ADR-0725, decision 2)", () => {
     ).toMatchObject({ selectFull: true, cause: "unknown" });
     expect(decide({ failedFiles: [] }).marker).toMatchObject({ selectFull: true });
     expect(decide({}).marker.selectFull).toBe(false);
+    // The marker names at most 256 files, so that many may not be all of them.
+    const many = (count) =>
+      Array.from({ length: count }, (_, index) => `apps/cli/test/${index}.test.ts`);
+    expect(decide({ failedFiles: many(255) }).marker.selectFull).toBe(false);
+    expect(decide({ failedFiles: many(256) }).marker.selectFull).toBe(true);
   });
 
   it("names the cause: a selection miss, a combination, or a flake", () => {

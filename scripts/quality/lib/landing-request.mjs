@@ -6,21 +6,27 @@ import { GitHubCallError } from "./ci-github-rest.mjs";
 import { MAIN_BRANCH } from "./ci-main-moved.mjs";
 import { setAsideOutcome } from "./landing-alone.mjs";
 import { approvalRefusal } from "./landing-approval.mjs";
+import { MERGEABLE } from "./landing-merge-state.mjs";
 import {
   failedLookLine,
   landingOutcome,
   leftQueueDescription,
+  releaseWaitsLine,
   waitsLine,
+  workflowTextLine,
 } from "./landing-notices.mjs";
 import {
   isWorkRecord,
+  landingNumber,
   parseRequest,
   queueOf,
   requestDescription,
   urgentDescription,
 } from "./landing-queue.mjs";
-import { MERGEABLE } from "./landing-step.mjs";
+import { isRelease } from "./landing-release.mjs";
+import { requeue } from "./landing-requeue.mjs";
 import { CANCELLED_RUN, PASSED_RUN, RUN_ENDED } from "./landing-verdict.mjs";
+import { awaitsText, requestBeforeText, textBranch, writeText } from "./landing-workflow-text.mjs";
 
 /** A landing takes about as long as one Code quality run, so a look every two minutes is enough. */
 const LOOK_MS = 120_000;
@@ -35,6 +41,11 @@ const FAILED_LOOKS_LIMIT = 15;
 const READY_LOOKS_LIMIT = 15;
 /** How many landing steps in a row fail before a requester hears that the queue stands still. */
 const FAILED_STEPS_LIMIT = 3;
+/**
+ * How often one command writes the merged workflow text of its head. Each change of the same file that
+ * reaches `main` first makes the text old, and that happened less than once a day.
+ */
+const TEXTS_LIMIT = 5;
 
 /** Why `head` cannot be asked for, or null. */
 async function refusalOf({ github, readApproval, number, head, review, urgent, log }) {
@@ -46,19 +57,24 @@ async function refusalOf({ github, readApproval, number, head, review, urgent, l
     return landingOutcome("notOpen", { number });
   if (pullRequest.head.sha !== head)
     return landingOutcome("headMoved", { number, now: pullRequest.head.sha });
-  return approvalRefusal({ readApproval, head, review, log });
+  const unapproved = approvalRefusal({ readApproval, head, review, log });
+  if (unapproved) return unapproved;
+  const release = isRelease({ branch: pullRequest.head.ref, tip: await github.tip(head) });
+  return release && !(await github.releaseTagged(head))
+    ? landingOutcome("releaseUntagged", { number, head })
+    : null;
 }
 
 /**
  * Where the asked head stands: an outcome once its requester has to act, or null while it waits in
- * `queue`. `heard` is the landing whose failure the requester knew when asking.
+ * `queue`. `heard` is the run whose failure the requester knew when asking.
  */
 async function settled({ github, queue, number, head, heard, now }) {
   const waits = queue.requests.find((entry) => entry.number === number && entry.head === head);
   if (waits) {
     const { awaitsMain } = waits;
     if (awaitsMain === undefined || awaitsMain === heard) return null;
-    return setAsideOutcome({ github, number: awaitsMain, now: now() });
+    return setAsideOutcome({ github, runId: awaitsMain, now: now() });
   }
   const pullRequest = await github.pullRequest(number);
   if (pullRequest.merged) return landingOutcome("landed", { number });
@@ -66,7 +82,20 @@ async function settled({ github, queue, number, head, heard, now }) {
     return landingOutcome("headReplaced", { number });
   const status = await github.landingStatus(head);
   if (parseRequest(status)) return null;
-  return landingOutcome("leftQueue", { head, reason: status?.description });
+  return { ...landingOutcome("leftQueue", { head, reason: status?.description }), left: true };
+}
+
+/**
+ * Asks for `head` again with its merged workflow text written, when that is all it lacks. Its requester
+ * may withdraw meanwhile, so this is written as the queue's word and covers no withdrawal.
+ */
+async function askedWithText({ github, number, head, log }) {
+  if (!awaitsText(await github.landingStatus(head))) return false;
+  const request = await requestBeforeText({ github, head });
+  if (request === null || !(await writeText({ github, number, head }))) return false;
+  await requeue({ github, head, request, link: github.pullRequestUrl(number) });
+  log(workflowTextLine({ number, branch: textBranch(number) }));
+  return true;
 }
 
 /** The newest landing step's page when the last `FAILED_STEPS_LIMIT` ended steps all failed, or null. */
@@ -103,22 +132,32 @@ export function landingTurns({ github, readApproval, log, now = Date.now }) {
       );
       const heard = standing?.awaitsMain;
       if (heard !== undefined) {
-        const { code, text } = await setAsideOutcome({ github, number: heard, now: now() });
+        const { code, text } = await setAsideOutcome({ github, runId: heard, now: now() });
         log(`${code}: ${text}`);
       }
       return { state: { number, head, heard }, pauseMs: 0 };
     },
 
     /** Looks once where the head of `state` stands, and starts the landing step now and then. */
-    async turn({ number, head, heard, looks = 0, failed = 0, ready = 0 }) {
+    async turn({ number, head, heard, looks = 0, failed = 0, ready = 0, texts = 0 }) {
       const next = (values) => ({
-        state: { number, head, heard, looks: looks + 1, failed: 0, ready, ...values },
+        state: { number, head, heard, looks: looks + 1, failed: 0, ready, texts, ...values },
         pauseMs: LOOK_MS,
       });
       try {
-        const queue = queueOf(await github.openPullRequests());
+        const queue = queueOf(await github.openPullRequests(), await github.loneBranches());
         const outcome = await settled({ github, queue, number, head, heard, now });
-        if (outcome) return { outcome };
+        if (outcome) {
+          if (texts < TEXTS_LIMIT && (await askedWithText({ github, number, head, log }))) {
+            await github.startStep();
+            return next({ texts: texts + 1 });
+          }
+          // Another `land` of the same head can have written the text and asked again meanwhile.
+          if (outcome.left && parseRequest(await github.landingStatus(head))) return next({});
+          // A `land` that was killed can have left one, so this does not ask who wrote it.
+          await github.deleteBranch(textBranch(number));
+          return { outcome };
+        }
         if (looks % LOOKS_PER_START === 0) {
           const runUrl = await brokenSteps(github);
           if (runUrl) return { outcome: landingOutcome("stepsFail", { runUrl }) };
@@ -127,8 +166,20 @@ export function landingTurns({ github, readApproval, log, now = Date.now }) {
         const [landing] = queue.landings;
         const times = MERGEABLE.has(landing?.mergeState) ? ready + 1 : 0;
         if (times >= READY_LOOKS_LIMIT)
-          return { outcome: landingOutcome("notMerged", { landing: landing.number, times }) };
-        log(waitsLine({ landing: landing?.number, waiting: queue.requests.length }));
+          return {
+            outcome: landingOutcome("notMerged", { landing: landingNumber(landing), times }),
+          };
+        log(
+          waitsLine({ landing: landing && landingNumber(landing), waiting: queue.requests.length }),
+        );
+        const release = queue.requests.find((entry) => entry.head === head && isRelease(entry));
+        if (release)
+          log(
+            releaseWaitsLine({
+              ...{ number, mergeState: release.mergeState },
+              landing: landing && landingNumber(landing),
+            }),
+          );
         return next({ ready: times });
       } catch (error) {
         const times = failed + 1;

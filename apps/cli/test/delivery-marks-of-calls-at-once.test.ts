@@ -1,15 +1,11 @@
 // The hooks of calls a provider runs at once read the session's state beside each other. Each keeps
 // what it marked, so what either gave does not come again (ADR-0989's state, pli_f4dc6049).
-import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { expect, it, vi } from "vitest";
 
 import { deliverTerminalKnowledge } from "../src/terminal-knowledge-delivery.js";
-import {
-  knowledgeDeliveryStateDirectory,
-  readTerminalKnowledgeSession,
-} from "../src/terminal-knowledge-session.js";
+import { readTerminalKnowledgeSession } from "../src/terminal-knowledge-session.js";
 import {
   afterFixtureCommit,
   commitRule,
@@ -18,6 +14,7 @@ import {
   sessionStart,
   tool,
 } from "./knowledge-delivery-fixture.js";
+import { SESSION_RECORDS, sessionRows, setSessionContent } from "./session-record-fixture.js";
 
 /** Runs once, between what the next hook reads of the state and what it writes. */
 const besides = vi.hoisted(() => ({ run: null as (() => Promise<unknown>) | null }));
@@ -39,14 +36,12 @@ vi.mock("../src/terminal-shell-writes.js", async (original) => {
 it("keeps the marks another call's hook wrote while this one ran", async () => {
   const root = await repository();
   await sessionStart(root, "startup");
-  const directory = (await knowledgeDeliveryStateDirectory(root, false))!;
-  const [name] = readdirSync(directory).filter((entry) => entry.endsWith(".json"));
-  const file = resolve(directory, name!);
-  const before = readFileSync(file, "utf8");
+  const content = () => sessionRows(root, SESSION_RECORDS.deliveryStates)[0]!.content;
+  const before = content();
   await tool(root, "Read", { file_path: resolve(root, "apps/a.ts") });
-  const besides = readFileSync(file, "utf8");
+  const besides = content();
   expect(besides).toContain(pathRule);
-  writeFileSync(file, before);
+  setSessionContent(root, SESSION_RECORDS.deliveryStates, before);
   const answer = await deliverTerminalKnowledge({
     evidenceRoot: root,
     executionRoot: root,
@@ -60,7 +55,7 @@ it("keeps the marks another call's hook wrote while this one ran", async () => {
     now: new Date(),
     environment: {},
     // The read's hook ends here: after this one read the state, and before it writes its own marks.
-    opened: () => writeFileSync(file, besides),
+    opened: () => setSessionContent(root, SESSION_RECORDS.deliveryStates, besides),
   });
   expect(answer.text).toContain(commitRule);
   const { delivered } = await readTerminalKnowledgeSession(root, "claude", "session-1");

@@ -4,7 +4,7 @@ import { describe, it } from "vitest";
 
 import { requestDescription } from "../lib/landing-queue.mjs";
 import { takeOwnSteps } from "../lib/landing-own-steps.mjs";
-import { CHECK_ENDING } from "../lib/landing-step.mjs";
+import { CHECK_ENDING } from "../lib/landing-verdict.mjs";
 import { landingGitHubDouble } from "./fixtures/landing-github-double.mjs";
 
 const review = `pli_${"c".repeat(24)}`;
@@ -21,6 +21,7 @@ const WRITES = [
   "close",
   "merge",
   "deleteBranch",
+  "endHolds",
 ];
 
 /** A queue that only its own runs drive; `around(call)` stands before and after each GitHub call. */
@@ -48,7 +49,7 @@ function ownQueue(numbers, options = {}) {
     });
   /** Each end of a landing's checks starts one run, until no landing is open. */
   const drain = async () => {
-    for (let turn = 0; turn < 20 && double.landings().length > 0; turn += 1) {
+    for (let turn = 0; turn < 20 && double.joined().length > 0; turn += 1) {
       double.finishRuns();
       await run();
     }
@@ -112,7 +113,7 @@ describe("the steps the landing queue takes by itself (ADR-1183)", () => {
       openPullRequests: async () => (stale.length > 0 ? stale : openPullRequests()),
     };
     assert.deepEqual(await queue.run({ github }), ["merged", "opened"]);
-    assert.deepEqual(queue.state.branches.get(queue.landings()[0].branch), ["h1", "h2"]);
+    assert.deepEqual(queue.state.branches.get(queue.lone()[0]), ["h1", "h2"]);
   });
 
   it("halves a landing that failed without waiting for another start", async () => {
@@ -131,7 +132,7 @@ describe("the steps the landing queue takes by itself (ADR-1183)", () => {
     await queue.ask(1);
     await queue.run();
     queue.finishRuns();
-    const [landing] = queue.landings();
+    const landing = queue.state.pullRequests.get(1);
     landing.mergeState = "UNKNOWN";
     let pauses = 0;
     const sleep = async () => {
@@ -142,8 +143,9 @@ describe("the steps the landing queue takes by itself (ADR-1183)", () => {
     const stuck = ownQueue([1]);
     await stuck.ask(1);
     await stuck.run();
-    stuck.landings()[0].mergeState = "UNKNOWN";
-    assert.deepEqual(await stuck.run(), ["verifying"]);
+    stuck.finishRuns();
+    stuck.state.pullRequests.get(1).mergeState = "UNKNOWN";
+    assert.deepEqual(await stuck.run(), ["admitting"]);
   });
 
   it("waits for the check of a landing that passed to end, whatever started the run", async () => {
@@ -217,7 +219,7 @@ describe("the steps the landing queue takes by itself (ADR-1183)", () => {
       }
       changes = Math.max(changes, count());
       assert.deepEqual(queue.landed(), ["h1", "h2"], `change ${cut}`);
-      assert.equal(queue.landings().length, 0);
+      assert.deepEqual(queue.joined(), []);
     }
     assert.ok(changes > 10);
   });
@@ -228,7 +230,7 @@ describe("the steps the landing queue takes by itself (ADR-1183)", () => {
     await queue.ask(2);
     for (let turn = 0; turn < 6; turn += 1) {
       await Promise.all([queue.run(), queue.run()]);
-      assert.ok(queue.landings().length <= 1);
+      assert.ok(queue.joined().length <= 1);
       queue.finishRuns();
     }
     assert.deepEqual(queue.landed(), ["h1", "h2"]);

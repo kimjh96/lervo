@@ -1,7 +1,11 @@
 import type { OutboxStore } from "@lervo/storage-contract";
-import { mkdir, chmod, lstat } from "node:fs/promises";
+import { mkdir, lstat } from "node:fs/promises";
 import { resolve } from "node:path";
-import { openSqliteDatabase, SQLITE_BUSY_TIMEOUT_MS } from "@lervo/sqlite-connection";
+import {
+  openSqliteDatabase,
+  restrictSqliteFileToOwner,
+  SQLITE_BUSY_TIMEOUT_MS,
+} from "@lervo/sqlite-connection";
 import { canonicalJson, sha256, stableId } from "@lervo/repository-knowledge";
 import { convergenceEvaluationContract } from "./evaluation-contract.js";
 import { KnowledgeConvergenceRuntimeError } from "./failure.js";
@@ -34,7 +38,7 @@ export async function reserveConvergenceProviderCall(input: {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   }
   const db = openSqliteDatabase(path, { busyTimeoutMs: SQLITE_BUSY_TIMEOUT_MS });
-  await chmod(path, 0o600);
+  restrictSqliteFileToOwner(path);
   db.exec(
     "CREATE TABLE IF NOT EXISTS budgets (batch_hash TEXT PRIMARY KEY, calls INTEGER NOT NULL, obligation_id TEXT)",
   );
