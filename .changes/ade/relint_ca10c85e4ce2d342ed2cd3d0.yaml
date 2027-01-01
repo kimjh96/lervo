@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_ca10c85e4ce2d342ed2cd3d0"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Changing conversations no longer shifts the messages and the status line, which now stand in their places from the first frame."

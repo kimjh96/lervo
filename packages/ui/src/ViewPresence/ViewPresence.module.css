@@ -51,10 +51,15 @@
   animation: global(lervo-arrive) var(--motion-duration-enter) var(--motion-easing-fade);
 }
 
-/* The first view replaces nothing that moves, so its parts and its glass arrive where they stand
-   (ADE motion, "Launch"). */
-.view[data-enter="first"] {
+/* A view arrives where it stands. Two conversations show the same things in the same places, and with
+   a rise the messages, the status line, and the header came 4 px low at each change and went up
+   beside a reply card that stood still, which the owner saw as a twitch (pli_d0b582e0). */
+.view[data-enter] {
   --motion-rise: 0;
+}
+
+/* The first view's glass arrives at its size too (ADE motion, "Launch"). */
+.view[data-enter="first"] {
   --motion-scale: 1;
 }
 
