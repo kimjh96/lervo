@@ -7,7 +7,9 @@
 
 ## Context
 
-[ADR-0396](0396-conflict-safe-repository-replica-continuation.md) required the coordinator to write nothing when both replicas changed since their common snapshot. In the installed fleet, human edits to the Mac checkout and commits from the same team's autonomous runtime to the WSL checkout make dual change normal. The arca-next pair stayed divergent from 2026-09-12 and flemo from 2026-09-13. Every Node requiring replica readiness refused repository work for those teams; only a manual git merge could restore them. A branch switch on one side also counts as dual change because snapshots include the symbolic branch.
+[ADR-0396](0396-conflict-safe-repository-replica-continuation.md) required the coordinator to write nothing when both replicas changed since their common snapshot. In the installed fleet, human edits to the Mac checkout and commits from the same team's autonomous runtime to the WSL checkout make dual change normal.
+
+The arca-next pair stayed divergent from 2026-09-12 and flemo from 2026-09-13. Every Node requiring replica readiness refused repository work for those teams; only a manual git merge could restore them. A branch switch on one side also counts as dual change because snapshots include the symbolic branch.
 
 ## Decision
 
@@ -23,7 +25,10 @@ The Node readiness receipt accepts `merged`. Snapshot, bundle, apply, and receip
 
 ## Consequences
 
-Independent edits continue automatically unless they touch the same lines. Whenever both sides committed, a merge commit appears in repository history as an ordinary Git commit the owner can inspect or revert. Conflicts are named rather than silent. Once conflicting paths are resolved on either side, the divergent pair no longer blocks every later cycle.
+- Independent edits continue automatically unless they touch the same lines.
+- Whenever both sides committed, a merge commit appears in repository history as an ordinary Git commit the owner can inspect or revert.
+- Conflicts are named rather than silent.
+- Once conflicting paths are resolved on either side, the divergent pair no longer blocks every later cycle.
 
 ## Verification
 
