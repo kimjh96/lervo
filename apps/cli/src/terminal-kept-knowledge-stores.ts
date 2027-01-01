@@ -12,7 +12,7 @@ import {
   type SessionRecordKeeper,
 } from "@lervo/repository-knowledge-runtime";
 
-/** What a process that serves many hooks holds open from one hook to the next (ADR-1212, 1214). */
+/** What a process that serves many hooks holds open from one hook to the next (ADR-1212, 1217). */
 export interface KeptHookStores {
   readonly knowledge: KnowledgeStoreKeeper;
   /** The state of sessions: what was delivered, and what was sent back. */

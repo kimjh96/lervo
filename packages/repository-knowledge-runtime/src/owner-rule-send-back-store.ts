@@ -1,5 +1,5 @@
 // ADR-0854: where each provider session's send-back record is kept. Host-private state beside the
-// turn judgments, one record per session in one database (ADR-1214), every change made in one short
+// turn judgments, one record per session in one database (ADR-1217), every change made in one short
 // transaction, and bounded, so a long-lived host never grows it and a tool call reads only its own
 // session.
 import { createHash } from "node:crypto";
@@ -25,7 +25,7 @@ import {
 } from "./session-record-database.js";
 import { removeOldSessionRecordFiles } from "./session-record-files.js";
 
-/** Where releases before ADR-1214 kept each record as a file of its own. */
+/** Where releases before ADR-1217 kept each record as a file of its own. */
 const DIRECTORY = `${TURN_JUDGMENT_STATE_ROOT}/send-backs`;
 const DATABASE = `${DIRECTORY}${SESSION_RECORD_DATABASE_SUFFIX}`;
 const KIND = "session";

@@ -77,6 +77,7 @@ const keep = (
     "claude",
     "session-1",
     { ...EMPTY_TERMINAL_KNOWLEDGE_SESSION, preToolHookObservedAt: since, ...fields },
+    new Date(),
     subagent === null ? null : knowledgeSubagentKey(subagent),
   );
 
@@ -357,6 +358,7 @@ describe("what a subagent's commands wrote, at the end of the turn (ADR-0941)", 
       workingDirectory: root,
       provider: "claude",
       providerSessionId: "session-1",
+      now: new Date(),
     });
     expect(await checks(root)).toEqual([
       expect.objectContaining({

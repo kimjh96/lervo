@@ -25,6 +25,7 @@ import {
   ruleComplianceUncheckedItems,
 } from "../src/turn-judgment-attention.js";
 import { storeCommandRepository } from "./knowledge-store-command-fixture.js";
+import { SESSION_RECORDS } from "./session-record-fixture.js";
 
 const RULE = "rule_c57d";
 const now = new Date("2026-12-24T12:00:00.000Z");
@@ -311,7 +312,6 @@ describe("readOwnerRuleTurnAttention reads the send-back records (ADR-0945)", ()
     else process.env.LERVO_USER_STATE_DIRECTORY = configured;
     await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
   });
-  const SEND_BACKS = ".lervo/state/knowledge/send-backs";
 
   async function repository(): Promise<string> {
     const root = await storeCommandRepository(roots, "# A rule\n");
@@ -343,7 +343,10 @@ describe("readOwnerRuleTurnAttention reads the send-back records (ADR-0945)", ()
 
   it("keeps the other items and says unknown when they cannot be read", async () => {
     const root = await repository();
-    await writeFile(resolve(root, SEND_BACKS), "not a directory");
+    await writeFile(
+      resolve(root, SESSION_RECORDS.sendBacks),
+      "not a database, and longer than its header is",
+    );
     const items = await readOwnerRuleTurnAttention(root, now);
     expect(violated(items)).toMatchObject({ sentBack: 1, atNextCall: null });
     expect(unchecked(items)).toMatchObject({ sendBackRecordsUnreadable: null });

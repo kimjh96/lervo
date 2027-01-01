@@ -1,4 +1,4 @@
-// Releases before ADR-1214 kept each session's state as a file of its own. The first change of a
+// Releases before ADR-1217 kept each session's state as a file of its own. The first change of a
 // session takes its file into the database and removes it; this removes those of sessions that
 // never come back. It can go once no supported release can have written such a file for 30 days.
 import { removeExpiredPrivateFiles } from "./private-directory.js";

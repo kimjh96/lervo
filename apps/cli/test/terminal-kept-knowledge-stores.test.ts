@@ -8,7 +8,8 @@ vi.mock("@lervo/project-storage", async (original) => ({
   ...(await original<typeof import("@lervo/project-storage")>()),
   openKnowledgeStoreStorage: openedAlone,
 }));
-const { openHookKnowledgeStore } = await import("../src/terminal-kept-knowledge-stores.js");
+const { keepHookStores, openHookKnowledgeStore } =
+  await import("../src/terminal-kept-knowledge-stores.js");
 /** The hook is a stand-in that opens the store twice, once after it has waited. */
 vi.mock("../src/terminal-context-served-hook.js", () => ({
   runServedTerminalHook: vi.fn(async ({ cwd }: TerminalContextRequest) => {
@@ -22,10 +23,11 @@ const { servedTerminalContextRun, servedTerminalContextWarmRunner } =
   await import("../src/terminal-context-serve.js");
 
 const store = {} as KnowledgeStoreStorage;
-const keeper = () => ({
-  open: vi.fn<KnowledgeStoreKeeper["open"]>(() => Promise.resolve(store)),
-  close: () => Promise.resolve(),
-});
+const keeper = () => {
+  const open = vi.fn<KnowledgeStoreKeeper["open"]>(() => Promise.resolve(store));
+  const kept = keepHookStores();
+  return { open, stores: { ...kept, knowledge: { ...kept.knowledge, open } } };
+};
 const request = (kind: string, cwd: string) =>
   ({
     kind,
@@ -41,10 +43,10 @@ beforeEach(() => openedAlone.mockReset().mockResolvedValue(store));
 it("opens every store of a served hook through the keeper of its process", async () => {
   const [server, lane] = [keeper(), keeper()];
   const warmth = { served: vi.fn(), beforeRequest: vi.fn() };
-  const { run } = servedTerminalContextWarmRunner("/store", warmth as never, server);
+  const { run } = servedTerminalContextWarmRunner("/store", warmth as never, server.stores);
   await Promise.all([
     run(request("tool", "/a")),
-    servedTerminalContextRun("/store", lane)(request("stop", "/b")),
+    servedTerminalContextRun("/store", lane.stores)(request("stop", "/b")),
   ]);
   expect(server.open.mock.calls).toEqual([
     ["/a", {}],

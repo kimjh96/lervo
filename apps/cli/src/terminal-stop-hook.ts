@@ -58,6 +58,7 @@ async function launchKnowledgeWorkAfterStop(turn: {
     workingDirectory: turn.io.cwd,
     provider,
     providerSessionId: turn.input.providerSessionId,
+    now: new Date(),
   });
   await launchWithin(timing, () => startStopKnowledgeWorker({ root, provider })).catch(
     () => "failed",

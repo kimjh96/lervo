@@ -1,5 +1,5 @@
 // Where a provider session's knowledge delivery state is kept (ADR-0687, delivery, "Once per
-// session"): one host-private database beside the session epochs (ADR-1214), a row by the session's
+// session"): one host-private database beside the session epochs (ADR-1217), a row by the session's
 // digest, emptied when the provider's context no longer holds what was delivered, and bounded so a
 // long-lived host never grows it. A subagent works in a context of its own, so it has a row of its
 // own beside its session's (ADR-0941). The state itself is `terminal-knowledge-session-state.ts`, and
@@ -55,7 +55,7 @@ const BYTES_PER_MARK = 512;
  */
 const MAXIMUM_BYTES = MAXIMUM_DELIVERED * BYTES_PER_MARK;
 
-/** The names of the files that releases before ADR-1214 kept each state in. */
+/** The names of the files that releases before ADR-1217 kept each state in. */
 const SESSION_FILE = /^[a-f0-9]{32}\.json$/u;
 const SUBAGENT_FILE = /^([a-f0-9]{32})-([a-f0-9]{32})\.json$/u;
 /**
@@ -178,7 +178,10 @@ async function earlierFile(path: string): Promise<EarlierFile | null> {
  * Neither then tells what the context still holds, so it counts as one that received nothing; what
  * the file adds to the rest stays.
  */
-function joinedState(row: SessionRecordRow | null, file: EarlierFile | null): TerminalKnowledgeSession {
+function joinedState(
+  row: SessionRecordRow | null,
+  file: EarlierFile | null,
+): TerminalKnowledgeSession {
   if (row === null || file === null) return stateOf(row?.content ?? file?.text ?? null);
   const joined = withDeliveryChanges(stateOf(row.content), {
     before: EMPTY_TERMINAL_KNOWLEDGE_SESSION,
@@ -189,7 +192,8 @@ function joinedState(row: SessionRecordRow | null, file: EarlierFile | null): Te
 
 /**
  * The state of the session's own context, or of the subagent `subagentKey` names. A context never
- * seen, or one whose state is unreadable, received nothing.
+ * seen, or one whose state does not parse, received nothing. A database that cannot be read throws,
+ * as the knowledge store does, so the hook says the failure.
  */
 export async function readTerminalKnowledgeSession(
   root: string,
@@ -205,7 +209,7 @@ export async function readTerminalKnowledgeSession(
     statesIn(directory),
     { write: false, waitMs: WRITER_WAIT_MS },
     (records) => records.read(name),
-  ).catch(() => null);
+  );
   return joinedState(row, file);
 }
 
@@ -238,6 +242,7 @@ export async function subagentKnowledgeKeys(
 async function changeState(
   root: string,
   context: readonly [TerminalIntegrationProvider, string, string | null],
+  now: Date,
   change: (current: () => TerminalKnowledgeSession) => TerminalKnowledgeSession,
 ): Promise<void> {
   const directory = (await knowledgeDeliveryStateDirectory(root, true))!;
@@ -245,15 +250,15 @@ async function changeState(
   const kind: StateKind = context[2] === null ? "session" : "subagent";
   const path = resolve(directory, `${name}.json`);
   const file = await earlierFile(path);
-  const now = Date.now();
+  const changedAt = now.getTime();
   const added = await useSessionRecords(
     statesIn(directory),
     { write: true, waitMs: WRITER_WAIT_MS },
     (records) => {
       const row = records.read(name);
       const content = storedKnowledgeSession(change(() => joinedState(row, file)));
-      if (row?.content === content && now - row.changedAt < SAME_STATE_RESTS_MS) return false;
-      records.write({ name, kind, content, changedAt: now });
+      if (row?.content === content && changedAt - row.changedAt < SAME_STATE_RESTS_MS) return false;
+      records.write({ name, kind, content, changedAt });
       if (row === null) records.bound(kind, KEPT_STATES);
       return row === null;
     },
@@ -263,7 +268,7 @@ async function changeState(
   if (!added) return;
   const relative = SEGMENTS.join("/");
   for (const names of [SESSION_FILE, SUBAGENT_FILE])
-    await removeOldSessionRecordFiles(root, relative, names, new Date(now));
+    await removeOldSessionRecordFiles(root, relative, names, now);
 }
 
 /**
@@ -284,9 +289,10 @@ export function writeTerminalKnowledgeSession(
   provider: TerminalIntegrationProvider,
   providerSessionId: string,
   session: TerminalKnowledgeSession,
+  now: Date,
   subagentKey: string | null = null,
 ): Promise<void> {
-  return changeState(root, [provider, providerSessionId, subagentKey], () => session);
+  return changeState(root, [provider, providerSessionId, subagentKey], now, () => session);
 }
 
 /**
@@ -300,10 +306,11 @@ export async function mergeTerminalKnowledgeSession(
   provider: TerminalIntegrationProvider,
   providerSessionId: string,
   changes: DeliveryChanges,
+  now: Date,
   subagentKey: string | null = null,
 ): Promise<void> {
   if (JSON.stringify(changes.before) === JSON.stringify(changes.after)) return;
-  await changeState(root, [provider, providerSessionId, subagentKey], (current) =>
+  await changeState(root, [provider, providerSessionId, subagentKey], now, (current) =>
     withDeliveryChanges(current(), changes),
   );
 }

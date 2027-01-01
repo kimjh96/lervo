@@ -1,4 +1,4 @@
-// ADR-1214: a small owner-only SQLite database of texts by name, for state that hooks change many
+// ADR-1217: a small owner-only SQLite database of texts by name, for state that hooks change many
 // times a minute. A file replaced for each change is an event for the file event service of macOS
 // at every close; a database that a serving process keeps open writes its log and closes nothing.
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -31,7 +31,10 @@ export interface SessionRecords {
   /** The names that begin with `prefix`. */
   names(prefix: string): string[];
   write(row: SessionRecordRow): void;
-  /** Past `maximum` rows of a kind, the least recently changed go until `rest` are left. */
+  /**
+   * Past `maximum` rows of a kind, the least recently changed go until `rest` are left; of those
+   * changed at one time, the first made.
+   */
   bound(kind: string, limits: { maximum: number; rest: number }): void;
 }
 
@@ -104,7 +107,7 @@ function recordsOf(connection: DatabaseSync): SessionRecords {
       connection
         .prepare(
           `DELETE FROM records WHERE name IN
-           (SELECT name FROM records WHERE kind = ? ORDER BY changed_at, name LIMIT ?)`,
+           (SELECT name FROM records WHERE kind = ? ORDER BY changed_at, rowid LIMIT ?)`,
         )
         .run(kind, held - rest);
     },
@@ -247,8 +250,8 @@ function useReplacing<T>(
 
 /**
  * Reads, or with `write` also changes, the records in one transaction: what `use` reads is what it
- * changes, whatever another process writes meanwhile. Another writer is waited for at most `waitMs`
- * while other work of this process runs; past it this throws and nothing was written. `use` may run
+ * changes, whatever another process writes meanwhile. Another writer is waited for as many times as
+ * fit into `waitMs`, while other work of this process runs; then this throws and nothing was written. `use` may run
  * again after such a wait, so it changes only the records.
  */
 export async function useSessionRecords<T>(
@@ -256,13 +259,14 @@ export async function useSessionRecords<T>(
   { write, waitMs }: { write: boolean; waitMs: number },
   use: (records: SessionRecords) => T,
 ): Promise<T> {
-  const until = performance.now() + waitMs;
+  let waits = Math.floor(waitMs / (BLOCKED_MS + BETWEEN_TRIES_MS));
   for (;;) {
     try {
       return useReplacing(database, write ? "BEGIN IMMEDIATE" : "BEGIN", use);
     } catch (error) {
-      if (!isSqliteLockContention(error) || performance.now() >= until) throw error;
+      if (!isSqliteLockContention(error) || waits <= 0) throw error;
     }
+    waits -= 1;
     await delay(BETWEEN_TRIES_MS);
   }
 }
