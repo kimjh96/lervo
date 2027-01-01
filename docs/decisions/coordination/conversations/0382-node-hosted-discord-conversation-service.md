@@ -53,7 +53,13 @@ Durable-inbox inspection or advancement failure reports the privacy-bounded `int
 
 ### Shutdown admission and drain
 
-The conversation application owns a process-local operation admission state, `open` or `draining`, and an active-operation count. Gateway dispatch and history reconciliation, direct inbound handling, interaction retry and delivery, deliberation control and workers, and deliberation notification operations enter through this boundary.
+The conversation application owns a process-local operation admission state, `open` or `draining`, and an active-operation count. These operations enter through this boundary:
+
+- Gateway dispatch and history reconciliation
+- Direct inbound handling
+- Interaction retry and delivery
+- Deliberation control and workers
+- Deliberation notification
 
 On shutdown, `draining` refuses new operations while admitted operations, including nested work they invoke, finish before their SQLite stores close. An operation accepted before shutdown is not reclassified as interrupted merely because Node received a stop signal. The state contains no message, provider output, credential, or repository content and emits no durable event. A new operation during `draining` fails with the bounded admission-closed error; an admitted operation retains its underlying failure meaning.
 
@@ -63,15 +69,20 @@ For a service-launched Node, the application drain also acquires one claim from 
 
 [ADR-0164](../../operations/services/0164-user-runtime-service-management-boundary.md) defines the scope, digest, session, claim and freeze fields, privacy restrictions, and failure codes. Local direct application composition without a service configuration path retains only the process-local drain and makes no service-upgrade claim.
 
-Gateway message cursors advance only after accepted processing, so a message that never entered during a freeze remains eligible for bounded history reconciliation by the replacement Node. Discord interaction commands are not history-replayable: a command blocked before admission must not be acknowledged as accepted, and Discord may present its native interaction failure so the requester can retry. The process-local wait queue is bounded; saturation never starts an effect or advances a message cursor. Installed acceptance must cover both message replay and interaction failure during the upgrade window before claiming no lost or duplicate accepted work.
+Gateway message cursors advance only after accepted processing, so a message that never entered during a freeze remains eligible for bounded history reconciliation by the replacement Node. Discord interaction commands are not history-replayable: a command blocked before admission must not be acknowledged as accepted, and Discord may present its native interaction failure so the requester can retry. The process-local wait queue is bounded; saturation never starts an effect or advances a message cursor.
+
+Installed acceptance must cover both message replay and interaction failure during the upgrade window before claiming no lost or duplicate accepted work.
 
 ### Writing contracts and evidence
 
 Semantic writing evaluators pass an exact JSON schema through the common provider-adapter construction boundary. Provider-specific structured-output mechanics remain inside Codex and Claude adapters. The common evaluator validates exact check order, identifiers, states, and violation counts before publication.
 
-Queue acknowledgements use `writing_mul-fixed-conversation-status`, a versioned multilingual contract with deterministic checks and no semantic checks. Managed read, clarification, and conversational completed-effect replies use `writing_mul-realtime-conversation` when no independent evaluator is configured, or `writing_mul-conversation` when `routing.evaluation` enables their separate fail-closed semantic pass.
+- Queue acknowledgements use `writing_mul-fixed-conversation-status`, a versioned multilingual contract with deterministic checks and no semantic checks.
+- Managed read, clarification, and conversational completed-effect replies use `writing_mul-realtime-conversation` when no independent evaluator is configured, or `writing_mul-conversation` when `routing.evaluation` enables their separate fail-closed semantic pass.
+- Repository-work and goal replies retain `writing_mul-realtime-conversation`.
+- Fixed continuation, control, and fixed-status platform-action replies retain the fixed-status contract.
 
-Repository-work and goal replies retain `writing_mul-realtime-conversation`; fixed continuation, control, and fixed-status platform-action replies retain the fixed-status contract. Publication verification resolves the contract from the selected response mode and effect-result path rather than treating read-response evaluation as a global conversation gate. Optional `routing.resultEvaluation` independently selects the semantic evaluator for a completed execution result; existing configurations fall back to `routing.evaluation`, then the command provider.
+Publication verification resolves the contract from the selected response mode and effect-result path rather than treating read-response evaluation as a global conversation gate. Optional `routing.resultEvaluation` independently selects the semantic evaluator for a completed execution result; existing configurations fall back to `routing.evaluation`, then the command provider.
 
 The writing gate requires a separate model or human evaluator only when the contract declares semantic checks. Publication requires content-bound evaluation evidence and a permit; fixed acknowledgements emit no semantic-review claim.
 

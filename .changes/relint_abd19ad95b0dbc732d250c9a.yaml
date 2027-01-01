@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_abd19ad95b0dbc732d250c9a"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Name the interval at which a running provider call looks at its sources again; the interval stays one second."

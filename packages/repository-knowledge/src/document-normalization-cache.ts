@@ -1,6 +1,7 @@
-import { constants } from "node:fs";
-import { mkdir, open, readFile } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
+
+import { removeAbandonedStagedFiles, replaceFile } from "@lervo/filesystem-durability";
 
 import { shardedKnowledgeArtifactPath } from "./artifact-paths.js";
 import { canonicalJson, sha256, stableId } from "./integrity.js";
@@ -12,16 +13,10 @@ import type {
   RepositoryDocumentNormalizationCompiler,
 } from "./document-normalization.js";
 
+const CACHE_DIRECTORY = ".lervo/state/knowledge/normalization-shards";
+/** Holds only answers being written, and those whose writer was stopped. */
+const STAGING_DIRECTORY = `${CACHE_DIRECTORY}/staged`;
 const MAX_SHARD_CACHE_BYTES = 4 * 1024 * 1024;
-
-async function hashAt(path: string): Promise<string | null> {
-  try {
-    return sha256(await readFile(path));
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
-    throw error;
-  }
-}
 
 export function createDocumentNormalizationShardCache(input: {
   repositoryRoot: string;
@@ -48,11 +43,7 @@ export function createDocumentNormalizationShardCache(input: {
   const cacheId = (envelope: DocumentNormalizationEnvelope): string =>
     stableId("knormcache", cacheInput(envelope));
   const cachePath = (envelope: DocumentNormalizationEnvelope): string =>
-    shardedKnowledgeArtifactPath(
-      ".lervo/state/knowledge/normalization-shards",
-      cacheId(envelope),
-      "json",
-    );
+    shardedKnowledgeArtifactPath(CACHE_DIRECTORY, cacheId(envelope), "json");
   return {
     async load(envelope) {
       try {
@@ -83,20 +74,12 @@ export function createDocumentNormalizationShardCache(input: {
           "knowledge_source_limit_exceeded",
           "A document normalization shard cache exceeds the artifact limit.",
         );
+      const stagingDirectory = resolve(root, STAGING_DIRECTORY);
       await mkdir(dirname(absolute), { recursive: true, mode: 0o700 });
-      if ((await hashAt(absolute)) !== null) return;
-      let handle;
-      try {
-        handle = await open(
-          absolute,
-          constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0),
-          0o600,
-        );
-        await handle.writeFile(bytes);
-        await handle.sync();
-      } finally {
-        await handle?.close();
-      }
+      await mkdir(stagingDirectory, { recursive: true, mode: 0o700 });
+      await removeAbandonedStagedFiles(stagingDirectory);
+      // An answer is asked for only when none stands here that can be taken, so this one replaces it.
+      await replaceFile(absolute, bytes, { stagingDirectory });
     },
   };
 }

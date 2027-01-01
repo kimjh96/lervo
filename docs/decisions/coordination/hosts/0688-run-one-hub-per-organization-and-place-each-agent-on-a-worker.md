@@ -11,11 +11,11 @@ UI reference: Mira's hosts mockup v7 (15 cases and the common rules; v6 holds th
 
 ## Context
 
-Today every machine the owner uses is a node, and the always-on WSL host also runs the Hub (ADR-0638). A conversation's agents work where it started, and earlier mockups drew moving work as a per-conversation host choice. Restarting or upgrading the session host also ends every agent under it.
+At decision time, every machine the owner uses is a node, and the always-on WSL host also runs the Hub (ADR-0638). A conversation's agents work where it started, and earlier mockups drew moving work as a per-conversation host choice. Restarting or upgrading the session host also ends every agent under it.
 
 The owner wants the opposite: work goes to wherever it can run, and the owner does not choose. On 2026-11-30 the owner approved one Hub per organization, workers on any environment, and automatic placement per agent. The owner delegated the remaining details to Yuna, the product owner, who decided them the same day. This ADR records those decisions and fills in the contracts.
 
-Three terms are used throughout:
+Terms:
 
 - **Hub:** the one place that holds an organization's canonical conversations, rooms, agents, knowledge, rules, claims, leases, and checkpoints.
 - **Worker:** a host where agents work. It runs provider sessions, hooks, the context server, and tests.
@@ -56,7 +56,7 @@ Every host and device goes by the name the owner gives it, everywhere: the Hosts
 
 ### Checkpoints
 
-1. Every turn ends with a checkpoint. A checkpoint is the agent's branch with its uncommitted work, plus the provider session record. Any ready worker can continue the agent from it.
+1. Every turn ends with a checkpoint: the agent's branch with its uncommitted work, plus the provider session record. Any ready worker can continue the agent from it.
 2. Creating a checkpoint never changes the agent's branch, index, worktree, or the Git stash list. Uncommitted work is stored under a Lervo-owned ref as three commits in the layout `git stash` uses (index, untracked files, worktree). Lervo builds them with plumbing from temporary index files.
 3. Claims and leases belong to the agent, not to the host. A move keeps the lease that ADR-0679 narrowed at the turn's end and updates its host.
 4. Before a Mac sleeps, Lervo moves its agents elsewhere. It holds idle sleep while a turn runs. At a lid close, a running turn gets 15 seconds; then Lervo saves a cut-off checkpoint, and another worker resumes the turn. A dark wake never takes a turn.
@@ -98,7 +98,7 @@ Every host and device goes by the name the owner gives it, everywhere: the Hosts
 
 ### Hub unreachable
 
-This follows ADR-0687 and applies to turns that reach a worker through the Hub. A session the owner opens directly on a host runs as today (invariant 1).
+This follows ADR-0687 and applies to turns that reach a worker through the Hub. A session the owner opens directly on a host runs as before this decision (invariant 1).
 
 1. A turn already running completes on its worker. After its worker lease expires, its external effects are refused and can run after reconnect. Its checkpoint is kept on the worker and uploaded after reconnect.
 2. No new turn starts on that worker, because new messages reach it only through the Hub.
@@ -131,7 +131,7 @@ A second person and the Members tab come later and are out of scope. Mockup case
 - A conversation no longer belongs to a machine. Devices are views, and agents spread across workers by themselves.
 - Every turn end does more work: a checkpoint and its upload. [Checkpoints and continuity](../../../specifications/coordination/hosts/checkpoints-and-continuity.md#bounds) bounds its size and time.
 - The Hub becomes the original for conversations, rooms, agents, claims, leases, and checkpoints. This amends ADR-0638's rule that a Hub never becomes the only original of what a node writes. Each worker keeps a replica of what it needs and its own event chain.
-- A Mac-only owner sees nothing new: mockup case 1 is today's screen.
+- A Mac-only owner sees nothing new: mockup case 1 is the screen that existed at decision time.
 - When the Lervo relay is unavailable, a device off the tailnet cannot reach a Hub outside the cloud, and the ADE shows a notice.
 
 ## Verification
