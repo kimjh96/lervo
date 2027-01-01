@@ -26,6 +26,7 @@ Defines provider-neutral managed execution and evidence contracts. ADRs retain r
 - [Events and privacy](execution/events-and-privacy.md): owns event contracts, reader compatibility, writer activation, and failure codes.
 - [Stage observation and performance](execution/stage-observation-and-performance.md): timing, environment, projection, and performance gates.
 - [Idle wakeups and the event-store wake channel](execution/idle-wake-channel.md): how each failure of the wake path is prevented, recovered or made visible, with its test.
+- [Idle timer guard](execution/idle-timer-guard.md): the check that refuses a timer nobody gave a reason for.
 - [Bounded dynamic assignment topology](execution/dynamic-assignment-topology.md): additive branch-and-join changes, exact review, graph bounds, interruption recovery, migration, and historical replay.
 - [Adverse-condition safety](execution/adverse-condition-safety.md): common effect inventory, exact completion/rollback/recovery projection, cancellation and backpressure bounds, telemetry field registry, threat model, capacity and retention profiles, and compatibility rehearsals.
 - [Hub and Node coordination](coordination/hub-and-node.md): the local repository Node, and the retired Hub's contracts kept as history.
