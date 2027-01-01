@@ -11,7 +11,7 @@ tools="${RUNNER_TEMP}/tools"
 record="${RUNNER_TEMP}/record"
 name="${1%-*}"
 part="${1##*-}"
-export TEST_FILES="${here}/test-files.json" CAUGHT="${RUNNER_TEMP}/caught.json"
+export TEST_FILES="${here}/test-files.json" KNOWN_MISSES="${here}/known-misses.json" CAUGHT="${RUNNER_TEMP}/caught.json"
 # choose <expression over the state `s`, the results `r` and the part `k`>
 choose() { node -e 'const fs = require("node:fs"); const s = JSON.parse(fs.readFileSync(process.argv[1])); const k = Number(process.argv[2]); process.stdout.write(String(eval(process.argv[3])));' "${here}/state.json" "$part" "$1"; }
 mark() { node "${here}/marks.mjs" "$tools" . "$record" "${here}/faults.json" "${out}/marks.json" "$1"; }
@@ -26,7 +26,7 @@ case "$name" in
     ;;
   rest)
     node "${here}/run.mjs" . "${here}/faults.json" "$out" "rest-${part}" 1 "$(choose "s.untried.filter((_, i) => i % ${TASK_PARTS} === k).join()")"
-    node -e 'const fs = require("node:fs"); const all = JSON.parse(fs.readFileSync(process.argv[1])); const three = (r) => r.length === 3 && r.every((x) => x === "fail" || x === "hang"); fs.writeFileSync(process.argv[2], JSON.stringify(Object.fromEntries(all.filter((f) => f.runs).map((f) => [f.id, Object.keys(f.runs).filter((t) => three(f.runs[t]))]).filter(([, t]) => t.length))));' "${out}/part-rest-${part}.json" "${out}/caught.json"
+    node -e 'const fs = require("node:fs"); const all = JSON.parse(fs.readFileSync(process.argv[1])); fs.writeFileSync(process.argv[2], JSON.stringify(Object.fromEntries(all.filter((f) => f.caught?.length).map((f) => [f.id, f.caught]))));' "${out}/part-rest-${part}.json" "${out}/caught.json"
     mark "${out}/caught.json"
     ;;
   build)

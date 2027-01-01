@@ -22,7 +22,9 @@ for (const path of sources) {
 const caught = JSON.parse(readFileSync(process.env.CAUGHT, "utf8"));
 const files = JSON.parse(readFileSync(process.env.TEST_FILES, "utf8"));
 const ids = Object.keys(marks);
-const spoiled = new Set();
+/** Known misses, by their records: the sweep looks for others. */
+const known = JSON.parse(readFileSync(process.env.KNOWN_MISSES, "utf8"));
+const spoiled = new Set(Object.keys(known));
 const log = [];
 const notes = [];
 let queue;
@@ -30,7 +32,8 @@ if (process.env.CONTROL) {
   const pairs = ids.flatMap((id) => (caught[id] ?? []).map((file) => [id, file]));
   const chosen = new Map();
   for (const [id, file] of pairs.toSorted((a, b) => (hash(...a) < hash(...b) ? -1 : 1)))
-    if (!chosen.has(file) && chosen.size < Number(process.env.CONTROL)) chosen.set(file, id);
+    if (!spoiled.has(id) && !chosen.has(file) && chosen.size < Number(process.env.CONTROL))
+      chosen.set(file, id);
   for (const [file, id] of chosen) delete marks[id].marks[file];
   notes.push({ control: [...chosen] });
   queue = [...chosen.keys()];
@@ -116,8 +119,7 @@ async function lane(root, name) {
       continue;
     }
     entry.misses = [];
-    for (let again = true; again && chosen.length > 0;) {
-      again = false;
+    while (chosen.length > 0) {
       const overlapping = plant(chosen);
       let result = await stateOf(file);
       let planting = chosen.filter((id) => !overlapping.includes(id));

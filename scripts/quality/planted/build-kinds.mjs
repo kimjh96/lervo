@@ -60,7 +60,13 @@ const differing = (left, right) =>
 const clean = () => {
   for (const path of outputDirectories()) rmSync(at(path), { recursive: true, force: true });
 };
-const build = () => command(root, "pnpm", ["build"], BUILD_LIMIT_S);
+const NATIVE_TRANSFER = "scripts/distribution/native-runtime-transfer.mjs";
+/** Builds as the checks do: the native files that another system made come first. */
+async function build() {
+  const native = resolve(process.env.RUNNER_TEMP, "native-runtime");
+  const placed = await command(root, "node", [NATIVE_TRANSFER, "restore", native], BUILD_LIMIT_S);
+  return placed.code === 0 ? command(root, "pnpm", ["build"], BUILD_LIMIT_S) : placed;
+}
 const install = (...flags) => command(root, "pnpm", ["install", ...flags], INSTALL_LIMIT_S);
 
 const original = digests();
