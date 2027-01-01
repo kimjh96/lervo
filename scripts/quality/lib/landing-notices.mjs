@@ -185,6 +185,8 @@ const LEFT_QUEUE = {
     `${OUTCOMES.releaseUntagged.code}: no release tag names this head. Tag it first, then ask again.`,
   releaseConflicts: () =>
     `landing_release_conflicts: merge ${MAIN_BRANCH} into it, then merge it by hand when no landing is open.`,
+  conflictsWithHead: ({ number }) =>
+    `landing_conflicts_with_head: conflicts with ${number === undefined ? "heads" : `#${number}`} now landing. Merge ${number === undefined ? "them" : "it"} into this one, or wait for ${MAIN_BRANCH}, then ask again.`,
   conflictsWithMain: () =>
     `landing_conflicts_with_main: merge ${MAIN_BRANCH} into the pull request, then ask again.`,
 };

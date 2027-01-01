@@ -268,6 +268,13 @@ export function landingGitHubDouble({
       holds.push(head);
       return { outcome: "joined" };
     },
+    async firstConflict({ head, commits }) {
+      const conflictsWith = (commit) =>
+        commit === mainCommit()
+          ? ["main", ...main].some((other) => clash(other, head))
+          : clash(commit, head);
+      return commits.find(conflictsWith) ?? null;
+    },
     async open({ branch, title, body }) {
       const number = 1000 + pullRequests.size;
       const head = isLone(branch) ? tipOf(branch) : `head-of-${number}`;

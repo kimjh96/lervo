@@ -119,6 +119,26 @@ describe("a head GitHub calls a conflict (ADR-1083)", () => {
     assert.deepEqual(calls, ["POST merges", `GET git/ref/heads/${LANDING}`]);
   });
 
+  it("is told the first commit it conflicts with, which a checkout without them fetches", async () => {
+    git("switch", "-q", "-c", "branch");
+    const head = commit({ "shared.txt": lines("one") });
+    git("switch", "-q", "main");
+    const tip = commit({ "main.txt": "main\n" });
+    git("switch", "-q", "-c", "other");
+    const other = commit({ "shared.txt": lines("other") });
+    await joinHead(tip, head);
+    git("push", "-q", hosted, `${other}:refs/heads/other`);
+    const branches = landingBranches({ git: gitPort(join(root, "checkout")) });
+    assert.equal(await branches.firstConflict({ head, commits: [tip, other] }), other);
+    assert.equal(await branches.firstConflict({ head, commits: [tip] }), null);
+    gitIn(join(root, "checkout"), ["remote", "set-url", "origin", join(root, "gone")]);
+    const unknown = "f".repeat(40);
+    await assert.rejects(
+      branches.firstConflict({ head, commits: [unknown] }),
+      /^Error: git fetch/u,
+    );
+  });
+
   it("joins a head that changes nothing any more", async () => {
     git("switch", "-q", "-c", "branch");
     const head = commit({ "shared.txt": lines("same") });

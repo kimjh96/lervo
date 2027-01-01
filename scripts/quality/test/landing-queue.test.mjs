@@ -72,7 +72,8 @@ describe("a landing's pull request", async () => {
   const body = landingBody({
     template,
     members,
-    leftOut: [{ number: 14 }],
+    leftOut: [{ number: 14, withNumber: 12 }],
+    unanswered: [{ number: 16 }],
     main: "3".repeat(40),
   });
 
@@ -82,10 +83,8 @@ describe("a landing's pull request", async () => {
     const filled = body.split(/^## /mu).slice(1);
     for (const section of filled)
       assert.notEqual(section.split("\n").slice(1).join("").trim(), "", section);
-    assert.match(
-      body,
-      /conflict with a head above or with `main`, or because Git could not tell: #14\. The next landing tells which\./u,
-    );
+    assert.match(body, /conflict with a head above: #14 with #12\./u);
+    assert.match(body, /could not tell what they conflict with: #16\./u);
   });
 
   it("passes the ADE review check when a joined change touches the interface", async () => {
