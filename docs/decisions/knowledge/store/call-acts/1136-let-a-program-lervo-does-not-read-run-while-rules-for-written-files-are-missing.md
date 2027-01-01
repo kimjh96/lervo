@@ -19,6 +19,17 @@ That day was 2026-12-29 (UTC). The hook's server worked on 68,982 tool calls, ov
 
 The p95 passed the limit. How much of it the hold caused is unknown: the day was busy, and it had other changes in it.
 
+The first whole day after the release that took it back was 2026-12-31 (UTC, 65,557 tool calls, 15 files, complete). That day was busier: 60% of its calls came at a load above 4 per core, 40% on 2026-12-29. So the two days are set side by side by load, for calls with no other hook beside them:
+
+| Load per core | Over 200 ms, 2026-12-29 | p95        | Over 200 ms, 2026-12-31 | p95        |
+| ------------- | ----------------------- | ---------- | ----------------------- | ---------- |
+| 1 to 2        | 5.7%                    | 200 to 210 | 2.0%                    | 140 to 150 |
+| 2 to 3        | 9.8%                    | 250 to 260 | 3.2%                    | 170 to 180 |
+| 3 to 4        | 13.4%                   | 300 to 350 | 6.9%                    | 230 to 240 |
+| Above 4       | 25.9%                   | 450 to 500 | 23.1%                   | 450 to 500 |
+
+Over all calls the p95 did not fall: 550 to 600 ms against 500 to 550. How much of the change in each row is this decision's is unknown, because ten other releases came between the two days. Most of what is still slow is not in this hook: of 5,243 runs over 200 ms, 2,890 waited in the claim of a path (`pli_a7d83800`).
+
 ## Decision
 
 The hold before a program Lervo does not read is taken back, and with it what it added:

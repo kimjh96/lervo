@@ -52,7 +52,9 @@ describe("rules a read had no room for (ADR-1196)", () => {
     expect([...brought(first), ...brought(second)].sort((a, b) => a - b)).toEqual(
       Array.from({ length: RULES }, (_, index) => index),
     );
+    // The session holds them now: neither another call nor one their scope matches brings one again.
     expect(brought(await context(other(root)))).toEqual([]);
+    expect(brought(await context(read(root)))).toEqual([]);
 
     const recorded = await deliveries(root);
     const loaded = recorded.flatMap((delivery) => delivery.loadedRuleIds as string[]);
