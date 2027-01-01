@@ -79,10 +79,14 @@ describe("the answer of cargo deny about advisories", () => {
 
   it("fails, and names no advisory, when the check never reaches its end", () => {
     const ask = vi.fn(() => unfetched);
-    expect(() => readAdvisories(ask)).toThrow(/^ade_advisories_unread: .*failed to fetch/u);
+    expect(() => readAdvisories(ask)).toThrow(
+      /^ade_advisories_unread: .*Run the job again.*\n.*failed to fetch/u,
+    );
     expect(ask).toHaveBeenCalledTimes(3);
     const notStarted = { status: null, stderr: null, error: new Error("spawnSync cargo ENOENT") };
-    expect(() => readAdvisories(() => notStarted)).toThrow("ade_advisories_unread: spawnSync");
+    expect(() => readAdvisories(() => notStarted)).toThrow(
+      /^ade_advisories_unread: .*\nspawnSync/u,
+    );
     // Exit code 0 without a summary is no answer either.
     expect(() => readAdvisories(() => ({ status: 0, stderr: "" }))).toThrow("unread");
   });
@@ -142,7 +146,7 @@ describe("whether a change touches the dependencies", () => {
 
   it("fails when Git does not know the base", () => {
     expect(() => dependenciesChanged("0".repeat(40), { cwd })).toThrow(
-      /^ade_dependency_base_unread: 0{40}: \S/u,
+      /^ade_dependency_base_unread: .*Fetch that commit.*\n0{40}: \S/u,
     );
   });
 });

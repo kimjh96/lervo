@@ -17,6 +17,17 @@ const ade = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 /** What decides which dependencies the ADE has and what is allowed of them. */
 const DEPENDENCY_FILES = ["Cargo.lock", "deny.toml", ":(glob)**/Cargo.toml"];
 
+/** What each failure to check means, and what to do about it. */
+const FAILURES = {
+  ade_advisories_unread:
+    "cargo deny did not finish its check for security advisories, so nobody knows whether one is open. Run the job again; if the list still cannot be fetched, see whether github.com/rustsec/advisory-db answers.",
+  ade_dependency_check_not_started:
+    "cargo deny could not be started. Install it with `cargo install --locked cargo-deny`.",
+  ade_dependency_base_unread:
+    "Git could not compare the dependencies with those of the base commit. Fetch that commit, or leave out --unless-changed-since to let every advisory fail.",
+};
+const failure = (code, detail) => new Error(`${code}: ${FAILURES[code]}\n${detail}`);
+
 /** How often the list of advisories is asked for before the check counts as unfinished. */
 const ADVISORY_TRIES = 3;
 /** Room for the answer, which draws every path to a dependency with an advisory. */
@@ -56,7 +67,7 @@ export function readAdvisories(ask = askAdvisories) {
     );
     if (errors.length > 0) return errors.map(({ fields }) => describeAdvisory(fields));
   }
-  throw new Error(`ade_advisories_unread: ${last.error?.message ?? last.stderr?.trim()}`);
+  throw failure("ade_advisories_unread", last.error?.message ?? last.stderr?.trim());
 }
 
 function describeAdvisory({ advisory, code, labels, message }) {
@@ -77,7 +88,7 @@ function rulesPass() {
     cwd: ade,
     stdio: "inherit",
   });
-  if (error) throw new Error(`ade_dependency_check_not_started: ${error.message}`);
+  if (error) throw failure("ade_dependency_check_not_started", error.message);
   return status === 0;
 }
 
@@ -89,7 +100,7 @@ export function dependenciesChanged(base, { cwd = ade } = {}) {
   const git = ["diff", "--quiet", "--end-of-options", base, "HEAD", "--", ...DEPENDENCY_FILES];
   const { status, stderr } = spawnSync("git", git, { cwd, encoding: "utf8" });
   if (status === 0 || status === 1) return status === 1;
-  throw new Error(`ade_dependency_base_unread: ${base}: ${stderr?.trim()}`);
+  throw failure("ade_dependency_base_unread", `${base}: ${stderr?.trim()}`);
 }
 
 function letStand() {
@@ -104,12 +115,11 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
   const { values } = parseArgs({ options: { "unless-changed-since": { type: "string" } } });
   const base = values["unless-changed-since"];
   const changed = base ? () => dependenciesChanged(base) : undefined;
-  process.exitCode = checkDependencies({
-    rulesPass,
-    advisories: readAdvisories,
-    changed,
-    letStand,
-  })
-    ? 0
-    : 1;
+  try {
+    const passed = checkDependencies({ rulesPass, advisories: readAdvisories, changed, letStand });
+    process.exitCode = passed ? 0 : 1;
+  } catch (error) {
+    process.stderr.write(`${error.message}\n`);
+    process.exitCode = 1;
+  }
 }

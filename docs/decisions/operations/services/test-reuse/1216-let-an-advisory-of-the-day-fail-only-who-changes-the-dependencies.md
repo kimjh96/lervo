@@ -16,7 +16,7 @@ These five are the largest single cause among the nine landings, from 2026-12-29
 ## Decision
 
 1. **Bans, licenses, and sources fail every run,** as before.
-2. **An advisory fails a pull request or its landing only when that change touches the dependencies:** `apps/ade/Cargo.lock`, `apps/ade/deny.toml`, or a `Cargo.toml` under `apps/ade`. Otherwise it is the warning `ade_advisories_open`, and the job passes. The comparison is with the commit of `main` the run verifies the change on. When that commit cannot be read, the job fails with `ade_dependency_base_unread`.
+2. **An advisory fails a pull request or its landing only when that change touches the dependencies:** `apps/ade/Cargo.lock`, `apps/ade/deny.toml`, or a `Cargo.toml` under `apps/ade`. Otherwise it is the warning `ade_advisories_open`, and the job passes. The comparison is with the commit of `main` the run verifies the change on. When an advisory is open and that commit cannot be read, the job fails with `ade_dependency_base_unread`.
 3. **Every other run fails on every advisory:** runs of `main` that check the ADE themselves, the daily audit, and release candidates. They name no base.
 4. **A run that let an advisory stand leaves no ADE verdict to reuse.** Otherwise the next run of `main` on the same inputs would take that pass and not look.
 5. **A check that could not look is neither.** `cargo deny` exits with 1 for an advisory and for a list it could not fetch, but writes a summary only when it reached its end. Without one the script asks again, three times in all, and then fails every run with `ade_advisories_unread`. Nothing passes on a list nobody read.
