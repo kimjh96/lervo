@@ -1185,6 +1185,12 @@ it("leaves proven tests out only when the plan says so and the choice was publis
     );
   assert.equal(decides("unproven"), true);
   for (const other of ["full", "affected"]) assert.equal(decides(other), false, other);
+  // Without the plan's word that a landing follows, no file is left to one (ADR-1226).
+  const { LANDING_FOLLOWS: follows } = choice.steps.find(({ id }) => id === "choose").env;
+  const told = (outputs) => evaluateWorkflowValue(follows, { needs: { plan: { outputs } } });
+  assert.equal(told({ landingFollows: "true" }), "true");
+  assert.notEqual(told({}), "true");
+  assert.ok(Object.hasOwn(plan.outputs, "landingFollows"));
 
   const step = (name) => test.steps.find((each) => each.name === name);
   const download = step("Download which tests are proven");

@@ -80,9 +80,11 @@ jobs:
       reuseAde: ${{ steps.reuse.outputs.reuseAde }}
       reuseLookup: ${{ steps.reuse.outputs.reuseLookup }}
       # ADR-0725: `affected` runs only `testUnits`; `full` runs every test file. ADR-1211: `unproven`
-      # runs every file that the job proof-choice does not call proven; its `testUnits` are only told.
+      # runs every file that the job proof-choice does not call proven. ADR-1226: when a landing tests the
+      # change again, only those in `testUnits`.
       testSelection: ${{ steps.plan.outputs.testSelection }}
       testUnits: ${{ steps.plan.outputs.testUnits }}
+      landingFollows: ${{ steps.plan.outputs.landingFollows }}
       # ADR-1183, step 3: whether this run also records the functions of its tests.
       recordFunctions: ${{ steps.plan.outputs.recordFunctions }}
       # ADR-1187: the landing whose pass a push to main takes, or why the push verifies itself.
@@ -1166,8 +1168,10 @@ jobs:
           BRANCH: ${{ github.head_ref || github.ref_name }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           LERVO_CI_TEST_CHOICE_DECIDES: ${{ needs.plan.outputs.testSelection == 'unproven' }}
-          # What the units select, for the report alone; a whole selection has none.
+          # What the units select; a whole selection has none. When a landing tests the change again, the
+          # unproven files outside them are left to it (ADR-1226).
           TEST_UNITS: ${{ needs.plan.outputs.testUnits != '[]' && needs.plan.outputs.testUnits || '' }}
+          LANDING_FOLLOWS: ${{ needs.plan.outputs.landingFollows }}
           # How long each file takes, for the report and the number of shards.
           LERVO_CI_TEST_PROFILE: ${{ needs.plan.outputs.testProfile }}
         run: node scripts/quality/ci-proof-choose.mjs "${RUNNER_TEMP}/lervo-ci-proof-choice"

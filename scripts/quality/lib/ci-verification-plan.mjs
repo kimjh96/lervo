@@ -92,6 +92,8 @@ export function createCiVerificationPlan({
     head: event.pull_request?.head?.sha,
   });
   const mainPaths = paths === null ? null : since.mainPaths;
+  const landingFollows =
+    eventName === "pull_request" && verifiedAgain(event.pull_request?.head?.ref);
   // ADR-0725: a pull request runs the tests of what it affects, pending release intent included.
   // The whole suite runs on `main` every six hours (ADR-1187) and on a release candidate itself.
   const { ade, selection: reached } =
@@ -103,9 +105,7 @@ export function createCiVerificationPlan({
           paths,
           revision,
           mainPaths,
-          reach: verifiedAgain(event.pull_request?.head?.ref)
-            ? TEST_REACH.change
-            : TEST_REACH.dependents,
+          reach: landingFollows ? TEST_REACH.change : TEST_REACH.dependents,
         })
       : {
           ade: !landed && adeVerificationRequired({ eventName, paths }),
@@ -152,11 +152,13 @@ export function createCiVerificationPlan({
     // ADR-1162: the run whose pass reaches `main` installs the packed CLI, pending intent or not.
     distribution: String(
       classification.coverage === "full" &&
-        !verifiedAgain(event.pull_request?.head?.ref) &&
+        !landingFollows &&
         selection.testSelectionReason !== PROBE_REASON,
     ),
     // ADR-1159: a run that a landing repeats tests its change, and any other run every dependent.
-    // ADR-1211: an `unproven` run tests what no older pass proves, whatever these units are.
+    // ADR-1211: an `unproven` run tests what no older pass proves. ADR-1226: when a landing follows,
+    // it leaves that landing what lies outside these units.
+    landingFollows: String(landingFollows),
     testSelection: selection.testSelection,
     testUnits: JSON.stringify(selection.testUnits),
     testSelectionReason: selection.testSelectionReason,

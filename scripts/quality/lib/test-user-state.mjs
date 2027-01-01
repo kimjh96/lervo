@@ -84,13 +84,14 @@ export function nameBuildToolFolders(developerHome = process.env.HOME) {
 }
 
 /**
- * What the plan hands a pull request's or a run's shard to choose and place its test files: the
- * units it selected (ADR-0725) and the duration profile (ADR-0779). Only the shard's own Vitest
+ * What a shard is handed to choose and place its test files: the units the plan selected (ADR-0725),
+ * the duration profile (ADR-0779), and the choice by proofs (ADR-1211). Only the shard's own Vitest
  * process reads them. No test sees them, so they are no part of the toolchain digest either.
  */
 export const CI_SHARD_PLACEMENT_ENVIRONMENT = Object.freeze([
   "LERVO_CI_TEST_UNITS",
   "LERVO_CI_TEST_PROFILE",
+  "LERVO_CI_TEST_CHOICE",
 ]);
 
 /**
