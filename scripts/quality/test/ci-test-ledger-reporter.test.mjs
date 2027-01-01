@@ -171,7 +171,9 @@ it(
 it("leaves test selection, setup and placement of the CI configuration unchanged", () => {
   expect(ciConfiguration.test.include).toEqual(base.test.include);
   expect(ciConfiguration.test.globalSetup).toEqual(base.test.globalSetup);
-  expect(ciConfiguration.test.setupFiles.slice(0, base.test.setupFiles.length)).toEqual(
+  // A run that records functions puts its recorder before them (ADR-1183, step 3).
+  const own = new Set(base.test.setupFiles);
+  expect(ciConfiguration.test.setupFiles.filter((file) => own.has(file))).toEqual(
     base.test.setupFiles,
   );
   expect(ciConfiguration.test.sequence.sequencer).toBe(CiTestSequencer);
