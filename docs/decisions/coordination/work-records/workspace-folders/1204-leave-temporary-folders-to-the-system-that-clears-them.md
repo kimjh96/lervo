@@ -20,21 +20,22 @@ The owner's Mac was read on 2027-01-01 between 05:35Z and 06:05Z, and nothing wa
 | PostgreSQL folders of one project's tests, with no mark | 149    | 15.7 GiB  | 14.5 GiB |
 
 - **Most of it is copies.** In the largest folder, 15.2 GiB of marked output took 0.7 GiB of blocks.
-- **The system clears these folders already.** macOS deletes files in `/tmp` every day once they were neither read nor written for three days (`/usr/libexec/tmp_cleaner`), and sets three days for `TMPDIR` too (`com.apple.bsd.dirhelper`). Of the 149 PostgreSQL folders, the 35 that were last written four or more days before held 0 MiB. Nothing at the top of `/private/tmp` was older than five days.
+- **The system clears these folders already.** In `/tmp`, macOS deletes at every midnight each file whose last read, last write, and last change of name or rights all lie four full days back or more (`/usr/libexec/tmp_cleaner` asks `find` for `+3` days, which begins at the fourth), so a file stays four to five days. For `TMPDIR` it sets three days and looks every day at 03:35 (`com.apple.bsd.dirhelper`), so a file stays three to four. A move or a change of rights starts the count again.
+- **The ages of the files show it.** A second count on the same day, at most 3,000 files from each folder, used the latest of the three times. Of 447,949 files in `/private/tmp`, 8,504 were 4.5 to 4.75 days old and one was older. Of 378,284 in `TMPDIR`, 48 were older than 3.75 days. The Mac had been running for 5.25 days by then, so a restart does not explain either end. Of the 149 PostgreSQL folders, all in `TMPDIR`, the 35 that were last written four or more days before held 0 MiB.
 - **Finding it is not the obstacle.** A walk three levels deep read 640,764 entries in 15 seconds and found 87% of the allocated size.
 
 ## Decision
 
 1. **The bound on resting output does not cover temporary folders.** Lervo clears nothing there: no clone, no copy of a worktree, and no build outside a repository.
 2. **A program that leaves much there without a mark clears it itself.** Only it knows that the content can be made again.
-3. **This is looked at again** when marked output at rest in temporary folders takes more than the 10 GiB of the bound, counted once, or when Lervo runs on a system that does not clear them.
+3. **Lervo does not measure these folders, so it reports no size of theirs.** This is looked at again when a search for what fills the disk finds marked output there as a main part, or when Lervo runs on a system that does not clear them. No size is set as the trigger, because nothing would notice that it was passed.
 
 ## Reasons
 
 - **Nothing says who made it.** Every program of the owner's account writes there, and files carry the same owner. The notes of ADR-0913 name only checkouts that share a repository's evidence, and they are kept for a day. A registered worktree has a record of who made it.
 - **A copy can hold the only copy.** Agents change files in clones and copies without a commit. The `.git` file of a copied worktree leads to the Git directory of the original, so Git answers there with the index of another folder.
 - **The bound counts allocated sizes.** 32.3 GiB of copies would fill it, and output in agents' worktrees would go to free far less than was counted.
-- **The gain is small and comes anyway.** At most 8.4 GiB would go once, up to three days sooner.
+- **The gain is small and comes anyway.** At most 8.4 GiB would go once, up to five days sooner.
 
 ## Alternatives
 
@@ -44,7 +45,8 @@ The owner's Mac was read on 2027-01-01 between 05:35Z and 06:05Z, and nothing wa
 
 ## Consequences
 
-- Up to about three days of temporary output stay on the disk. A program that reads its files again keeps them longer.
+- Four to five days of temporary output stay in `/tmp`, where most marked places stand (778 of 849), and three to four days in `TMPDIR`. A program that reads its files again keeps them longer.
+- Temporary output can grow without a word from Lervo. Whoever looks into a full disk has to count these folders too.
 - The PostgreSQL folders are the largest part that is not shared. The project that makes them has a sweep with a cap of 1 GiB, and it runs on its server only, not on this Mac.
 
 ## Verification
