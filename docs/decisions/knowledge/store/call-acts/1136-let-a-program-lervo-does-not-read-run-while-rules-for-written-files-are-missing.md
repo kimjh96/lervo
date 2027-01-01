@@ -19,6 +19,16 @@ That day was 2026-12-29 (UTC). The hook's server worked on 68,982 tool calls, ov
 
 The p95 passed the limit. How much of it the hold caused is unknown: the day was busy, and it had other changes in it.
 
+What the hold cost and what it gave was counted again over the first day without it (2026-12-30T14:42Z, 24 hours), beside the day with it:
+
+| Count                                                                   | lervo, with | without     | axli, with  | without   |
+| ----------------------------------------------------------------------- | ----------- | ----------- | ----------- | --------- |
+| Calls held for written files                                            | 41          | 0           | 227         | 0         |
+| Such holds in the first calls after a compaction, over compactions      | 62 of 202   | 0 of 213    | 396 of 311  | 0 of 256  |
+| Commit and rule pairs without the full text, where the writer was found | 1 of 4,123  | 13 of 4,085 | 10 of 2,753 | 37 of 723 |
+
+For 119 more commits of axli without the hold the writer was not found, so 642 pairs are unknown. In sessions that worked on both days, the first request after a compaction did not shrink: it grew by 8,023 tokens (4,964 to 10,924), of which the summary was 7,859 and the rules for written files -265. So the hold stays out, and ADR-1196 closes the gap it leaves without one.
+
 The first whole day after the release that took it back was 2026-12-31 (UTC, 65,557 tool calls, 15 files, complete). That day was busier: 60% of its calls came at a load above 4 per core, 40% on 2026-12-29. So the two days are set side by side by load, for calls with no other hook beside them:
 
 | Load per core | Over 200 ms, 2026-12-29 | p95        | Over 200 ms, 2026-12-31 | p95        |
@@ -28,7 +38,7 @@ The first whole day after the release that took it back was 2026-12-31 (UTC, 65,
 | 3 to 4        | 13.4%                   | 300 to 350 | 6.9%                    | 230 to 240 |
 | Above 4       | 25.9%                   | 450 to 500 | 23.1%                   | 450 to 500 |
 
-Over all calls the p95 did not fall: 550 to 600 ms against 500 to 550. How much of the change in each row is this decision's is unknown, because ten other releases came between the two days. Most of what is still slow is not in this hook: of 5,243 runs over 200 ms, 2,890 waited in the claim of a path (`pli_a7d83800`).
+Over all calls the p95 did not fall: 550 to 600 ms against 500 to 550. How much of the change in each row is this decision's is unknown, because other releases came between the two days. Most of what is still slow is not in this hook: of 5,243 runs over 200 ms, 2,890 waited in the claim of a path (`pli_a7d83800`).
 
 ## Decision
 

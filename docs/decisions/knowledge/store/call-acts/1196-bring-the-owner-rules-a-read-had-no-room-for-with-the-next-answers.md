@@ -40,7 +40,15 @@ At 0.367 tokens a character, the chosen way adds about 271,000 tokens a day in l
 
 The replay has limits. It gives each answer 7,000 characters, while the real room is what the answer leaves of the provider's 10,000. It sees only calls that Lervo answered, so a call that got no answer, which now also brings rules, is not in it. The cost of reading the added text again in later requests is not in the table.
 
-@@COST@@
+**The hook.** One process ran the hook with the step and without it in turn, 38 times each, for three calls after an emptied context, at a load of about 40 on 10 cores:
+
+| Call                                         | Without, p50 and p95 | With, p50 and p95 |
+| -------------------------------------------- | -------------------- | ----------------- |
+| A read that leaves rules out                 | 169 and 411 ms       | 167 and 382 ms    |
+| The next call, which brings 5,525 characters | 71 and 213 ms        | 119 and 299 ms    |
+| A later call, with nothing left to bring     | 125 and 284 ms       | 89 and 235 ms     |
+
+So an answer that brings rules to a call with none of its own takes about 48 ms more, because it writes one record. The last row does not differ in what it does, so differences of 36 ms here are noise. In the replayed day 172 answers in lervo and 440 in axli would have brought such rules, and the tool hook ran 65,557 times over all repositories on 2026-12-31.
 
 ## Verification
 
