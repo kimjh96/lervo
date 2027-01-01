@@ -209,7 +209,8 @@ function edit(sql: string): void {
 function rowsOf(table: "members" | "member_units"): number {
   const db = new DatabaseSync(resolve(root, EXECUTION_EVIDENCE_WINDOW_PATH), { readOnly: true });
   try {
-    return Number(db.prepare(`SELECT count(*) AS rows FROM ${table}`).get()!.rows);
+    const counted = db.prepare(`SELECT count(*) AS rows FROM ${table}`).get() as { rows: number };
+    return Number(counted.rows);
   } finally {
     db.close();
   }
