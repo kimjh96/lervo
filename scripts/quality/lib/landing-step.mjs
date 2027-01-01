@@ -11,6 +11,7 @@ import { nextBatch } from "./landing-order.mjs";
 import { landingBranch, landingNumber, limitAfterFailure, mainMayBeRed } from "./landing-queue.mjs";
 import { headWaitsLine, leftQueueDescription, mergeRefusedLine } from "./landing-notices.mjs";
 import { landingBody, landingMain, landingMembers, landingTitle } from "./landing-pull-request.mjs";
+import { isRelease, mergeRelease, RELEASE_WAITS } from "./landing-release.mjs";
 import { requeue, stillAsked } from "./landing-requeue.mjs";
 import { CHECK_ENDING, RUN_ENDED } from "./landing-verdict.mjs";
 
@@ -273,5 +274,10 @@ export async function landingStep({
   await settleSetAside({ github, setAside: requests.filter(isSetAside), now: now() });
   const ready = requests.filter((request) => !isSetAside(request));
   if (ready.length === 0) return { step: "awaits_main" };
-  return openLanding({ github, requests: ready, template, now, log });
+  // Now no landing is open whose check this merge would throw away.
+  const released = await mergeRelease({ github, releases: ready.filter(isRelease), log });
+  if (released) return released;
+  const others = ready.filter((request) => !isRelease(request));
+  if (others.length === 0) return { step: RELEASE_WAITS };
+  return openLanding({ github, requests: others, template, now, log });
 }

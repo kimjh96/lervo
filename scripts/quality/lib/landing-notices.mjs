@@ -44,6 +44,12 @@ const OUTCOMES = {
     exitCode: EXIT.refused,
     text: ({ number, now }) => `#${number} is on ${now}. Ask for that head once it is approved.`,
   },
+  releaseUntagged: {
+    code: "landing_release_untagged",
+    exitCode: EXIT.refused,
+    text: ({ number, head }) =>
+      `No release tag names ${head}, so #${number} may not merge yet. Tag it from its pull request first, then ask again.`,
+  },
   notApproved: {
     code: "landing_not_approved",
     exitCode: EXIT.refused,
@@ -175,6 +181,10 @@ const LEFT_QUEUE = {
     `${LEFT_FOR_WORKFLOW_TEXT}: the merge needs a login that may write workflow files. Ask again with \`land\`, which makes it.`,
   mergeChanged: () =>
     `landing_merge_changed: GitHub did not keep Git's merge of this head as it is. Merge ${MAIN_BRANCH} into it, then ask again.`,
+  releaseUntagged: () =>
+    `${OUTCOMES.releaseUntagged.code}: no release tag names this head. Tag it first, then ask again.`,
+  releaseConflicts: () =>
+    `landing_release_conflicts: merge ${MAIN_BRANCH} into it, then merge it by hand when no landing is open.`,
   conflictsWithMain: () =>
     `landing_conflicts_with_main: merge ${MAIN_BRANCH} into the pull request, then ask again.`,
 };
@@ -230,6 +240,10 @@ export const ownMergeRefusedLine = ({ number, ...why }) =>
 /** The log line of a look at the queue: its open `landing` and how many heads are `waiting`. */
 export const waitsLine = ({ landing, waiting }) =>
   `landing_waits: ${landing ? `#${landing} is being verified` : "no landing is open"}, ${waiting} asked for.`;
+
+/** The log line of a look at a release that waits for the open `landing`, or for GitHub to allow it. */
+export const releaseWaitsLine = ({ number, landing, mergeState }) =>
+  `landing_release_waits: #${number} merges ${landing ? `when #${landing} has ended` : "at the next step"}. Its merge state is ${mergeState}.`;
 
 /** The log line of merged workflow text that `land` put on `branch`, after which it asked again. */
 export const workflowTextLine = ({ number, branch }) =>

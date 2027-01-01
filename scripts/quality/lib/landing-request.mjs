@@ -11,10 +11,12 @@ import {
   failedLookLine,
   landingOutcome,
   leftQueueDescription,
+  releaseWaitsLine,
   waitsLine,
   workflowTextLine,
 } from "./landing-notices.mjs";
 import {
+  isReleaseBranch,
   isWorkRecord,
   landingNumber,
   parseRequest,
@@ -22,6 +24,7 @@ import {
   requestDescription,
   urgentDescription,
 } from "./landing-queue.mjs";
+import { isRelease } from "./landing-release.mjs";
 import { requeue } from "./landing-requeue.mjs";
 import { CANCELLED_RUN, PASSED_RUN, RUN_ENDED } from "./landing-verdict.mjs";
 import { awaitsText, requestBeforeText, textBranch, writeText } from "./landing-workflow-text.mjs";
@@ -55,6 +58,8 @@ async function refusalOf({ github, readApproval, number, head, review, urgent, l
     return landingOutcome("notOpen", { number });
   if (pullRequest.head.sha !== head)
     return landingOutcome("headMoved", { number, now: pullRequest.head.sha });
+  if (isReleaseBranch(pullRequest.head.ref) && !(await github.releaseTagged(head)))
+    return landingOutcome("releaseUntagged", { number, head });
   return approvalRefusal({ readApproval, head, review, log });
 }
 
@@ -165,6 +170,14 @@ export function landingTurns({ github, readApproval, log, now = Date.now }) {
         log(
           waitsLine({ landing: landing && landingNumber(landing), waiting: queue.requests.length }),
         );
+        const release = queue.requests.find((entry) => entry.head === head && isRelease(entry));
+        if (release)
+          log(
+            releaseWaitsLine({
+              ...{ number, mergeState: release.mergeState },
+              landing: landing && landingNumber(landing),
+            }),
+          );
         return next({ ready: times });
       } catch (error) {
         const times = failed + 1;

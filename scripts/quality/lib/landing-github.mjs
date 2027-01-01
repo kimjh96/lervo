@@ -13,6 +13,7 @@ import { landingChecks, startLandingCheck } from "./ci-landing-check.mjs";
 import { CODE_QUALITY_WORKFLOW, headRuns } from "./ci-main-moved-head-runs.mjs";
 import { mainRunsOf } from "./landing-main.mjs";
 import { LANDING_CONTEXT, URGENT_CONTEXT } from "./landing-queue.mjs";
+import { isReleaseTagged } from "./landing-release.mjs";
 import { requiredChecksOfPullRequest } from "./landing-required-checks.mjs";
 import { cancelRuns, newestOfRuns, rerunRun } from "./landing-run.mjs";
 import { landingStatuses } from "./landing-statuses.mjs";
@@ -81,6 +82,9 @@ export function landingGitHub({ api, repository, git }) {
     async passed(head) {
       return (await requiredChecksOf(api, repository, head)).passed;
     },
+
+    /** Whether a release tag names exactly `head`; see `isReleaseTagged`. */
+    releaseTagged: async (head) => isReleaseTagged({ git, head }),
 
     pullRequestUrl: (number) => `https://github.com/${repository}/pull/${number}`,
 

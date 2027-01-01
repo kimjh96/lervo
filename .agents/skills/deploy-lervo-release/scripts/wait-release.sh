@@ -207,13 +207,18 @@ pr_prepared() {
   esac
 }
 
+land_instruction() {
+  # The landing queue merges, so that no merge beside it throws away the check of an open landing.
+  echo "node scripts/quality/landing.mjs land --pull-request $1 --head $2 --review <the record that approved it>"
+}
+
 pin_instruction() {
   # A passed CLI or ADE preparation, which pr_prepared read as $3, is tagged before it merges, so
   # main never waits for its tag and a head behind main still merges as the bytes its runs verified
   # (ADR-0767, ADR-0788).
   case $3 in
-    cli) echo "tag it before it merges, once its review approves head $2: $release_preparation_start -f pull_request=$1 -f head=$2, then wait-release.sh tag <the version in its $cli_manifest>, then gh pr merge $1 --merge --match-head-commit $2";;
-    *) echo "tag it before it merges, once its review approves head $2: gh workflow run ade-release.yml --ref main -f pull_request=$1 -f head=$2, wait for that run to pass and tag ade-v<the version in its apps/ade/package.json>, then gh pr merge $1 --merge --match-head-commit $2";;
+    cli) echo "tag it before it merges, once its review approves head $2: $release_preparation_start -f pull_request=$1 -f head=$2, then wait-release.sh tag <the version in its $cli_manifest>, then $(land_instruction "$1" "$2")";;
+    *) echo "tag it before it merges, once its review approves head $2: gh workflow run ade-release.yml --ref main -f pull_request=$1 -f head=$2, wait for that run to pass and tag ade-v<the version in its apps/ade/package.json>, then $(land_instruction "$1" "$2")";;
   esac
 }
 
@@ -355,7 +360,7 @@ while [ -z "$judged" ] || [ "$(date +%s)" -lt "$deadline" ]; do
       [ "$now" = "$head" ] || { last="head moved from $head to ${now:-unknown}"; pause; continue; }
       if [ $code -eq 0 ]; then
         [ -n "$pinned" ] && finish "PR #$target passed at $head; $(pin_instruction "$target" "$head" "$pinned"): $last" 0
-        finish "PR #$target passed at $head (merge with: gh pr merge $target --merge --match-head-commit $head): $last" 0
+        finish "PR #$target passed at $head (land it with: $(land_instruction "$target" "$head")): $last" 0
       fi
       [ $code -eq 1 ] && finish "PR #$target failed: $last" 1
       ;;
