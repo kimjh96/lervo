@@ -5,9 +5,9 @@ import { promisify } from "node:util";
 import { gunzip, gzip } from "node:zlib";
 
 import { isObjectName } from "./ci-proof-git.mjs";
+import { PATH_LISTS, readProofs } from "./ci-proof-ledger.mjs";
 import { ProofTable } from "./ci-proof-record.mjs";
 import { runtimeOf } from "./ci-proof-run-ledgers.mjs";
-import { PATH_LISTS, readProofs } from "./ci-proof-tries.mjs";
 import { namesEveryResult } from "./ci-test-ledger-runs.mjs";
 
 const PROOF_SET_CONTRACT = "lervo-ci-proof-set-v1";

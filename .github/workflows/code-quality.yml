@@ -1061,9 +1061,10 @@ jobs:
     name: Keep the proofs of this run
     # What later runs compare their trees with (ADR-1211): the recorded passes of this run, the older
     # ones that hold for its tree, and what failed. No job waits for it. A landing starts once the
-    # whole run has ended, so it finds the sets of the heads it joins.
+    # whole run has ended, so it finds the sets of the heads it joins. A run that reused its tests has
+    # no record, and its set would end every older proof.
     needs: [plan, test, proof-choice]
-    if: ${{ !cancelled() && needs.plan.outputs.recordFunctions == 'true' && github.run_attempt == 1 && (needs.test.result == 'success' || needs.test.result == 'failure') && vars.LERVO_CI_TEST_FUNCTIONS != 'off' && vars.LERVO_CI_TEST_LEDGER != 'off' }}
+    if: ${{ !cancelled() && needs.plan.outputs.recordFunctions == 'true' && needs.plan.outputs.reuseTests == '' && github.run_attempt == 1 && (needs.test.result == 'success' || needs.test.result == 'failure') && vars.LERVO_CI_TEST_FUNCTIONS != 'off' && vars.LERVO_CI_TEST_LEDGER != 'off' }}
     continue-on-error: true
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -1103,13 +1104,10 @@ jobs:
           name: lervo-ci-proof-choice
           path: ${{ runner.temp }}/lervo-ci-proof-choice
       - name: Make the proof set
-        id: proofs
-        continue-on-error: true
         env:
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: node scripts/quality/ci-proof-set.mjs "${RUNNER_TEMP}/lervo-ci-proof-records" "${RUNNER_TEMP}/lervo-ci-proof-choice" "${RUNNER_TEMP}/lervo-ci-proofs"
       - name: Publish the proof set
-        if: steps.proofs.outcome == 'success'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: lervo-ci-proofs
@@ -1223,11 +1221,8 @@ jobs:
           pattern: lervo-ci-test-ledger-*
           path: ${{ runner.temp }}/lervo-ci-proof-ledgers
       - name: Name the failed tests that were called proven
-        id: misses
-        continue-on-error: true
         run: node scripts/quality/ci-proof-misses.mjs "${RUNNER_TEMP}/lervo-ci-proof-choice" "${RUNNER_TEMP}/lervo-ci-proof-ledgers" "${RUNNER_TEMP}/lervo-ci-proof-misses"
       - name: Publish the misses
-        if: steps.misses.outcome == 'success'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: lervo-ci-proof-misses
