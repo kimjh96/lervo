@@ -146,8 +146,8 @@ interface PreparationStore {
 }
 
 /**
- * The kept corpus when nothing it was read from moved, the kept corpus with the edited files read
- * again when only they moved (ADR-0990), and otherwise one prepared from the whole repository. One
+ * The kept corpus when nothing it was read from moved, the kept corpus with the files read that were
+ * edited or came when only files moved (ADR-0990, ADR-1185), and otherwise one prepared from the whole repository. One
  * observation of the repository serves the check, the patch, and the scan after a miss.
  */
 async function preparedCorpus(
@@ -209,6 +209,7 @@ async function storePreparation(input: {
           key,
           corpus: fresh.corpus,
           entries: fresh.witnessed,
+          scanned: fresh.scanned,
           fingerprint: fresh.fingerprint,
           reads: fresh.reads,
           evidence: fresh.evidence,

@@ -411,6 +411,10 @@ describe("a path that a full scan has to judge", () => {
     await write(root, `${page}.txt`, "Beside it.\n");
     later();
     expect((await inspected(root)).full).toBe(false);
+    // Its folder was walked again, and the page is still none of the scan's files.
+    await write(root, page, text);
+    later();
+    expect((await inspected(root)).full).toBe(false);
   });
 
   it("when it changes or goes while the scan follows it", async () => {

@@ -1,5 +1,5 @@
 import { patchOrScan, replacedSources } from "./edited-scan-sources.js";
-import { foundSourceChanges } from "./found-scan-sources.js";
+import { foundSourceChanges, heldScanPaths } from "./found-scan-sources.js";
 import {
   GIT_REVISION_SOURCE_PATH,
   observeGitHeadRevision,
@@ -82,6 +82,7 @@ async function patchedScan(
   if (earlier === null) return null;
   const changes = await repositoryScanPathChanges({
     fingerprint: earlier.fingerprint,
+    generatedPathsLeftOut: earlier.fields.generatedPathsLeftOut,
     observations,
     maxFiles: input.policy.limits.maxFiles,
     signal: input.signal,
@@ -155,7 +156,7 @@ async function withChanges(
   if (edited === null) return null;
   const sources = keptScanSources(earlier);
   const moved = await foundSourceChanges({
-    ...{ scan, changes, sources },
+    ...{ scan, changes, held: heldScanPaths(sources) },
     generatedPathsLeftOut: earlier.fields.generatedPathsLeftOut,
   });
   if (moved === null) return null;
