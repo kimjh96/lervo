@@ -9,6 +9,7 @@
 import assert from "node:assert/strict";
 
 import { ENDED, show } from "./main-area-page.mjs";
+import { QUIET_FRAMES } from "./page-settle.mjs";
 
 /** When the rows of the new conversation come, in ms from the change: all before the wait's 300. */
 const READY_MS = [0, 60, 150, 240];
@@ -33,7 +34,12 @@ const GIVEN_UP_MS = 5_000;
 const NAMED_BY_MS = 480;
 /** How far the header and the reply card may stand from the rows as all of them come. */
 const APART = 0.02;
-/** Read past the rows' coming for the crossing and what follows it. */
+/**
+ * Read past the rows' coming for the crossing and what follows it: at least this long, and on until
+ * no motion with an end runs and the page has painted `QUIET_FRAMES` frames. The time alone ended
+ * two runs on CI early, one before the crossing began and one at 0.58 of it (pli_b7af43bb): a slow
+ * page paints its first frame of the new rows late, and the crossing starts on that frame.
+ */
 const FOLLOWED_MS = 500;
 /** Picked again as the words leave, and slow again: by when its words come, two copies stand. */
 const AGAIN_AS_WORDS_LEAVE = [{ readyMs: 700, nextMs: 760 }, { readyMs: 600 }];
@@ -51,7 +57,7 @@ const PASSED_MS = 100;
  */
 const followChanges = (page, theme, steps) =>
   page.evaluate(
-    ([mode, steps, count, follows, patience]) =>
+    ([mode, steps, count, follows, quietFrames, patience]) =>
       new Promise((done) => {
         const chain = (element) => {
           let opacity = getComputedStyle(element).visibility === "hidden" ? 0 : 1;
@@ -89,6 +95,20 @@ const followChanges = (page, theme, steps) =>
         let ready = false;
         let began = start;
         let ended = null;
+        let painted = 0;
+        const crosses = () =>
+          document
+            .getAnimations()
+            .some(
+              ({ playState, effect }) =>
+                playState === "running" && Number.isFinite(effect?.getComputedTiming().endTime),
+            );
+        const over = () => {
+          if (ended === null) return false;
+          painted += 1;
+          const since = performance.now() - ended;
+          return since > follows && painted > quietFrames && (since > patience || !crosses());
+        };
         const bring = () => {
           if (steps[step].fails === true) globalThis.__mainArea.failChange();
           else globalThis.__mainArea.deliver(count + step);
@@ -112,13 +132,13 @@ const followChanges = (page, theme, steps) =>
             (readyBelow ?? readyWords) !== undefined && performance.now() - began > patience;
           if (!ready && (shown.old < readyBelow || shown.words >= readyWords || given)) bring();
           else if (nextBelow !== undefined && shown.old < nextBelow) next();
-          if (ended !== null && performance.now() - ended > follows) done(frames);
+          if (over()) done(frames);
           else requestAnimationFrame(frame);
         };
         next();
         requestAnimationFrame(frame);
       }),
-    [theme, steps, ENDED, FOLLOWED_MS, GIVEN_UP_MS],
+    [theme, steps, ENDED, FOLLOWED_MS, QUIET_FRAMES, GIVEN_UP_MS],
   );
 
 /**
