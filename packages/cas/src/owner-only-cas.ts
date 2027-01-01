@@ -8,13 +8,25 @@ import { CasError, FileSystemCas } from "./cas.js";
 
 const URI_PATTERN = /^lervo-cas:\/\/sha256\/([a-f0-9]{64})$/u;
 
+const PERMISSION_BITS = 0o777;
+const DIRECTORY_MODE = 0o700;
+const CONTENT_MODE = 0o600;
+
+/**
+ * Sets a mode the path does not have yet. Setting the one it has still changes its status time,
+ * which the system reports as a change of the file to everything that watches it.
+ */
+async function restrict(path: string, found: number, mode: number): Promise<void> {
+  if ((found & PERMISSION_BITS) !== mode) await chmod(path, mode);
+}
+
 async function secureDirectory(path: string): Promise<void> {
-  await mkdir(path, { recursive: true, mode: 0o700 });
+  await mkdir(path, { recursive: true, mode: DIRECTORY_MODE });
   const stats = await lstat(path);
   if (!stats.isDirectory() || stats.isSymbolicLink()) {
     throw new CasError("unsafe_path", `${path} must be a real directory.`);
   }
-  await chmod(path, 0o700);
+  await restrict(path, stats.mode, DIRECTORY_MODE);
 }
 
 /** Filesystem CAS adapter for raw content that must not be group/world-readable. */
@@ -42,7 +54,8 @@ export class OwnerOnlyFileSystemCas implements ArtifactStore {
       throw new CasError("invalid_uri", "The CAS returned an unsupported URI.");
     const prefix = resolve(this.root, "sha256", hash.slice(0, 2));
     await secureDirectory(prefix);
-    await chmod(resolve(prefix, hash.slice(2)), 0o600);
+    const content = resolve(prefix, hash.slice(2));
+    await restrict(content, (await stat(content)).mode, CONTENT_MODE);
     return result;
   }
 

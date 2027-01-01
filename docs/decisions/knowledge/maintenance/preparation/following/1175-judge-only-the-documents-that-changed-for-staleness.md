@@ -5,7 +5,7 @@ Decision date: 2026-12-31
 Amends: [ADR-1058](../1058-lint-a-repository-from-one-scan-and-keep-its-git-histories-between-lints.md) (a lint keeps one more answer about commits)
 Amends: [ADR-0464](../../../documents/0464-report-document-drift-and-historical-documents.md) (which lints reuse the recorded staleness projection)
 Related: [ADR-1081](../1081-judge-an-unchanged-document-from-the-facts-an-earlier-lint-read.md), [ADR-0831](../0831-store-query-preparation-caches-as-keyed-shards.md)
-Amended by: [ADR-1197](1197-keep-the-judgment-of-a-reviewed-document-apart-from-its-review.md) (the judgment of a document with a review answer is kept too)
+Amended by: [ADR-1197](1197-keep-the-judgment-of-a-reviewed-document-apart-from-its-review.md) (the judgment of a document with a review answer is kept too), [ADR-1206](1206-ask-git-only-what-no-earlier-document-check-was-answered.md) (a judgment also holds beside the kept commit)
 Work record: `pli_71e420f284953022379dcb1f`
 
 ## Context

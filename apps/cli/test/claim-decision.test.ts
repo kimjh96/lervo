@@ -8,9 +8,11 @@ import {
   AgentWorkforceError,
   CONVERSATION_TASK_TYPE,
   listAssignments,
+  retireConversation,
   type WorkforceAssignment,
 } from "@lervo/agent-workforce";
 import { openProjectStorage } from "@lervo/project-storage";
+import { measureProcessCost } from "@lervo/repository-knowledge";
 
 import { ClaimLog, claimLogPath } from "../src/claim-log.js";
 import {
@@ -28,15 +30,26 @@ import {
   claimFixture,
   eventsOf,
   closeGateByFile,
+  leaveUnreadableRemovedWorkspace,
   type ClaimFixture,
 } from "./conversation-claim-fixture.js";
 
 /** Each widening the claims ask for, and a failure the next one meets. */
 const widening = vi.hoisted(() => ({ calls: 0, failure: null as Error | null }));
+/** What happens right before a claim's second workspace listing, which names a refusal's holder. */
+const holderRead = vi.hoisted(() => ({
+  listings: 0,
+  before: null as (() => Promise<void>) | null,
+}));
 vi.mock("@lervo/agent-workforce", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@lervo/agent-workforce")>();
   return {
     ...actual,
+    listLiveWorkspaces: async (repositoryRoot: string) => {
+      holderRead.listings += 1;
+      if (holderRead.listings === 2) await holderRead.before?.();
+      return actual.listLiveWorkspaces(repositoryRoot);
+    },
     widenConversationLease: (input: Parameters<typeof actual.widenConversationLease>[0]) => {
       widening.calls += 1;
       const failure = widening.failure;
@@ -51,6 +64,7 @@ let app: ClaimFixture;
 beforeEach(async () => {
   widening.calls = 0;
   widening.failure = null;
+  holderRead.before = null;
   app = await claimFixture();
 }, 60_000);
 
@@ -81,6 +95,7 @@ function preToolUse(
 
 /** What the hook prints for a `Write` of `path` in the session's working directory. */
 function write(sessionId: string, cwd: string, path: string, toolUseId?: string) {
+  holderRead.listings = 0;
   return answerClaimHook(
     preToolUse(sessionId, cwd, "Write", { file_path: path, content: "x" }, toolUseId),
     "claude",
@@ -131,6 +146,87 @@ describe("claims at first write in a conversation's worktree", () => {
     expect(await write(first.sessionId, first.worktree, `${first.worktree}/src/a.ts`)).toBe("");
     expect(widening.calls).toBe(1);
     expect(await eventsOf(app.repository, "assignment.lease.widened")).toHaveLength(1);
+  });
+
+  it("names each step a claim waits for, and only the reads for a path its lease covers", async () => {
+    const { first } = app;
+    const steps = async () => {
+      const { cost } = await measureProcessCost(() =>
+        write(first.sessionId, first.worktree, `${first.worktree}/src/a.ts`),
+      );
+      const prefix = "claim_decision/";
+      return Object.keys(cost.scopes)
+        .filter((name) => name.startsWith(prefix))
+        .map((name) => name.slice(prefix.length))
+        .sort();
+    };
+    expect(await steps()).toEqual([
+      "assignment",
+      "held_changes",
+      "ignored_paths",
+      "lease",
+      "open_store",
+      "targets",
+      "turn_refusals",
+    ]);
+    expect(await steps()).toEqual(["assignment", "targets"]);
+  });
+
+  it("reads the workspace records for a refusal, and once", async () => {
+    const { first, second } = app;
+    await write(first.sessionId, first.worktree, `${first.worktree}/src/a.ts`);
+    const { cost } = await measureProcessCost(() =>
+      write(second.sessionId, second.worktree, `${second.worktree}/src/a.ts`),
+    );
+    expect(cost.scopes["claim_decision/lease/workspaces"]).toBeDefined();
+    expect(cost.scopes["claim_decision/workspaces"]).toBeUndefined();
+  });
+
+  it("names a refusal's holder without opening a removed workspace's record", async () => {
+    const { first, second } = app;
+    await write(first.sessionId, first.worktree, `${first.worktree}/src/a.ts`);
+    await leaveUnreadableRemovedWorkspace(app.repository);
+    const answer = await write(second.sessionId, second.worktree, `${second.worktree}/src/a.ts`);
+    expect(denial(answer)).toContain('Arin works in the conversation "Log format".');
+  });
+
+  it("keeps a refused write blocked when it cannot read who holds the file", async () => {
+    const { first, second } = app;
+    await write(first.sessionId, first.worktree, `${first.worktree}/src/a.ts`);
+    holderRead.before = () =>
+      Promise.reject(Object.assign(new Error("too many open files"), { code: "EMFILE" }));
+    const answer = await write(second.sessionId, second.worktree, `${second.worktree}/src/a.ts`);
+    expect(holderRead.listings).toBe(2);
+    expect(denial(answer)).toMatch(
+      /could not check in time whether `src\/a\.ts` is free .*\(claim_deferred\)/u,
+    );
+    expect(await eventsOf(app.repository, "assignment.claim.refused")).toEqual([]);
+    expect((await conversationAssignment(second.leadAgentId)).expectedPaths).toEqual([]);
+  });
+
+  it("names only the holder's agent when its conversation retires before the read", async () => {
+    const { first, second } = app;
+    await write(first.sessionId, first.worktree, `${first.worktree}/src/a.ts`);
+    holderRead.before = async () => {
+      await retireConversation({
+        repositoryRoot: app.repository,
+        conversationId: first.workspaceId,
+        checkout: { hostAbsent: true, gitMetadataAbsent: true },
+      });
+    };
+    const answer = await write(second.sessionId, second.worktree, `${second.worktree}/src/a.ts`);
+    expect(holderRead.listings).toBe(2);
+    expect(denial(answer)).toContain("`src/a.ts` is claimed by Arin (Developer).");
+    expect(denial(answer)).not.toContain("works in the conversation");
+    expect(await eventsOf(app.repository, "assignment.claim.refused")).toMatchObject([
+      {
+        payload: {
+          code: "path_leased",
+          holderAgentId: first.leadAgentId,
+          holderWorkspaceId: null,
+        },
+      },
+    ]);
   });
 
   it("denies another conversation's write and names the holder and its conversation, not a time", async () => {

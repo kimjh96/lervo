@@ -118,6 +118,7 @@ export async function verifyWorkspaceIntegrationCandidate(input: {
     verifier: input.verifier,
     repositoryRoot: input.plan.integrationWorkspacePath,
     repositoryRevision: before.revision,
+    gitEntry: before.gitEntry,
     artifactStore: input.artifactStore,
     time: () => clock().toISOString(),
     append: input.append,

@@ -116,7 +116,7 @@
     },
     {
       "path": "packages/orchestrator/src/managed-provider-run.ts",
-      "contentHash": "sha256:8859b9b55d3aaebc0bfba452d10c1e4c9ce6687b4a542fe344e1d4d778dfa97f",
+      "contentHash": "sha256:eea3e01f4ea326380ae9c8c940d165f116f61a8a275d8c82ec94814b50023d76",
       "responsibility": "Managed provider-run coordinator",
       "rationale": "One provider-neutral run lifecycle delegates source capture, process observation, capability policy, result collection and verification to existing ports. Source admission uses the project-storage gate for the complete run; failed reference-result preservation stays behind its own CAS/evidence boundary. The coordinator sequences both without owning SQLite or background retry policy.",
       "disposition": "cohesive"
@@ -214,7 +214,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/types.ts",
-      "contentHash": "sha256:f06739cbaac6462fd436bddc71fa810895fe0bbbada3463c7259bdfbc4d61684",
+      "contentHash": "sha256:40f56781ec53b6e4d8e5eb5c788c496f2912c1e4ad1de1d16b097dddeeb2e1ac",
       "responsibility": "Repository knowledge public contract types",
       "rationale": "Contracts for scan, source, projection, query, lint, impact, and migration: coverage, incomplete scans, retention markers (ADR-0544, ADR-0831), projection keys (ADR-0843), knowledge authority (ADR-0687), conversation language (ADR-0726), the abort signal (ADR-0825), preparation caches (ADR-0831, 0837, 0839, 0990, 1150, 1163, 1175), unit identity (ADR-0842), unsearched documents (ADR-0906), replaced Lervo bytes (ADR-0933), and unstored lint caches (ADR-1058, ADR-1081). No decisions or effects.",
       "disposition": "cohesive"

@@ -33,6 +33,7 @@ export type TerminalWorkName =
   | "merge_refusal_record"
   | "observation_close"
   | "old_messages"
+  | "stopped_services"
   /** The check of a promise asked again (ADR-1118), parked from its first call. */
   | "promise_check"
   /** Whether an agent has a record it did not have when its promise was judged (ADR-1118). */

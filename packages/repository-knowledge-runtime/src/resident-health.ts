@@ -1,9 +1,10 @@
-import { mkdir, lstat, chmod } from "node:fs/promises";
+import { mkdir, lstat } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { probeProcessPresence } from "@lervo/project-storage";
 import {
   openSqliteDatabase,
+  restrictSqliteFileToOwner,
   SQLITE_BUSY_TIMEOUT_MS,
   sqliteResultName,
 } from "@lervo/sqlite-connection";
@@ -64,7 +65,7 @@ async function healthDatabase(root: string, create: boolean): Promise<DatabaseSy
     readOnly: !create,
   });
   if (create) {
-    await chmod(path, 0o600);
+    restrictSqliteFileToOwner(path);
     db.exec(
       "CREATE TABLE IF NOT EXISTS residents(worker_hash TEXT PRIMARY KEY,pid INTEGER NOT NULL,heartbeat INTEGER NOT NULL,state TEXT NOT NULL,reason TEXT)",
     );

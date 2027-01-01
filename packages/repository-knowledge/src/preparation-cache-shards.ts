@@ -8,7 +8,7 @@ import {
   readPreparationShard,
   sweepRetiredPreparationCaches,
   sweepUnreferencedShards,
-  touchPreparationShard,
+  touchPreparationShards,
   writeFailureReason,
   writePreparationManifest,
   writePreparationShards,
@@ -209,19 +209,25 @@ export class PreparationCacheStore {
     const written: LoadedProjection = { header, shards: [] };
     const pending: PreparationPayload[] = [];
     let bytes = 0;
+    const unmoved = grouped.map((entries, index) => {
+      const held = sameHeader && entries.length > 0 ? loaded.shards[index] : null;
+      return held != null && sameKeys(held, entries) ? held : null;
+    });
+    // A kept shard is marked in use before the manifest names it, so a concurrent writer's sweep
+    // leaves it; one that writer already removed is stored again like a moved shard.
+    const marked = await touchPreparationShards(
+      this.root,
+      name,
+      unmoved.flatMap((held) => (held === null ? [] : [held.stored.digest])),
+      now,
+    );
     for (const [index, entries] of grouped.entries()) {
       if (entries.length === 0) {
         written.shards.push(null);
         continue;
       }
-      const kept = sameHeader ? loaded.shards[index] : null;
-      // A kept shard is marked in use before the manifest names it, so a concurrent writer's sweep
-      // leaves it; one that writer already removed is stored again like a moved shard.
-      if (
-        kept != null &&
-        sameKeys(kept, entries) &&
-        (await touchPreparationShard(this.root, name, kept.stored.digest, now))
-      ) {
+      const kept = unmoved[index] ?? null;
+      if (kept !== null && marked.has(kept.stored.digest)) {
         written.shards.push(kept);
         bytes += kept.stored.bytes;
         continue;
