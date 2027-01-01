@@ -31,6 +31,12 @@ export interface DiffSlice {
   trailer?: string;
 }
 
+/** One line of a file before or after a change, with the changed row of the diff that holds it. */
+export interface SideLine {
+  text: string;
+  changed: { hunk: number; row: number } | null;
+}
+
 const HUNK_HEADER = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)$/u;
 
 /** The first line a hunk side covers: git names the line before a side that covers none. */
@@ -120,6 +126,37 @@ export function parseDiff(diff: string): DiffFile[] | null {
   const lines = (diff.endsWith("\n") ? diff.slice(0, -1) : diff).split("\n");
   for (const line of lines) if (!reader.read(line)) return null;
   return reader.finish();
+}
+
+/** Every line of `file` before and after its change, read from the diff and the text it is now. */
+export function changeSides(
+  file: DiffFile,
+  text: string,
+): { before: SideLine[]; after: SideLine[] } {
+  const now = text.split("\n");
+  const before: SideLine[] = [];
+  const after: SideLine[] = [];
+  const unchanged = (to: number) => {
+    for (const line of now.slice(after.length, to)) {
+      before.push({ text: line, changed: null });
+      after.push({ text: line, changed: null });
+    }
+  };
+  // A marker of a missing last newline stands behind its line.
+  const written = (line: string) => line.split("\n", 1)[0]!.slice(1);
+  for (const [hunk, { newFirst, rows }] of file.hunks.entries()) {
+    unchanged(newFirst - 1);
+    for (const [row, change] of rows.entries()) {
+      if (change.kind === "context") unchanged(after.length + 1);
+      else {
+        const { removed, added } = change;
+        if (removed !== null) before.push({ text: written(removed), changed: { hunk, row } });
+        if (added !== null) after.push({ text: written(added), changed: { hunk, row } });
+      }
+    }
+  }
+  unchanged(now.length);
+  return { before, after };
 }
 
 /** The lines of `count` a side covers from `first`, as a hunk header writes them. */

@@ -88,7 +88,10 @@ describe("the list of a large changed file", () => {
 
   it("counts the names it has no room to tell", () => {
     const wide = (value: number) =>
-      Array.from({ length: 300 }, (_, index) => `w${index}_${"x".repeat(5_000)} = ${value};`);
+      Array.from({ length: 300 }, (_, index) => [
+        `w${index}_${"x".repeat(5_000)} = ${value};`,
+        "",
+      ]).flat();
     const names = Array.from({ length: 300 }, (_, index) => `w${index}`);
     const listing = listed(wide(1), wide(2), { names });
     expect(listing).toMatchObject({ changed: 300, unread: 300, shown: "" });
@@ -106,7 +109,7 @@ describe("the list of a large changed file", () => {
 
   it("counts a changed line beside a shown one as not shown", () => {
     const many = (value: number) =>
-      Array.from({ length: 900 }, (_, index) => `const near${index} = ${value};`);
+      Array.from({ length: 900 }, (_, index) => [`const near${index} = ${value};`, ""]).flat();
     const listing = listed(many(1), many(2), { names: ["near450"] });
     expect(listing.shown).toContain("+const near450 = 2;");
     expect(listing.shown).not.toContain("near449");
@@ -114,14 +117,22 @@ describe("the list of a large changed file", () => {
   });
 
   it("says in the reviewer's excerpt all that the list says", () => {
-    const names = ["value", ...Array.from({ length: 300 }, (_, index) => `entry${index}`)];
-    const listing = listed(before, after, { names });
+    const still = Array.from({ length: 200 }, (_, index) => [`still${index}: true`, ""]).flat();
+    const names = [
+      "value",
+      ...Array.from({ length: 300 }, (_, index) => `entry${index}`),
+      ...Array.from({ length: 200 }, (_, index) => `still${index}`),
+    ];
+    const listing = listed([...before, "", ...still], [...after, "", ...still], { names });
     const text = freshnessFileListingText(PATH, listing);
     expect(Buffer.byteLength(text)).toBeLessThanOrEqual(REVIEWER_EXCERPT_BYTES);
     expect(text).toContain(`${listing.unread} of the 400 changed places`);
     for (const { name, unread, changed } of listing.partly!)
       expect(text).toContain(`${name}: ${unread} of ${changed} not shown`);
     expect(text).toContain(`${listing.partlyMore} more such names`);
+    expect(listing.unchanged!.length + listing.unchangedMore!).toBe(200);
+    for (const name of listing.unchanged!) expect(text).toContain(`\n${name}\n`);
+    expect(text).toContain(`${listing.unchangedMore} more such names`);
     expect(text).toContain(listing.shown);
     // What is shown is a diff that reads like any other.
     expect(parseDiff(listing.shown)).toHaveLength(1);
@@ -138,6 +149,82 @@ describe("the list of a large changed file", () => {
         lacked: "",
       }),
     ).toBeNull();
+  });
+});
+
+describe("a name and the value that belongs to it", () => {
+  /** 400 entries whose every value changes, in the shape that `entry` writes. */
+  const shaped = (entry: (index: number, value: number, after: boolean) => string[]) => {
+    const all = (after: boolean) =>
+      Array.from({ length: 400 }, (_, index) =>
+        entry(index, after ? 2_000 + index : 1_000 + index, after),
+      ).flat();
+    return listed(all(false), all(true), { names: ["item-317"] });
+  };
+
+  it.each<[string, Parameters<typeof shaped>[0]]>([
+    [
+      "in an object that has both",
+      (at, value) => [
+        ...["  {", `    id: "item-${at}",`, "    a: 1,", "    b: 2,", "    c: 3,", "    d: 4,"],
+        ...[`    limit: ${value},`, "  },"],
+      ],
+    ],
+    [
+      "in a list item that ends with the name",
+      (at, value) => [`- limit: ${value}`, "  a: 1", "  b: 2", "  c: 3", `  name: item-${at}`],
+    ],
+    ["in a table", (at, value) => [`[item-${at}]`, "a = 1", "b = 2", "c = 3", `d = ${value}`, ""]],
+    [
+      "below a comment",
+      (at, value) => [
+        ...["/**", ` * item-${at}: how many.`, " * One.", " * Two.", " * Three.", " */"],
+        ...[`const LIMIT_${at} = ${value};`, ""],
+      ],
+    ],
+    [
+      "in a paragraph",
+      (at, value) => [`The item-${at} reads`, "one", "two", "three", `and waits ${value}.`, ""],
+    ],
+    [
+      "in a call over several lines",
+      (at, value) => ["add(", `  "item-${at}",`, "  1,", "  2,", "  3,", `  ${value},`, ");"],
+    ],
+    [
+      "below a line of the name that changed too",
+      (at, value, after) => [
+        ...["  {", `    id: "item-${at}", kind: "${after ? "open" : "plain"}",`],
+        ...[`    limit: ${value},`, "  },"],
+      ],
+    ],
+  ])("are shown together %s", (_, entry) => {
+    const listing = shaped(entry);
+    const lines = listing.shown.split("\n");
+    const value = lines.findIndex((line) => line.startsWith("+") && line.includes("2317"));
+    expect(value).toBeGreaterThan(0);
+    // The name stands in the same piece, or its header tells the line.
+    const header = lines.findLastIndex((line, at) => at < value && line.startsWith("@@"));
+    const end = lines.findIndex((line, at) => at > value && line.startsWith("@@"));
+    expect(lines.slice(header, end === -1 ? undefined : end).join("\n")).toContain("item-317");
+    expect(listing.partly).toBeUndefined();
+    expect(listing.unchanged).toBeUndefined();
+  });
+
+  it("are not called unchanged when the value is not found beside the name", () => {
+    const peers = (value: number) => [
+      ...["names = [", "  item-317,", ...Array.from({ length: 60 }, (_, at) => `  other${at},`)],
+      ...[`  ${value},`, "]"],
+      ...Array.from({ length: 50 }, () => "still"),
+      ...["", "apart-1", "", "", "", "beside-1", "", `limit = ${value}`],
+    ];
+    const names = ["item-317", "apart-1", "beside-1", "absent-1"];
+    const listing = listed(peers(1), peers(2), { names });
+    // `item-317` stands in a list longer than what is followed, `beside-1` next to a change in
+    // another block, and `absent-1` nowhere.
+    expect(listing.unchanged).toEqual(["apart-1"]);
+    expect(listing.partly).toBeUndefined();
+    for (const name of ["item-317", "beside-1", "absent-1"])
+      expect(freshnessFileListingText(PATH, listing)).not.toContain(name);
   });
 });
 

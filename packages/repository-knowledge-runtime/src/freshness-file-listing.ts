@@ -1,7 +1,13 @@
 // A changed file that one question cannot carry whole (ADR-1218): what the question is told of it.
-// It gets the changed lines nearest to what the document says, and how many of the changed places
-// that belong to each name of the document are not among them.
-import { enclosingLines } from "./freshness-enclosing-lines.js";
+// It gets the changed lines nearest to what the document says, how many of the changed places that
+// belong to each name of the document are not among them, and which names stand where nothing changed.
+import {
+  changedFile,
+  linksOfNames,
+  linksOfWords,
+  type Link,
+  type Place,
+} from "./freshness-changed-places.js";
 import { namesIn, type FreshnessDocumentTerms } from "./freshness-document-terms.js";
 import { spokenWords } from "./freshness-spoken-words.js";
 import { parseDiff, renderDiff, type DiffFile, type DiffSlice } from "./freshness-unified-diff.js";
@@ -18,6 +24,13 @@ export interface FreshnessFileListing {
   partly?: FreshnessPartlyShownName[];
   /** How many more such names `partly` has no room for, left out when there is none. */
   partlyMore?: number;
+  /**
+   * The names of the document that stand in the file and have no changed place around any of their
+   * lines. Of a name that neither this nor `partly` nor `shown` has, nothing is known.
+   */
+  unchanged?: string[];
+  /** How many more such names `unchanged` has no room for, left out when there is none. */
+  unchangedMore?: number;
 }
 
 export interface FreshnessPartlyShownName {
@@ -27,83 +40,34 @@ export interface FreshnessPartlyShownName {
 }
 
 /** With what the evidence says around them these fit one reviewer's excerpt of 6 KiB. */
-const MAXIMUM_SHOWN_BYTES = 4_200;
-const MAXIMUM_PARTLY_BYTES = 1_000;
+const MAXIMUM_SHOWN_BYTES = 4_000;
+const MAXIMUM_PARTLY_BYTES = 800;
+const MAXIMUM_UNCHANGED_BYTES = 700;
 /** The unchanged lines shown on each side of a changed one. */
 const CONTEXT_ROWS = 2;
-/** A name this near to a changed line, and not changed itself, may be what the line is about. */
-const NEAR_ROWS = 3;
 /** The search for what still fits ends after this many changed places in turn did not. */
 const MAXIMUM_REFUSALS = 48;
 /** The innermost lines told of those a changed line stands below, and the letters of each. */
 const TOLD_ENCLOSING_LINES = 3;
+/** The lines with a name told of a run that does not show them. */
+const TOLD_NAME_LINES = 2;
 const TOLD_LETTERS = 60;
 
-/** One changed row of the diff with every word that belongs to it. */
-interface Place {
-  hunk: number;
-  row: number;
-  /** The words of its own lines and of the lines near to it and above it, as `spokenWords` writes them. */
-  words: string;
-  below: readonly string[];
+/**
+ * The places in the order they are shown: a term that few places have says most about them, and
+ * each term has its first place before another has its second.
+ */
+function* nearestFirst(found: ReadonlyMap<string, readonly Link[]>): Generator<Link> {
+  const rarest = [...found.values()].sort((left, right) => left.length - right.length);
+  const most = rarest.at(-1)?.length ?? 0;
+  for (let turn = 0; turn < most; turn += 1)
+    for (const links of rarest) if (turn < links.length) yield links[turn]!;
 }
 
 const linesOf = (row: DiffFile["hunks"][number]["rows"][number]): string[] =>
   row.kind === "context"
     ? [row.line.slice(1)]
     : [row.removed, row.added].flatMap((line) => (line === null ? [] : [line.slice(1)]));
-
-/** Every changed row of `file`, whose path is `path` and whose text is now `text`. */
-function changedPlaces(file: DiffFile, path: string, text: string): Place[] {
-  const standsBelow = enclosingLines(path, text);
-  return file.hunks.flatMap(({ newFirst, rows }, hunk) => {
-    let at = newFirst;
-    return rows.flatMap((row, index): Place[] => {
-      const line = at;
-      if (row.kind === "context" || row.added !== null) at += 1;
-      if (row.kind === "context") return [];
-      const own = linesOf(row);
-      const below = standsBelow(own.at(-1)!, line);
-      const near = rows
-        .slice(Math.max(0, index - NEAR_ROWS), index + NEAR_ROWS + 1)
-        .filter(({ kind }) => kind === "context")
-        .flatMap(linesOf);
-      return [
-        { hunk, row: index, below, words: [...own, ...near, ...below].map(spokenWords).join("") },
-      ];
-    });
-  });
-}
-
-/** The places that belong to each of `terms`, for the terms that have one. */
-function placesOf(places: readonly Place[], terms: readonly string[]): Map<string, Place[]> {
-  const byWord = new Map<string, Place[]>();
-  for (const place of places)
-    for (const word of new Set(place.words.split(" "))) {
-      const held = byWord.get(word);
-      if (held === undefined) byWord.set(word, [place]);
-      else held.push(place);
-    }
-  const found = new Map<string, Place[]>();
-  for (const term of terms) {
-    const spoken = spokenWords(term);
-    const [first = ""] = spoken.trim().split(" ");
-    const held = (byWord.get(first) ?? []).filter(({ words }) => words.includes(spoken));
-    if (held.length > 0) found.set(term, held);
-  }
-  return found;
-}
-
-/**
- * The places in the order they are shown: a term that few places have says most about them, and
- * each term has its first place before another has its second.
- */
-function* nearestFirst(found: ReadonlyMap<string, readonly Place[]>): Generator<Place> {
-  const rarest = [...found.values()].sort((left, right) => left.length - right.length);
-  const most = rarest.at(-1)?.length ?? 0;
-  for (let turn = 0; turn < most; turn += 1)
-    for (const places of rarest) if (turn < places.length) yield places[turn]!;
-}
 
 const told = (line: string) => {
   const letters = [...line.trim()];
@@ -112,11 +76,16 @@ const told = (line: string) => {
     : `${letters.slice(0, TOLD_LETTERS).join("")}…`;
 };
 
+/** The places that are shown, each with the lines of the names it is shown for. */
+type Shown = ReadonlyMap<Place, readonly string[]>;
+
 /** The runs of rows that hold `places`, with `context` unchanged rows on each side, in file order. */
-function runsOf(file: DiffFile, places: ReadonlySet<Place>): DiffSlice[] {
-  const runs: DiffSlice[] = [];
-  const ordered = [...places].sort((left, right) => left.hunk - right.hunk || left.row - right.row);
-  for (const { hunk, row, below } of ordered) {
+function runsOf(file: DiffFile, places: Shown): DiffSlice[] {
+  const runs: Array<DiffSlice & { below: readonly string[]; nameLines: string[] }> = [];
+  const ordered = [...places].sort(
+    ([left], [right]) => left.hunk - right.hunk || left.row - right.row,
+  );
+  for (const [{ hunk, row, below }, nameLines] of ordered) {
     const { rows } = file.hunks[hunk]!;
     let from = row;
     let to = row + 1;
@@ -124,29 +93,37 @@ function runsOf(file: DiffFile, places: ReadonlySet<Place>): DiffSlice[] {
     while (from > 0 && row - from < CONTEXT_ROWS && rows[from - 1]!.kind === "context") from -= 1;
     while (to < rows.length && to - row <= CONTEXT_ROWS && rows[to]!.kind === "context") to += 1;
     const last = runs.at(-1);
-    if (last?.hunk === hunk && from <= last.to) last.to = to;
-    else {
-      const trailer = below.slice(-TOLD_ENCLOSING_LINES).map(told).join(" > ");
-      runs.push({ file: 0, hunk, from, to, trailer: trailer === "" ? "" : ` ${trailer}` });
-    }
+    if (last?.hunk === hunk && from <= last.to) {
+      last.to = to;
+      last.nameLines.push(...nameLines);
+    } else runs.push({ file: 0, hunk, from, to, below, nameLines: [...nameLines] });
   }
-  return runs;
+  return runs.map(({ below, nameLines, ...run }) => {
+    const rows = file.hunks[run.hunk]!.rows.slice(run.from, run.to);
+    const seen = new Set([...below, ...rows.flatMap(linesOf)]);
+    const beside = [...new Set(nameLines)].filter((line) => !seen.has(line));
+    const trailer = [
+      below.slice(-TOLD_ENCLOSING_LINES).map(told).join(" > "),
+      ...beside.slice(0, TOLD_NAME_LINES).map((line) => `~ ${told(line)}`),
+    ].filter((part) => part !== "");
+    return { ...run, trailer: trailer.map((part) => ` ${part}`).join("") };
+  });
 }
 
 /** The most of `tiers`, the nearest first, that `MAXIMUM_SHOWN_BYTES` holds. */
 function shownPlaces(
   file: DiffFile,
-  tiers: ReadonlyArray<ReadonlyMap<string, readonly Place[]>>,
-): { places: Set<Place>; shown: string } {
-  const places = new Set<Place>();
+  tiers: ReadonlyArray<ReadonlyMap<string, readonly Link[]>>,
+): { places: Shown; shown: string } {
+  const places = new Map<Place, string[]>();
   let shown = "";
   let refusals = 0;
   const refused = new Set<Place>();
   for (const tier of tiers)
-    for (const place of nearestFirst(tier)) {
+    for (const { place, nameLine } of nearestFirst(tier)) {
       if (refusals === MAXIMUM_REFUSALS) return { places, shown };
       if (places.has(place) || refused.has(place)) continue;
-      places.add(place);
+      places.set(place, nameLine === null ? [] : [nameLine]);
       const next = renderDiff([file], runsOf(file, places));
       if (Buffer.byteLength(next) <= MAXIMUM_SHOWN_BYTES) {
         shown = next;
@@ -163,33 +140,49 @@ function shownPlaces(
 const partlyLine = ({ name, changed, unread }: FreshnessPartlyShownName) =>
   `${name}: ${unread} of ${changed} not shown`;
 
+/** The first of `entries` that `maximumBytes` holds, each on a line, and how many it does not. */
+function withinBytes<T>(
+  entries: readonly T[],
+  maximumBytes: number,
+  lineOf: (entry: T) => string,
+): { held: T[]; more: number } {
+  let bytes = 0;
+  const held = entries.filter((entry) => {
+    const size = Buffer.byteLength(lineOf(entry)) + 1;
+    if (bytes + size > maximumBytes) return false;
+    bytes += size;
+    return true;
+  });
+  return { held, more: entries.length - held.length };
+}
+
 /** The names with places left out, those with the fewest places first: they are the most telling. */
 function partlyShown(
-  found: ReadonlyMap<string, readonly Place[]>,
-  shown: ReadonlySet<Place>,
+  found: ReadonlyMap<string, readonly Link[]>,
+  shown: Shown,
 ): Pick<FreshnessFileListing, "partly" | "partlyMore"> {
-  const partly: FreshnessPartlyShownName[] = [];
-  let bytes = 0;
-  let more = 0;
   const names = [...found]
-    .map(([name, places]) => ({
+    .map(([name, links]) => ({
       name,
-      changed: places.length,
-      unread: places.filter((place) => !shown.has(place)).length,
+      changed: links.length,
+      unread: links.filter(({ place }) => !shown.has(place)).length,
     }))
     .filter(({ unread }) => unread > 0)
     .sort((left, right) => left.changed - right.changed);
-  for (const entry of names) {
-    const size = Buffer.byteLength(partlyLine(entry)) + 1;
-    if (bytes + size > MAXIMUM_PARTLY_BYTES) more += 1;
-    else {
-      bytes += size;
-      partly.push(entry);
-    }
-  }
+  const { held, more } = withinBytes(names, MAXIMUM_PARTLY_BYTES, partlyLine);
   return {
-    ...(partly.length === 0 ? {} : { partly }),
+    ...(held.length === 0 ? {} : { partly: held }),
     ...(more === 0 ? {} : { partlyMore: more }),
+  };
+}
+
+function toldUnchanged(
+  names: readonly string[],
+): Pick<FreshnessFileListing, "unchanged" | "unchangedMore"> {
+  const { held, more } = withinBytes(names, MAXIMUM_UNCHANGED_BYTES, (name) => name);
+  return {
+    ...(held.length === 0 ? {} : { unchanged: held }),
+    ...(more === 0 ? {} : { unchangedMore: more }),
   };
 }
 
@@ -209,26 +202,28 @@ export function freshnessFileListing(input: {
   const [file] = files ?? [];
   if (file === undefined || files!.length !== 1) return null;
   const { names, nearWords, otherWords } = input.terms;
-  const places = changedPlaces(file, input.path, input.text);
+  const changed = changedFile(file, input.path, input.text);
   const own = spokenWords(input.path);
   const lacked = namesIn(input.lacked).filter((name) => {
     const spoken = spokenWords(name);
     return spoken.trim() !== "" && !own.includes(spoken);
   });
-  const named = placesOf(places, [...new Set([...names, ...lacked])]);
+  const all = [...new Set([...names, ...lacked])];
+  const { links, unchanged } = linksOfNames(changed, input.path, all);
   const of = (terms: readonly string[]) =>
-    new Map([...named].filter(([name]) => terms.includes(name)));
+    new Map([...links].filter(([name]) => terms.includes(name)));
   const { places: read, shown } = shownPlaces(file, [
     of(lacked),
     of(names),
-    placesOf(places, nearWords),
-    placesOf(places, otherWords),
+    linksOfWords(changed, nearWords),
+    linksOfWords(changed, otherWords),
   ]);
   return {
-    changed: places.length,
-    unread: places.length - read.size,
+    changed: changed.places.length,
+    unread: changed.places.length - read.size,
     shown,
-    ...partlyShown(named, read),
+    ...partlyShown(links, read),
+    ...toldUnchanged(unchanged),
   };
 }
 
@@ -238,6 +233,7 @@ export function freshnessFileListing(input: {
  */
 export function freshnessFileListingText(path: string, listing: FreshnessFileListing): string {
   const { changed, unread, shown, partly = [], partlyMore = 0 } = listing;
+  const { unchanged = [], unchangedMore = 0 } = listing;
   return [
     path,
     `${unread} of the ${changed} changed places of this file are not shown.`,
@@ -248,6 +244,11 @@ export function freshnessFileListingText(path: string, listing: FreshnessFileLis
           ...partly.map(partlyLine),
         ]),
     ...(partlyMore === 0 ? [] : [`${partlyMore} more such names, not told of here`]),
+    ...(unchanged.length === 0
+      ? []
+      : ["names in the document that stand here only where nothing around them changed:"]),
+    ...unchanged,
+    ...(unchangedMore === 0 ? [] : [`${unchangedMore} more such names, not told of here`]),
     ...(shown === "" ? [] : ["the changed places nearest to what the document says:", shown]),
   ].join("\n");
 }

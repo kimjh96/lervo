@@ -17,19 +17,19 @@ Most of such a change says nothing about the document. In the manifest, 2,131 of
 
 1. **A change goes whole while five requests carry the question.** Nothing changes for such a question. The five are a value of their own, `FRESHNESS_WHOLE_CHANGE_REQUESTS`. They are no share of the day's budget, because that one bounds what is spent and not what a good question looks like.
 2. **In a question that needs more, each file whose change takes over half a request is told by a list.** The other files still go whole. A document takes up to half a request, so a larger change never stands beside a full part of it.
-3. **The list gives the changed places nearest to what the document says.** A place is one removed line, one added line, or one replaced by another. It is near when a name that the document writes in backticks stands in its own lines, in the three unchanged lines on each side, or in the lines it stands below, such as the key that holds a value. After the names come the words of the document near the line that names the file, then its other words. A name that few places have goes first, and each name gets its first place before another gets its second. Names and words are compared as whole words.
-4. **Each shown place is a piece of the real diff.** It has two unchanged lines on each side, and its header tells the lines it stands below. All of them take at most 4,200 bytes.
-5. **The list says what it leaves out.** `unread` counts the changed places that are not shown. `partly` takes each name in backticks that has such places, with how many, up to 1,000 bytes, and `partlyMore` counts the names without room. So a name that is neither shown nor in `partly` has no changed place, and only then may a reader take its statement as unchanged.
-6. **A statement that rests on a place nobody read stays open.** The provider answers `needs_owner_input`, and the reviewer disagrees with an answer that passes over it, in three cases: the statement rests on a name in `partly`, it writes no name that could be looked for, or `partlyMore` counts names. This holds for a value, a condition, or a behavior, not for what the file is for.
+3. **The list gives the changed places nearest to what the document says.** A place is one removed line, one added line, or one replaced by another. It is near when a name that the document writes in backticks stands in its own lines, in the lines it stands below, such as the key that holds a value, or in the same block. A block is what stands around a line up to a blank line, a line indented less, or another list item, so an entry with `id` on one line and `limit` on another is one. Both the file before the change and the file after it are read this way. A change within three lines but in another block is not taken for the name's: the next entry is often that near. After the names come the words of the document near the line that names the file, then its other words. A name that few places have goes first, and each name gets its first place before another gets its second. Names and words are compared as whole words.
+4. **Each shown place is a piece of the real diff.** It has two unchanged lines on each side, and its header tells the lines it stands below and, behind a `~`, the line with the name when the piece does not show it. All of them take at most 4,000 bytes.
+5. **The list says what it leaves out, and what it knows did not change.** `unread` counts the changed places that are not shown. `partly` takes each name in backticks that has such places, with how many, up to 800 bytes, and `partlyMore` counts the names without room. `unchanged` takes each name that stands in the file with no changed place in the block of any of its lines or within three lines of it, up to 700 bytes, and `unchangedMore` counts the rest. Only a name in `unchanged` lets a reader take its statement as unchanged. Of a name that none of these has, such as one the file writes in another way, nothing is known.
+6. **A statement that rests on what nobody read stays open.** When a statement gives a value, a condition, or a behavior that the file holds, no shown place settles it, and it rests on no name in `unchanged`, the provider answers `needs_owner_input`, and the reviewer disagrees with an answer that passes over it. This does not hold for what the file is for.
 7. **The question asked again starts with what was lacked.** The names in the explanation of the earlier answer (ADR-0561) come before all others.
 8. **The evidence of the file says what the list says.** The reviewer of a correction gets the evidence and not `listing`, and its excerpt of 6 KiB holds the whole list.
 9. **An answer from a list says so and is bound to the whole file.** Its dependency witness keeps the file in `listed`, so `lervo knowledge freshness status` counts it, and it holds only while the file's bytes are those it was asked about.
 
-`packages/repository-knowledge-runtime/src/freshness-file-listing.ts` owns the list, `packages/repository-knowledge-runtime/src/freshness-changed-path-supply.ts` puts it or the change into the question, `packages/repository-knowledge-runtime/src/freshness-document-terms.ts` the names and words of a document, `packages/repository-knowledge-runtime/src/freshness-spoken-words.ts` how words are compared, `packages/repository-knowledge-runtime/src/freshness-enclosing-lines.ts` the lines a place stands below, and `packages/repository-knowledge-runtime/src/freshness-unified-diff.ts` reads and writes a diff. `packages/repository-knowledge-runtime/src/freshness-request-bound.ts` decides when a file is told by a list, `packages/repository-knowledge-runtime/src/freshness-turns.ts` has the five requests, and `packages/repository-knowledge-runtime/src/freshness-dependencies.ts` writes the witness.
+`packages/repository-knowledge-runtime/src/freshness-file-listing.ts` owns the list, `packages/repository-knowledge-runtime/src/freshness-changed-places.ts` which changed places belong to a name, `packages/repository-knowledge-runtime/src/freshness-name-blocks.ts` the block of a line, `packages/repository-knowledge-runtime/src/freshness-changed-path-supply.ts` puts it or the change into the question, `packages/repository-knowledge-runtime/src/freshness-document-terms.ts` the names and words of a document, `packages/repository-knowledge-runtime/src/freshness-spoken-words.ts` how words are compared, `packages/repository-knowledge-runtime/src/freshness-enclosing-lines.ts` the lines a place stands below, and `packages/repository-knowledge-runtime/src/freshness-unified-diff.ts` reads and writes a diff. `packages/repository-knowledge-runtime/src/freshness-request-bound.ts` decides when a file is told by a list, `packages/repository-knowledge-runtime/src/freshness-turns.ts` has the five requests, `packages/repository-knowledge-runtime/src/freshness-evidence-coverage.ts` names the changed paths with no evidence, and `packages/repository-knowledge-runtime/src/freshness-dependencies.ts` writes the witness.
 
 ## States, privacy, and failure meaning
 
-`changedPaths[].listing` is additive. It holds `changed`, `unread`, `shown`, and, when there are any, `partly` with `{ name, changed, unread }` and `partlyMore`; `diff` is then null. It carries only text of a file that the whole question would have carried. An older version ignores `listed` in a witness and compares the file as it did.
+`changedPaths[].listing` is additive. It holds `changed`, `unread`, `shown`, and, when there are any, `partly` with `{ name, changed, unread }`, `partlyMore`, `unchanged`, and `unchangedMore`; `diff` is then null. It carries only text of a file that the whole question would have carried. An older version ignores `listed` in a witness and compares the file as it did.
 
 A change that is not the lines of one file has no list, and its question is judged as before. A statement that rests on an unread place ends as `freshness_evidence_undetermined`, which Lervo shows as its own debt and tries again later. The recovery key names this decision, so what was given up before it is tried once more.
 
@@ -39,15 +39,15 @@ The five blocked documents, asked by the same code before and after, on the same
 
 | Document                                   | Requests before          | Requests after | Request bytes after |
 | ------------------------------------------ | ------------------------ | -------------- | ------------------- |
-| `cli-version-management.md`                | 2, the manifest not sent | 4              | 72,861              |
-| `deploy-lervo-release/SKILL.md`            | 2, the manifest not sent | 3              | 55,402              |
-| `release-preparation-workflow-evidence.md` | 3, the manifest not sent | 6              | 108,176             |
-| `fleet-release-deployment.md`              | 1, the manifest not sent | 1              | 16,474              |
-| `ci-cost-and-duration.md`                  | 26 needed, none sent     | 1              | 19,072              |
+| `cli-version-management.md`                | 2, the manifest not sent | 4              | 72,653              |
+| `deploy-lervo-release/SKILL.md`            | 2, the manifest not sent | 6              | 109,365             |
+| `release-preparation-workflow-evidence.md` | 3, the manifest not sent | 5              | 93,995              |
+| `fleet-release-deployment.md`              | 1, the manifest not sent | 1              | 16,310              |
+| `ci-cost-and-duration.md`                  | 26 needed, none sent     | 1              | 18,800              |
 
-Two that could be sent: `ade-motion/audit.md` went from 18 requests and 330,537 bytes to 5 and 89,223, and `code-quality-and-commit-ci.md` from 73 and 1,326,826 to 55 and 987,562.
+Two that could be sent: `ade-motion/audit.md` went from 18 requests and 330,537 bytes to 5 and 88,725, and `code-quality-and-commit-ci.md` from 73 and 1,326,826 to 55 and 988,282.
 
-The product's caller at low effort, on 2027-01-01, about a file of 600 routes whose values all changed, three calls for each cell:
+The product's caller at low effort, on 2027-01-01, about files of 600 or 900 entries whose values all changed, three calls for each cell:
 
 | Statement about the file                    | The writer's answer  | The reviewer of no change, or of a correction |
 | ------------------------------------------- | -------------------- | --------------------------------------------- |
@@ -57,8 +57,25 @@ The product's caller at low effort, on 2027-01-01, about a file of 600 routes wh
 | About a name with places that are not shown | undetermined, 3 of 3 | disagrees, 3 of 3                             |
 | A changed value, with no name to look for   | undetermined, 3 of 3 | disagrees, 3 of 3                             |
 | What the file is for                        | kept, 3 of 3         | agrees, 3 of 3                                |
+| False, the value four lines below the name  | corrected, 3 of 3    | disagrees with no change, 3 of 3              |
+| False, the value under a comment's name     | corrected, 3 of 3    | disagrees with no change, 3 of 3              |
+| False, the name's own line changed as well  | corrected, 3 of 3    | disagrees with no change, 3 of 3              |
+| About an entry whose name changed           | undetermined, 3 of 3 | disagrees, 3 of 3                             |
+| True, about a name in `unchanged`           | kept, 3 of 3         | agrees, 3 of 3                                |
 
-These five statements were written for it. They do not show how often a stale document is found.
+These statements were written for it. They do not show how often a stale document is found.
+
+What the list says of the names in real files, over the 84 pairs of a document of `lervo` and a file it names whose change from `efcb5e6348` was over 42,000 bytes. The documents write 1,226 names that stand in those files:
+
+| What the list says                         | Names |
+| ------------------------------------------ | ----- |
+| All their changed places are shown         | 261   |
+| Some are shown, the rest counted           | 460   |
+| None is shown, all counted                 | 163   |
+| `unchanged`                                | 200   |
+| Nothing, so a statement on them stays open | 142   |
+
+Before decision 5 had `unchanged`, the list said nothing of 309 of them, and a reader was told to take that as unchanged. One list took at most 0.5 seconds.
 
 ## Alternatives rejected
 
@@ -71,14 +88,15 @@ These five statements were written for it. They do not show how often a stale do
 ## Limits
 
 - A statement in words that shares no name and no word with the changed place is shown only as not settled. It costs an undetermined answer, which is asked again later.
-- A name more than three lines away from a changed line is found only when the line stands below it. When it is not found, the list says nothing of it, and a reader takes the statement as unchanged. How often that happens is unknown; the status counts the answers from a list for that reason.
-- In a block that removes and adds several lines, the first removed line is taken with the first added one, and so on. They can be about different things.
-- A changed line too long for the 4,200 bytes is counted as unread.
+- A value that is apart from its name by a blank line, or by a line indented less, is not found for it. Within three lines the name is then told nowhere, and the statement stays open. Farther away, `unchanged` has the name all the same, and a reader takes the statement as unchanged. How often that happens is unknown; the status counts the answers from a list for that reason.
+- A block that goes on for more than 40 lines on one side is a list of peers. Only the three lines on each side of the name are then about it, and the name is never in `unchanged`.
+- In a block that removes and adds several lines, the first removed line is taken with the first added one, and so on. They can be about different things. Where entries changed their names as well, Git can pair one entry with the next.
+- A changed line too long for the 4,000 bytes is counted as unread.
 - The question is built twice when the whole one takes more than five requests. On this Mac, at a load of about 60, one build took between 2.4 and 10 seconds.
 - Nothing here was measured on an installed release yet.
 
 ## Verification
 
-- `packages/repository-knowledge-runtime/test/freshness-file-listing.test.ts`: which places are shown, the lines they stand below, the order of the names, what `partly` and `partlyMore` count, a changed line beside a shown one, and the evidence text.
+- `packages/repository-knowledge-runtime/test/freshness-file-listing.test.ts`: which places are shown, the lines they stand below, the order of the names, what `partly` and `partlyMore` count, seven shapes of an entry whose name and value are on different lines, which names are `unchanged` and which are not told of, a changed line beside a shown one, and the evidence text.
 - `packages/repository-knowledge-runtime/test/freshness-request-bound.test.ts`: a change that five requests carry goes whole; a larger one is asked by a list and closed, where the code before asked nothing; small changes beside it go whole; an answer does not hold after the file changed again.
 - `packages/repository-knowledge-runtime/test/freshness-question-turns.test.ts` and `packages/repository-knowledge-runtime/test/freshness-evidence-gaps.test.ts`: the bounds of ADR-1164 over changes that no list can take.
