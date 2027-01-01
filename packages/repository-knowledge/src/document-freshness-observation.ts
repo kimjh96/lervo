@@ -35,14 +35,19 @@ import {
   type ObservedDocument,
 } from "./document-freshness-observed-documents.js";
 import { observeToolGeneratedDocuments } from "./document-tool-ownership-observation.js";
+import { withAuthorHistoryReuse } from "./document-author-history.js";
 import { lintRepositoryKnowledge } from "./lint-query.js";
 import { loadRepositoryKnowledgePolicy } from "./policy.js";
 import { withProcessCostScope } from "./process-cost-observation.js";
+import { withKeptQuestionGit, type QuestionGitHistory } from "./question-git-history.js";
 import { readCurrentRelationWeb } from "./relation-web-refresh.js";
 import { relationWebSuccessors } from "./relation-web-supersession.js";
+import { repositoryScanSignal } from "./scan-abandonment.js";
 import type { KnowledgeLintResult } from "./types.js";
 
 const MAXIMUM_FINDINGS = 256;
+/** How long the questions of an observation go on at least, unless earlier ones gave way too. */
+const QUESTION_MILLISECONDS = 60_000;
 const findingCodes: ReadonlyMap<string, DocumentFreshnessFindingSource> = new Map([
   ["entrypoint_reference_missing", "entrypoint_reference_missing"],
   ["markdown_link_target_missing", "markdown_link_target_missing"],
@@ -148,7 +153,30 @@ async function settledAnswers(root: string, health: DocumentFreshnessQueueHealth
     : { assessments, suspicionQueue: health };
 }
 
-export async function observeDocumentFreshnessFindings(input: {
+/**
+ * ADR-1206: ends the observation between two documents once its turn is over, with the reason the
+ * turn ended for. What Git answered is kept, so the next observation goes on behind it. It does not
+ * end where that could not be stored, nor before the questions had their time. Each observation
+ * that gives way after another has twice the time of that one, so one comes to the end however
+ * many questions open again between two turns.
+ */
+function questionPause(
+  git: QuestionGitHistory,
+  clock: (() => Date) | undefined,
+  milliseconds: number,
+): () => Promise<void> {
+  if (clock === undefined) return () => Promise.resolve();
+  const signal = repositoryScanSignal(undefined);
+  const until = clock().getTime() + milliseconds * 2 ** git.gaveWayInRow;
+  let refused = false;
+  return async () => {
+    if (refused || signal?.aborted !== true || clock().getTime() < until) return;
+    if (await git.keptToGiveWay()) signal.throwIfAborted();
+    refused = true;
+  };
+}
+
+interface FreshnessObservationInput {
   repositoryRoot: string;
   now: Date;
   lint?: KnowledgeLintResult;
@@ -158,7 +186,15 @@ export async function observeDocumentFreshnessFindings(input: {
   agentCheckout?: string | null;
   /** The questions the caller could gather no whole evidence for; absent, none (ADR-1125). */
   givenUp?: GivenUpFreshnessQuestion;
-}): Promise<DocumentFreshnessObservation> {
+  /** Tells how long the questions went on; absent, they go on to their end. */
+  clock?: () => Date;
+  /** How long the questions have at least, when the observation before did not give way. */
+  questionMilliseconds?: number;
+}
+
+export async function observeDocumentFreshnessFindings(
+  input: FreshnessObservationInput,
+): Promise<DocumentFreshnessObservation> {
   const root = resolve(input.repositoryRoot);
   let head: string;
   try {
@@ -186,10 +222,26 @@ export async function observeDocumentFreshnessFindings(input: {
       }),
     );
     // ADR-0562 shadow: the lifecycle records beside the reading; it never changes the findings.
-    await withProcessCostScope("lifecycle", () =>
-      recordDocumentLifecycle({ root, now: input.now }),
-    ).catch(() => undefined);
+    // Nothing of this observation waits for it, so a turn that is over leaves it to a later call.
+    if (repositoryScanSignal(undefined)?.aborted !== true)
+      await withProcessCostScope("lifecycle", () =>
+        recordDocumentLifecycle({ root, now: input.now }),
+      ).catch(() => undefined);
   }
+  const raised = { ...input, root, head, lint };
+  return withKeptQuestionGit(root, head, (git) => raisedFindings({ ...raised, git }));
+}
+
+/** What the lint, the queued suspicions, and the code names raise about living documents. */
+async function raisedFindings(
+  input: Omit<FreshnessObservationInput, "lint"> & {
+    root: string;
+    head: string;
+    lint: KnowledgeLintResult;
+    git: QuestionGitHistory;
+  },
+): Promise<DocumentFreshnessObservation> {
+  const { root, head, lint, git } = input;
   const policy = await loadRepositoryKnowledgePolicy(root);
   const { recordRoots } = documentFreshnessPolicy(policy);
   const sources = new Map<string, Set<DocumentFreshnessFindingSource>>();
@@ -227,11 +279,15 @@ export async function observeDocumentFreshnessFindings(input: {
   const rolePaths = new Set((taxonomy?.documentPolicy.roles ?? []).map((role) => role.path));
   const successors = await withProcessCostScope("supersession", () => supersededDocuments(root));
   // ADR-0473: a repository tool owns these bytes, so no refresh is ever proposed for them.
-  const toolGenerated = await observeToolGeneratedDocuments({
-    repositoryRoot: root,
-    paths: [...sources.keys()],
-    roles: taxonomy?.documentPolicy.roles ?? [],
-  });
+  const toolGenerated = await withAuthorHistoryReuse(
+    () =>
+      observeToolGeneratedDocuments({
+        repositoryRoot: root,
+        paths: [...sources.keys()],
+        roles: taxonomy?.documentPolicy.roles ?? [],
+      }),
+    git.authors,
+  );
   const paths = [...sources.keys()].filter((path) => !toolGenerated.has(path)).sort();
   const { assessments, suspicionQueue } =
     queued.size === 0 && codeNames.removed.size === 0
@@ -262,15 +318,21 @@ export async function observeDocumentFreshnessFindings(input: {
   let waitingDocuments = 0;
   const questionOf = (document: ObservedDocument, givenUp: GivenUpFreshnessQuestion) =>
     openFinding({
-      ...{ root, head, document, assessments, history, revisions },
+      ...{ root, head, document, assessments, history, revisions, ask: git.ask },
       sources: sources.get(document.path)!,
       suspicions: queued.get(document.path) ?? [],
       supersededBy: successors.get(document.path) ?? null,
       detectedAt: input.now.toISOString(),
       givenUp,
     });
+  const pause = questionPause(
+    git,
+    input.clock,
+    input.questionMilliseconds ?? QUESTION_MILLISECONDS,
+  );
   await withProcessCostScope("questions", async () => {
     for (const document of documents) {
+      await pause();
       const finding = await questionOf(document, input.givenUp ?? (() => null));
       if (finding === "waits_for_history") waitingDocuments += 1;
       else if (finding !== null) findings.push(finding);

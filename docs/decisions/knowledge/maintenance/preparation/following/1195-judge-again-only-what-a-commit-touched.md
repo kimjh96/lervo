@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2027-01-01
 Amends: [ADR-1175](1175-judge-only-the-documents-that-changed-for-staleness.md) (what a kept judgment is taken for, and how it is stored)
+Amended by: [ADR-1206](1206-ask-git-only-what-no-earlier-document-check-was-answered.md) (a judgment also holds beside the kept commit)
 Related: [ADR-1058](../1058-lint-a-repository-from-one-scan-and-keep-its-git-histories-between-lints.md), [ADR-0831](../0831-store-query-preparation-caches-as-keyed-shards.md)
 Work record: `pli_8f131f7582b5eb3861dcef13`
 
@@ -22,7 +23,7 @@ A path counts also when a later commit took its change back, because the commit 
 
 A judgment is also made again when it holds a finding and the kept commit is the one that verified the document. While that commit is HEAD it is compared with nothing, so a document that it removed is stale by `document_path_missing`. After any later commit the same document is unknown by `document_path_unobserved`.
 
-Every document is judged again when the kept commit is not on the first-parent line of HEAD, or lies more than 512 commits back. The rules of ADR-1058 on shallow clones, replacement refs, and grafts files hold as before.
+Every document is judged again when the kept commit shares no first-parent line with HEAD, or lies more than 512 commits back ([ADR-1206](1206-ask-git-only-what-no-earlier-document-check-was-answered.md)). The rules of ADR-1058 on shallow clones, replacement refs, and grafts files hold as before.
 
 ### How it is stored
 

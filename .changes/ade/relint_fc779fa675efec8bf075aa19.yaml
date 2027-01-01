@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_fc779fa675efec8bf075aa19"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Words an agent said while the app was disconnected no longer slide in again as new ones"

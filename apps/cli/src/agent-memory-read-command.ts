@@ -19,6 +19,7 @@ import {
   readKnowledgeStoreHead,
   recallAgentMemory,
   recordKnowledgeDelivery,
+  withheldAgentMemory,
   type AgentMemoryRecall,
   type StoredAgentMemory,
 } from "@lervo/repository-knowledge-runtime";
@@ -86,39 +87,28 @@ function detail(entry: AgentMemoryEntry, label: string, unchecked = ""): string 
 }
 
 /**
- * What the read commands know of the `current` entries they were asked for: which items canon holds
- * back, so no version of them is given as memory, and which no check against the owner rules
- * settled.
+ * What the read commands say of the `current` entries they were asked for: which no check against
+ * the owner rules settled.
  */
-async function canonView(
+async function uncheckedNote(
   storage: Parameters<typeof readAgentMemory>[0],
   root: string,
   current: readonly StoredAgentMemory[],
 ) {
-  const held = new Set(
-    current.filter((stored) => heldBy(stored.entry) !== null).map((stored) => stored.itemId),
-  );
-  // The text each item now gives unheld: a hold on an older version of that text no longer stands.
-  const unheldText = new Map(
-    current
-      .filter((stored) => heldBy(stored.entry) === null)
-      .map((stored) => [stored.itemId, stored.entry.text]),
-  );
   const ruleSetDigest = await Promise.resolve()
     .then(() => readKnowledgeRuleSetDigest(storage, root, readKnowledgeStoreHead(storage)))
     .catch(() => null);
   const unchecked =
     ruleSetDigest === null ? null : await agentMemoryCanonUnchecked(root, current, ruleSetDigest);
-  const note = (stored: { itemId: string; entry: AgentMemoryEntry }): string => {
+  return (stored: { itemId: string }): string => {
     const why = unchecked === null ? "rules_unreadable" : unchecked.get(stored.itemId);
     return why === undefined ? "" : ` (unchecked against owner rules: ${why})`;
   };
-  // Machine output carries no held text either.
-  const redact = <T extends { itemId: string; entry: AgentMemoryEntry }>(item: T) =>
-    held.has(item.itemId)
-      ? { ...item, entry: { ...item.entry, text: null }, withheld: "against_canon" }
-      : item;
-  return { held, unheldText, note, redact };
+}
+
+/** A withheld item as machine output shows it, which carries its text no more than the lines do. */
+function withoutText<T extends { entry: AgentMemoryEntry }>(item: T) {
+  return { ...item, entry: { ...item.entry, text: null }, withheld: "against_canon" };
 }
 
 function share(count: { loaded: number; used: number; usedShare: number | null; shown: number }) {
@@ -259,19 +249,20 @@ export async function runAgentMemoryReadCommand(
     try {
       if (action === "show") {
         const chosen = (await readAgentMemory(storage, agentId, rest[0])).entries;
-        const canon = await canonView(storage, roots.evidenceRoot, chosen);
+        const withheld = withheldAgentMemory(chosen, chosen);
+        const unchecked = await uncheckedNote(storage, roots.evidenceRoot, chosen);
         if (json)
           io.stdout(
-            `${JSON.stringify({ schemaVersion: 1, nonCanonical: true, entries: chosen.map(canon.redact) }, null, 2)}\n`,
+            `${JSON.stringify({ schemaVersion: 1, nonCanonical: true, entries: chosen.map((item) => (withheld(item) ? withoutText(item) : item)) }, null, 2)}\n`,
           );
         else if (chosen.length === 0) io.stdout("No memory entries.\n");
         else if (rest[0] === undefined)
           io.stdout(
-            `${NON_CANONICAL}\n${chosen.map((s) => `- ${s.entry.kind} ${s.entry.subject}${heldBy(s.entry) === null ? canon.note(s) : " (held)"}${dormantNote(s.entry)}`).join("\n")}\n`,
+            `${NON_CANONICAL}\n${chosen.map((s) => `- ${s.entry.kind} ${s.entry.subject}${heldBy(s.entry) === null ? unchecked(s) : " (held)"}${dormantNote(s.entry)}`).join("\n")}\n`,
           );
         else
           io.stdout(
-            `${NON_CANONICAL}\n${detail(chosen[0]!.entry, "Current", canon.note(chosen[0]!))}\n`,
+            `${NON_CANONICAL}\n${detail(chosen[0]!.entry, "Current", unchecked(chosen[0]!))}\n`,
           );
         if (rest[0] !== undefined)
           recordRead(io, storage, {
@@ -279,7 +270,7 @@ export async function runAgentMemoryReadCommand(
             agentId,
             asked: `show:${rest[0]}`,
             read: json ? chosen : chosen.slice(0, 1),
-            withheld: (item) => heldBy(item.entry) !== null,
+            withheld,
           });
         return 0;
       }
@@ -290,36 +281,20 @@ export async function runAgentMemoryReadCommand(
         limit: RECALL_LIMIT,
       });
       const found = recall.results;
-      const canon = await canonView(
+      const current = await readAgentMemoryItems(
         storage,
-        roots.evidenceRoot,
-        await readAgentMemoryItems(
-          storage,
-          agentId,
-          found.map(({ itemId }) => itemId),
-        ),
+        agentId,
+        found.map(({ itemId }) => itemId),
       );
-      // No version of an item canon holds back reaches a session as memory: the one before the
-      // hold has the same text. Each is recorded omitted.
-      // Any version that carries a hold, and any other version of that item with the same text,
-      // is withheld too: an older held version outlives a newer text. A text the item's current
-      // version gives unheld, after a release or a consistent check, is not withheld: delivery
-      // gives it too, and withholding it would record a false omission.
-      const heldTexts = new Set(
-        found
-          .filter((item) => heldBy(item.entry) !== null)
-          .map((item) => `${item.itemId}\0${item.entry.text}`),
-      );
-      const withheld = (item: { itemId: string; entry: AgentMemoryEntry }) =>
-        canon.held.has(item.itemId) ||
-        ((heldBy(item.entry) !== null || heldTexts.has(`${item.itemId}\0${item.entry.text}`)) &&
-          canon.unheldText.get(item.itemId) !== item.entry.text);
+      const unchecked = await uncheckedNote(storage, roots.evidenceRoot, current);
+      // Each withheld item is recorded omitted.
+      const withheld = withheldAgentMemory(found, current);
       io.stdout(
         json
-          ? `${JSON.stringify({ schemaVersion: 1, nonCanonical: true, results: found.map((item) => (withheld(item) ? { ...item, entry: { ...item.entry, text: null }, withheld: "against_canon" } : item)) }, null, 2)}\n`
+          ? `${JSON.stringify({ schemaVersion: 1, nonCanonical: true, results: found.map((item) => (withheld(item) ? withoutText(item) : item)) }, null, 2)}\n`
           : found.length === 0
             ? "No memory matches.\n"
-            : `${NON_CANONICAL}\n\n${found.map((item) => (!withheld(item) ? detail(item.entry, item.current ? "Current" : "Replaced", item.current ? canon.note(item) : "") : `Held ${item.entry.kind} ${item.entry.subject} (an owner rule decides differently; its text is withheld)`)).join("\n\n")}\n`,
+            : `${NON_CANONICAL}\n\n${found.map((item) => (!withheld(item) ? detail(item.entry, item.current ? "Current" : "Replaced", item.current ? unchecked(item) : "") : `Held ${item.entry.kind} ${item.entry.subject} (an owner rule decides differently; its text is withheld)`)).join("\n\n")}\n`,
       );
       if (recall.unreadable > 0 || recall.unowned > 0 || recall.unsearched > 0)
         io.stderr(`${RECALL_INCOMPLETE.code}: ${RECALL_INCOMPLETE.text(recall)}\n`);

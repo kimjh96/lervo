@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_1babe5199d18703daaf5e1b0"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Keep the whole text of a message once it was read, so a message left open stays open when the connection comes back or when you scroll away and return"

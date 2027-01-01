@@ -203,17 +203,18 @@ describe("building and merging a landing", () => {
   const runsOf = (digit) =>
     `GET actions/workflows/code-quality.yml/runs?event=pull_request&head_sha=${sha(digit)}&per_page=20`;
   const checksOf = (digit) => runsOf(digit).replace("pull_request", "workflow_dispatch");
+  /** A run of the landing's check, as GitHub lists it. */
+  const check = (id, status) => ({
+    ...{ id, status },
+    ...{ event: "workflow_dispatch", head_branch: "landing/1-a" },
+  });
 
   it("closes the pull request, its branch, and its checks, also when some are gone", async () => {
     const { github, calls } = adapter({
       "PATCH pulls/9": {},
       "DELETE git/refs/heads/landing/1-a": 422,
       [checksOf(1)]: {
-        workflow_runs: [
-          { id: 7, status: "in_progress" },
-          { id: 6, status: "queued" },
-          { id: 5, status: "completed" },
-        ],
+        workflow_runs: [check(7, "in_progress"), check(6, "queued"), check(5, "completed")],
       },
       "POST actions/runs/7/cancel": 409,
       "POST actions/runs/6/cancel": {},
@@ -236,7 +237,7 @@ describe("building and merging a landing", () => {
     const { github } = adapter({
       "PATCH pulls/9": {},
       "DELETE git/refs/heads/landing/1-a": {},
-      [checksOf(1)]: { workflow_runs: [{ id: 7, status: "in_progress" }] },
+      [checksOf(1)]: { workflow_runs: [check(7, "in_progress")] },
       "POST actions/runs/7/cancel": 403,
     });
     const closing = github.close({ number: 9, branch: "landing/1-a", head: sha(1) });
@@ -252,7 +253,7 @@ describe("building and merging a landing", () => {
       "POST pulls": { number: 9, head: { sha: sha(1) } },
       "POST actions/workflows/code-quality.yml/dispatches": null,
       [checksOf(1)]: () => ({
-        workflow_runs: (listed += 1) < 3 ? [] : [{ id: 7, status: "completed" }],
+        workflow_runs: (listed += 1) < 3 ? [] : [check(7, "completed")],
       }),
     });
     const branch = "landing/1-a";

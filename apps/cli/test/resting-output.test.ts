@@ -48,6 +48,7 @@ function host(held: Record<string, Held>, changes: Partial<RestingOutputPort> = 
       }));
       return { outputs: found, use: worktreeUse, leadsTo };
     },
+    isGone: async () => false,
     lookAtLinks: async () => ({ use: { directory: "beside", at: 0 }, leadsTo: [] }),
     lookAgain: async (_, { uses }) => uses,
     contents: async ({ worktree, path }) => {
@@ -79,7 +80,15 @@ function changing(second: Partial<RestingOutputPort>) {
   return made;
 }
 
-const NONE = { cleared: 0, inUse: 0, recent: 0, unread: 0, failed: 0, restsAt: null };
+const NONE = {
+  cleared: 0,
+  inUse: 0,
+  recent: 0,
+  unread: 0,
+  unreadWorktrees: [],
+  failed: 0,
+  restsAt: null,
+};
 const unreadable = () => Promise.reject(new Error("unreadable"));
 
 describe("bounding what tools can make again in resting places (ADR-0888)", () => {
@@ -208,8 +217,38 @@ describe("bounding what tools can make again in resting places (ADR-0888)", () =
     const { look } = { ...port };
     port.look = async (place, worktree) =>
       worktree === "unreadable" ? unreadable() : look(place, worktree);
-    expect(await boundRestingOutput(port, LIMITS)).toMatchObject({ unread: 2, cleared: 1 });
-    expect(cleared).toEqual(["built/x"]);
+    const named = [{ worktree: "unreadable", reason: "unreadable" }];
+    const held = { unread: 2, unreadWorktrees: named, cleared: 1 };
+    expect(await boundRestingOutput(port, LIMITS)).toMatchObject(held);
+    // Nobody can tell whether it still stands.
+    port.isGone = unreadable;
+    expect(await boundRestingOutput(port, LIMITS)).toMatchObject(held);
+    expect(cleared).toEqual(["built/x", "built/x"]);
+  });
+
+  it("judges what was installed beside a worktree that was removed during the pass", async () => {
+    const { port, cleared } = host(
+      {
+        removed: { outputs: {} },
+        atRest: { kind: "installed", outputs: { x: 500 } },
+        working: { kind: "installed", outputs: { x: 400 } },
+      },
+      {
+        processes: async () => (directory) => directory === "working",
+        isGone: async (worktree) => worktree === "removed",
+      },
+    );
+    const { look } = { ...port };
+    port.look = async (place, worktree) =>
+      worktree === "removed" ? unreadable() : look(place, worktree);
+    expect(await boundRestingOutput(port, LIMITS)).toEqual({
+      ...NONE,
+      before: 500,
+      after: 0,
+      cleared: 1,
+      inUse: 1,
+    });
+    expect(cleared).toEqual(["atRest/x"]);
   });
 
   it.each([
@@ -293,6 +332,7 @@ describe("bounding what tools can make again in resting places (ADR-0888)", () =
       after: 200,
       cleared: 1,
       unread: 1,
+      unreadWorktrees: [{ worktree: "unreadable", reason: "unreadable" }],
       failed: 1,
     });
     expect(cleared).toEqual(["goes/x"]);

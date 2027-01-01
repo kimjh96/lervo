@@ -15,6 +15,12 @@ const landed = {
 
 /** Values that show every part a message can show; a message added without a row fails the types. */
 const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
+  "service.stopped": {
+    service: "knowledge",
+    seenAt: "2027-01-01T08:11:30.000Z",
+    command: "launchctl kickstart gui/$(id -u)/com.lervo.knowledge.host",
+    hours: 1,
+  },
   "coreLink.listWatch.failed": {},
   "gitRead.ended": { code: "128" },
   "gitRead.unexplained": {},

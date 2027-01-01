@@ -6,12 +6,13 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { checkoutOnBaseBranch, repositoryBaseBranch } from "../src/checkout-base-branch.js";
 import {
@@ -119,6 +120,24 @@ describe("ADR-0610 host-local delegation", () => {
     expect(readFileSync(join(root, "held.json"))).toEqual(earlier);
     expect(readFileSync(mirror)).toEqual(later);
     expect(readdirSync(join(state, "writing"))).toEqual([]);
+  });
+
+  it("leaves the mirror another process wrote, and replaces one that says something else", async () => {
+    const root = repository();
+    const mirror = join(root, ".lervo/state/knowledge/convergence-delegation.json");
+    const bytes = Buffer.from('{"providers":["claude"]}\n');
+    const fromAnotherProcess = async () => {
+      vi.resetModules();
+      const process = await import("../src/delegation-tracking.js");
+      await process.mirrorConvergenceDelegation(root, bytes, "sha256:same");
+    };
+    await fromAnotherProcess();
+    const { ino } = statSync(mirror);
+    await fromAnotherProcess();
+    expect(statSync(mirror).ino).toBe(ino);
+    writeFileSync(mirror, '{"providers":["codexx"]}\n');
+    await fromAnotherProcess();
+    expect(readFileSync(mirror)).toEqual(bytes);
   });
 
   it("never restores a delegation Lervo did not untrack", async () => {

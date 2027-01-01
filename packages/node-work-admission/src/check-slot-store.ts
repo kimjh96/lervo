@@ -1,7 +1,7 @@
 // The host's check slots (ADR-0717): one private SQLite database whose every decision runs in one
 // immediate transaction, so two processes never admit on the same snapshot. It keeps tickets and
 // the numbers of finished waits, never a command, path, repository, or session.
-import { chmodSync, lstatSync, mkdirSync } from "node:fs";
+import { lstatSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
@@ -9,6 +9,7 @@ import type { DatabaseSync } from "node:sqlite";
 import {
   isSqliteLockContention,
   openSqliteDatabase,
+  restrictSqliteFileToOwner,
   SQLITE_BUSY_TIMEOUT_MS,
 } from "@lervo/sqlite-connection";
 
@@ -122,7 +123,7 @@ function openDatabase(directory: string): DatabaseSync {
   if (file !== undefined && (!file.isFile() || file.isSymbolicLink()))
     throw new CheckSlotStoreUnavailable("check_slot_database_unsafe");
   const db = openSqliteDatabase(path, { busyTimeoutMs: SQLITE_BUSY_TIMEOUT_MS });
-  chmodSync(path, 0o600);
+  restrictSqliteFileToOwner(path);
   db.exec(`PRAGMA journal_mode = WAL;
     CREATE TABLE IF NOT EXISTS tickets (
       ticket TEXT PRIMARY KEY, owner_pid INTEGER NOT NULL, requested_at INTEGER NOT NULL,

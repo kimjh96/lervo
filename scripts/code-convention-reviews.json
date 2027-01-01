@@ -109,14 +109,14 @@
     },
     {
       "path": "packages/event-store-sqlite/src/event-store.ts",
-      "contentHash": "sha256:26a1c3bd628c52d31505ad1128dd52f62e1efaf8a2e3fb52de42466ee72147c0",
+      "contentHash": "sha256:ba442759f6e4b1046241323149d2d73b0e0a12718a3af256fe36e60c4245fa81",
       "responsibility": "SQLite event store facade implementing the EventStore and outbox contracts",
-      "rationale": "One class owns opening, binding verification, transactions, appends, and the closed-state guard; every read delegates in a few lines to the event and outbox repositories, which hold the queries. The ADR-0680 history-move gate and the ADR-0602 commit times are one call each into their own modules, under each transaction's write lock, and undoing a failed one is one call into undo-transaction.ts. Splitting the delegation out would duplicate the open-and-transaction guard each method shares.",
+      "rationale": "One class owns opening, binding verification, transactions, appends, and the closed-state guard; every read delegates in a few lines to the event and outbox repositories, which hold the queries. The ADR-0680 history-move gate, the ADR-0602 commit times, and the ADR-1212 pings are one call each into their own modules, and undoing a failed one is one call into undo-transaction.ts. Splitting the delegation out would duplicate the open-and-transaction guard each method shares.",
       "disposition": "cohesive"
     },
     {
       "path": "packages/orchestrator/src/managed-provider-run.ts",
-      "contentHash": "sha256:8859b9b55d3aaebc0bfba452d10c1e4c9ce6687b4a542fe344e1d4d778dfa97f",
+      "contentHash": "sha256:eea3e01f4ea326380ae9c8c940d165f116f61a8a275d8c82ec94814b50023d76",
       "responsibility": "Managed provider-run coordinator",
       "rationale": "One provider-neutral run lifecycle delegates source capture, process observation, capability policy, result collection and verification to existing ports. Source admission uses the project-storage gate for the complete run; failed reference-result preservation stays behind its own CAS/evidence boundary. The coordinator sequences both without owning SQLite or background retry policy.",
       "disposition": "cohesive"
@@ -130,7 +130,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/agent-memory-delivery.ts",
-      "contentHash": "sha256:853c6dc42ce229dce304018e09f0cf987c240413a0cc9f3e539ca23719bfb0c4",
+      "contentHash": "sha256:f4fc1f063400eafd5f068fc42465a58d6b83f652a8aa41bc2368baf823204ad6",
       "responsibility": "Pure selection of the agent memory a session receives at each moment",
       "rationale": "Session start, a read or action, a recall, and a handoff choose from the same entries under one contract: what rests or was already given is left out, the same canon note and acknowledgement line go with each text, and one selection shape reports what was loaded and cut. The module reads no store, clock, or anchor; the store read, anchor states, and the canon check live in their own modules. A split by moment would copy the shared text layout and the given-once rule.",
       "disposition": "cohesive"
@@ -200,9 +200,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/lint-query.ts",
-      "contentHash": "sha256:3c8173958e4c27b47a0cdcf8854d3ba9c66090132c36c099f43c6d2ee6161e02",
+      "contentHash": "sha256:24c245475a7c41a07a42cebe7cdbb8ee7e940efca34d6ef617dbe64bd58636e0",
       "responsibility": "Repository knowledge lifecycle lint",
-      "rationale": "Queries, publication access, drift, the one scan and its text facts (lint-scan.ts, ADR-1107, ADR-1150), Git histories and staleness judgments (lint-git-history.ts), generated outputs, and stored knowledge (ADR-1058) were extracted; evidence is only handed on (ADR-1177). The rest validates layout, normalization, and lineage and composes the parts, store mode included (ADR-0687). Layout lint maps blocking findings to errors and capacity ones to warnings (ADR-0583).",
+      "rationale": "Queries, publication access, drift, the one scan and its text facts (lint-scan.ts, ADR-1107, ADR-1150), Git histories and staleness judgments (lint-git-history.ts), generated outputs, and stored knowledge (ADR-1058) were extracted; evidence is only handed on (ADR-1177). The rest validates layout, normalization, and lineage and composes the parts, store mode included (ADR-0687, ADR-1191). Layout lint maps blocking findings to errors and capacity ones to warnings (ADR-0583).",
       "disposition": "cohesive"
     },
     {
@@ -214,9 +214,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/types.ts",
-      "contentHash": "sha256:f06739cbaac6462fd436bddc71fa810895fe0bbbada3463c7259bdfbc4d61684",
+      "contentHash": "sha256:9deadd939a7863ef04b7f94b9aeea877069a51a5140554c93beeca56481b7670",
       "responsibility": "Repository knowledge public contract types",
-      "rationale": "Contracts for scan, source, projection, query, lint, impact, and migration: coverage, incomplete scans, retention markers (ADR-0544, ADR-0831), projection keys (ADR-0843), knowledge authority (ADR-0687), conversation language (ADR-0726), the abort signal (ADR-0825), preparation caches (ADR-0831, 0837, 0839, 0990, 1150, 1163, 1175), unit identity (ADR-0842), unsearched documents (ADR-0906), replaced Lervo bytes (ADR-0933), and unstored lint caches (ADR-1058, ADR-1081). No decisions or effects.",
+      "rationale": "Contracts for scan, source, projection, query, lint, impact, and migration: coverage, incomplete scans, retention markers (ADR-0544, ADR-0831), projection keys (ADR-0843), knowledge authority (ADR-0687), conversation language (ADR-0726), the abort signal (ADR-0825), preparation caches (ADR-0831, 0837, 0839, 0990, 1150, 1163, 1175), unit identity (ADR-0842), unsearched documents (ADR-0906), replaced Lervo bytes (ADR-0933), and lint answers (ADR-1058, ADR-1081, ADR-1191). No decisions or effects.",
       "disposition": "cohesive"
     },
     {

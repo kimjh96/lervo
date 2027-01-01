@@ -3,7 +3,7 @@
 // out or tracks it, and a push is refused when it would drop commits its worktree never had. The
 // base branch is no branch claim. Each refusal names the conversation and its agent.
 import type { HostedBranchTarget } from "@lervo/adapter-contract";
-import { listWorkspaces, type AgentWorkspace } from "@lervo/agent-workforce";
+import { listLiveWorkspaces, type AgentWorkspace } from "@lervo/agent-workforce";
 
 import { resolveBranchTarget, type ClaimedBranch } from "./branch-claim-target.js";
 import {
@@ -38,7 +38,7 @@ class BranchClaimReads {
   constructor(readonly claimant: BranchClaimant) {}
 
   workspaces(): Promise<AgentWorkspace[]> {
-    return (this.workspaceList ??= listWorkspaces(this.claimant.repositoryRoot));
+    return (this.workspaceList ??= listLiveWorkspaces(this.claimant.repositoryRoot));
   }
 
   baseBranches(): Promise<ReadonlySet<string>> {

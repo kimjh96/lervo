@@ -1,7 +1,7 @@
 // Knowledge delivery through terminal hooks (ADR-0687, delivery): reads the owner rules of the
 // current authority and the session's delivered set, lets core choose what to deliver, then keeps
 // the session's state and records what was selected, loaded, and omitted.
-import { openKnowledgeStoreStorage, type KnowledgeStoreStorage } from "@lervo/project-storage";
+import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   sha256,
   type KnowledgeDeliveryTrigger,
@@ -56,6 +56,7 @@ export interface TerminalKnowledgeAnswer {
 
 export type { TerminalKnowledgeCall } from "./terminal-knowledge-trigger.js";
 export type { TerminalDeliveryRecord } from "./terminal-knowledge-delivery-record.js";
+import { openHookKnowledgeStore } from "./terminal-kept-knowledge-stores.js";
 
 const NOTHING: TerminalKnowledgeAnswer = { decision: "none", text: "", given: null };
 
@@ -189,7 +190,7 @@ function roomBeside(
 
 /** The knowledge store, opened with the wait for its write lock the caller gives, if it gives one. */
 function openDeliveryStore(input: TerminalKnowledgeDeliveryInput) {
-  return openKnowledgeStoreStorage(
+  return openHookKnowledgeStore(
     input.evidenceRoot,
     input.busyTimeoutMs === undefined ? {} : { busyTimeoutMs: input.busyTimeoutMs },
   );

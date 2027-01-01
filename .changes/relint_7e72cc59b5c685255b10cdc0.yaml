@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_7e72cc59b5c685255b10cdc0"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A lint or inspection that could not read which documents a review settled says so and is not recorded, so no settled document stays named as stale"

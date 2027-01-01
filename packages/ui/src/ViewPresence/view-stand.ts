@@ -1,5 +1,7 @@
 import { createContext, useContext, useLayoutEffect } from "react";
 
+import { Arriving } from "../motion";
+
 /** What a place in a view tells the view's `ViewPresence`, and what it learns from it. */
 export interface ViewStand {
   /** Says that a place has nothing to show yet; returns what takes it back. */
@@ -35,6 +37,15 @@ export const useViewBegun = (): boolean => useContext(Stand)?.begun ?? false;
  * the wait, so a place in it that names its own does so only once the view is seen.
  */
 export const useViewSeen = (): boolean => useContext(Stand)?.seen ?? true;
+
+/**
+ * Whether the view around this place is on screen and still fades in. Nothing in it changes height
+ * meanwhile: what comes then waits for the fade's end (ADE motion, "Changing views").
+ */
+export const useViewArrives = (): boolean => {
+  const arriving = useContext(Arriving);
+  return useViewSeen() && arriving;
+};
 
 /** What marks a part that fades in on its own once it has something to show (`useViewBegun`). */
 export const ownArrival = { "data-own-arrival": "" } as const;
