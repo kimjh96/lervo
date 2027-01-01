@@ -65,8 +65,10 @@ export async function withNormalizationBacklog(
   status: KnowledgeConvergenceStatus,
   read: typeof readNormalizationBacklog = readNormalizationBacklog,
 ): Promise<KnowledgeConvergenceStatus> {
-  const waitingDocuments = status.debtCounts?.normalization ?? 0;
-  if (waitingDocuments === 0) return status;
+  const counted = status.debtCounts ?? status.lastCountedDebt?.debtCounts;
+  // Nothing counted is unknown, and the status then says nothing of waiting documents.
+  if (counted === undefined || counted.normalization === 0) return status;
+  const waitingDocuments = counted.normalization;
   try {
     const backlog = await read(storage.paths.repositoryRoot);
     if (backlog === null) return status;

@@ -43,6 +43,7 @@ class StatusSlots extends Map {
  * that `main` is broken without any head. A test can change them.
  * `state.pushed` counts what reached `main` past the queue; a test adds to it.
  * `state.onHold` is an open hold on every landing: a pending check of the required name.
+ * `state.tagged` are the heads that a release tag names.
  * `state.heldHeads` are the heads of pull requests with an open hold, which refuses their own merge, and
  * `documents` lists heads that change documentation alone; each of those passed on the first `main`.
  */
@@ -72,6 +73,7 @@ export function landingGitHubDouble({
     ...{ pullRequests, branches, statuses, runs, main, mainRuns, comments, held },
     onHold: false,
     heldHeads: new Set(),
+    tagged: new Set(),
     pushed: 0,
     stepStarts: 0,
     stepRuns: [],
@@ -152,6 +154,12 @@ export function landingGitHubDouble({
     },
     async passedAsLanding({ head, main: on }) {
       return documents.includes(head) && on === firstMain;
+    },
+    async tip(head) {
+      return [...pullRequests.values()].find((entry) => entry.head === head)?.tip ?? null;
+    },
+    async releaseTagged(head) {
+      return state.tagged.has(head);
     },
     async passed(head) {
       return [...pullRequests.values()].some((entry) => entry.head === head && entry.passed);
@@ -259,6 +267,13 @@ export function landingGitHubDouble({
         return { outcome: "conflicts" };
       holds.push(head);
       return { outcome: "joined" };
+    },
+    async firstConflict({ head, commits }) {
+      const conflictsWith = (commit) =>
+        commit === mainCommit()
+          ? ["main", ...main].some((other) => clash(other, head))
+          : clash(commit, head);
+      return commits.find(conflictsWith) ?? null;
     },
     async open({ branch, title, body }) {
       const number = 1000 + pullRequests.size;

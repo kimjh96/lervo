@@ -688,6 +688,7 @@ describe("lervo work (ADR-0700)", () => {
         { provider: "claude", providerSessionId: sessionOf(at.orin) },
         shown.itemId,
         shown.contentHash,
+        new Date("2026-12-06T07:00:00.000Z"),
       );
     } finally {
       await storage.close();

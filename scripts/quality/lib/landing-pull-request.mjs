@@ -37,11 +37,16 @@ export function landingTitle(members) {
     : `chore: land ${members.length} approved pull requests together`;
 }
 
-function sections({ members, leftOut, main }) {
+/** What the body says of a head that conflicts with what this landing joins. */
+const conflictText = ({ number, withNumber }) =>
+  `#${number} with ${withNumber === undefined ? "several of them together" : `#${withNumber}`}`;
+
+function sections({ members, leftOut, unanswered, main }) {
   const rows = members.map(
     ({ number, head, review }) => `| #${number} | \`${head}\` | \`${review}\` |`,
   );
-  const left = leftOut.map(({ number }) => `#${number}`).join(", ");
+  const left = leftOut.map(conflictText).join(", ");
+  const waiting = unanswered.map(({ number }) => `#${number}`).join(", ");
   return {
     Summary: [
       "These approved pull requests each passed Code quality and reach `main` together, so `main`'s next merge does not make each of them verify again (ADR-1047).",
@@ -52,7 +57,8 @@ function sections({ members, leftOut, main }) {
     ],
     "Scope and authority": [
       `- In scope: the heads above, joined by merge commits onto \`main\` at \`${main}\`. No other change.`,
-      `- Left out because they conflict with a head above or with \`main\`, or because Git could not tell: ${left || "none"}. The next landing tells which.`,
+      `- Left the queue because they conflict with a head above: ${left || "none"}.`,
+      `- Left for the next landing because Git could not tell what they conflict with: ${waiting || "none"}.`,
       "- External writes: this branch and this pull request. GitHub marks each joined pull request as merged when this one merges.",
     ],
     "Contract and architecture": [REVIEWED_ALONE],
@@ -72,8 +78,8 @@ function sections({ members, leftOut, main }) {
 }
 
 /** The body, made from the repository's pull request `template`. */
-export function landingBody({ template, members, leftOut, main }) {
-  const answers = sections({ members, leftOut, main });
+export function landingBody({ template, members, leftOut, unanswered, main }) {
+  const answers = sections({ members, leftOut, unanswered, main });
   const filled = template
     .replace(/<!--[\s\S]*?-->\n*/gu, "")
     .replace(/^## (.+)\n+/gmu, (heading, name) =>

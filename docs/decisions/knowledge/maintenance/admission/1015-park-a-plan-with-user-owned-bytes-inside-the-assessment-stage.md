@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-27
 Amends: [ADR-0485](../../semantics/0485-reevaluate-settled-semantic-candidates-once-per-evaluation-contract.md) (parking a plan that rewrites user-owned bytes no longer ends the assessment stage)
+Amended by: [ADR-1213](slot/1213-finish-a-convergence-round-after-its-layout-plan-and-write-no-plan-an-agent-declined.md) (a plan an agent declined is parked inside the stage too)
 Related: [ADR-0561](../../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md), [ADR-0901](0901-give-way-before-a-convergence-turn-repeats-a-stage.md), [ADR-0978](0978-let-convergence-finish-one-batch-in-a-turn.md), `pli_072e4daa`
 
 ## Context

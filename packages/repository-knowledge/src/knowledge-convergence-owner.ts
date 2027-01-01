@@ -123,18 +123,32 @@ interface OwnerInput {
 }
 
 /**
- * The debt left after the stages. An abandoned scan leaves it unknown: the opening counts are from
- * before the stages, and the queue still says where convergence stands.
+ * The debt left after the stages. An abandoned scan leaves it unknown, with this turn's `opening`
+ * count, which is from before the stages, as the last one made.
  */
 async function closingDebt(
   input: OwnerInput,
-): Promise<Pick<KnowledgeConvergenceStatus, "debtCounts">> {
+  opening: NonNullable<KnowledgeConvergenceStatus["lastCountedDebt"]>,
+): Promise<Pick<KnowledgeConvergenceStatus, "debtCounts" | "lastCountedDebt">> {
   try {
     return await input.host.discover();
   } catch (error) {
     if (input.scanAbandoned?.(error) !== true) throw error;
-    return { debtCounts: null };
+    return { debtCounts: null, lastCountedDebt: opening };
   }
+}
+
+/** How long acknowledged deliveries stay, how many newest stay longer, and the most one turn drops. */
+const ACKNOWLEDGED_DELIVERIES = { keptDays: 7, keepMostRecent: 1_024, limit: 1_000 } as const;
+
+/** Canonical stage handoffs survive pruning their acknowledged scheduling projections. */
+function pruneAcknowledgedDeliveries(events: OutboxStore, now: Date): void {
+  const { keptDays, ...bounds } = ACKNOWLEDGED_DELIVERIES;
+  events.purgeAcknowledged({
+    destinationId: KNOWLEDGE_CONVERGENCE_DESTINATION,
+    before: new Date(now.getTime() - keptDays * 24 * 60 * 60_000).toISOString(),
+    ...bounds,
+  });
 }
 
 /** Startup, event wakeups, and the idle timer use this same provider-neutral durable owner. */
@@ -159,18 +173,13 @@ export async function processKnowledgeConvergence(
     );
   const replay = memoizedKnowledgeConvergenceReplay(input.events);
   const baseline = await discoverKnowledgeConvergenceObligation(input, now(), replay);
+  const opening = { countedAt: now().toISOString(), debtCounts: baseline.debtCounts };
   const discoveredHead = input.events.latest()?.eventHash ?? null;
   let deliveries = 0;
-  // Canonical stage handoffs survive pruning their acknowledged scheduling projections.
-  input.events.purgeAcknowledged({
-    destinationId: KNOWLEDGE_CONVERGENCE_DESTINATION,
-    before: new Date(now().getTime() - 7 * 24 * 60 * 60_000).toISOString(),
-    keepMostRecent: 1_024,
-    limit: 1_000,
-  });
+  pruneAcknowledgedDeliveries(input.events, now());
   await resumeDependencies(input, now(), replay, baseline.sourceSnapshotHash);
   reconcileKnowledgeConvergenceOutbox(input.events, replay(), now().toISOString());
-  const ran: KnowledgeConvergenceStage[] = [];
+  const ran: (KnowledgeConvergenceStage | null)[] = [];
   while (ran.length < (input.maximumStages ?? 8)) {
     if (await stopsBeforeStage(input, ran, nextStage(replay()))) break;
     const [delivery] = input.events.claim({
@@ -194,7 +203,6 @@ export async function processKnowledgeConvergence(
       delivery.event.type === "repository.knowledge.baseline.requested"
         ? "assessment"
         : (delivery.event.payload as { stage: KnowledgeConvergenceStage }).stage;
-    ran.push(stage);
     // ADR-0600: a requeued stage counts the attempts its queued record carried forward.
     const attempts = delivery.attemptCount + carriedAttempts(delivery.event);
     scoped.enterStage(stage);
@@ -283,13 +291,14 @@ export async function processKnowledgeConvergence(
       attempts: result.state === "waiting_authority" ? attempts - 1 : attempts,
       host: input.host,
     });
+    ran.push(result.madeReady === true ? null : stage);
   }
   // Without a delivery or a durable append, the opening observation still describes this cycle.
   const unchanged =
     deliveries === 0 && (input.events.latest()?.eventHash ?? null) === discoveredHead;
   return convergenceStatus(
     input,
-    unchanged ? baseline : await closingDebt(input),
+    unchanged ? baseline : await closingDebt(input, opening),
     now(),
     "ready",
     replay(),
@@ -353,11 +362,12 @@ function nextStage(
 
 /**
  * An upgrade, or a hold past its bound, stops the cycle between any two stages; ADR-0485 gives way only before another round,
- * and also when the next stage is unknown; ADR-0752 admits every stage, the first included.
+ * and also when the next stage is unknown; ADR-0752 admits every stage, the first included. `null` in
+ * `ran` is a stage that only made the repository ready for itself.
  */
 async function stopsBeforeStage(
   input: OwnerInput,
-  ran: readonly KnowledgeConvergenceStage[],
+  ran: readonly (KnowledgeConvergenceStage | null)[],
   next: KnowledgeConvergenceStage | null,
 ): Promise<boolean> {
   if (ran.length > 0 && (await input.shouldStop?.()) === true) return true;
@@ -372,7 +382,7 @@ async function stopsBeforeStage(
  */
 export function inspectKnowledgeConvergenceStatus(input: {
   events: OutboxStore;
-  baseline: Pick<KnowledgeConvergenceStatus, "debtCounts">;
+  baseline: Pick<KnowledgeConvergenceStatus, "debtCounts" | "lastCountedDebt">;
   writableEventSchemaVersion: number;
   rows?: readonly KnowledgeConvergenceProjection[];
   now?: Date;

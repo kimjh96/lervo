@@ -139,6 +139,30 @@ it("reports a non-owner's own observation as stale, never as the owner's live st
   });
 });
 
+it("shows a count as the present debt for 15 minutes, and then as the last one with its time (ADR-1213)", async () => {
+  const { root, storage } = await setup();
+  const countedAt = new Date("2026-12-30T23:07:00.000Z");
+  const debtCounts = { ...status.debtCounts!, normalization: 1_393 };
+  await recordMaintenanceObservation({
+    root,
+    projectId: storage.manifest.projectId,
+    status: { ...status, debtCounts },
+    source: "worker",
+    owner: null,
+    now: countedAt,
+  });
+  const after = (minutes: number) =>
+    readAutonomousKnowledgeStatus(storage, new Date(countedAt.getTime() + minutes * 60_000));
+  const valid = await after(15);
+  expect(valid).toMatchObject({ debtCounts, observation: { coverage: "observed" } });
+  expect(valid).not.toHaveProperty("lastCountedDebt");
+  expect(await after(16)).toMatchObject({
+    debtCounts: null,
+    lastCountedDebt: { countedAt: countedAt.toISOString(), debtCounts },
+    observation: { coverage: "stale" },
+  });
+});
+
 it("packs smaller later documents and keeps a learned review limit across an unrelated HEAD", async () => {
   expect(
     packNormalizationDocuments({

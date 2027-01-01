@@ -29,6 +29,8 @@ interface StoppedTurn {
   workingDirectory: string;
   provider: TerminalIntegrationProvider;
   providerSessionId: string;
+  /** When the provider said that the turn ended. */
+  now: Date;
 }
 
 /**
@@ -41,7 +43,7 @@ async function lateWriteLines(
   roots: { evidenceRoot: string; executionRoot: string },
   session: TerminalKnowledgeSession,
 ): Promise<{ lines: (TurnWriteLine | null)[]; paths: string[] }> {
-  const now = new Date();
+  const { now } = turn;
   const line = { adapter: turn.provider, providerSessionId: turn.providerSessionId, now };
   const { unprovenWrites, committedElsewhere } = session;
   const [here, elsewhere] = await Promise.all([
@@ -126,7 +128,7 @@ async function countContextWrites(
         calls: [{ kind: "write" }],
         adapter: turn.provider,
         providerSessionId: turn.providerSessionId,
-        now: new Date(),
+        now: turn.now,
       }),
     ],
     paths: [],
@@ -145,6 +147,7 @@ async function countContextWrites(
     turn.provider,
     turn.providerSessionId,
     withWrittenPaths(kept, paths),
+    turn.now,
     subagentKey,
   );
 }
@@ -161,7 +164,7 @@ export async function endTurnRuleChecksAtStop(turn: StoppedTurn): Promise<void> 
     "turn_rules_end",
     async () => {
       const { evidenceRoot } = await resolveTerminalRoots(turn.workingDirectory);
-      await endTurnRuleChecks({ ...turn, evidenceRoot, endedBy: "stop", now: new Date() });
+      await endTurnRuleChecks({ ...turn, evidenceRoot, endedBy: "stop" });
     },
   ).catch(() => undefined);
 }

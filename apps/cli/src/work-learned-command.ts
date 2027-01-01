@@ -81,6 +81,7 @@ export async function checkLearnedFirst(
         context.caller.session,
         plan.shown.itemId,
         plan.shown.contentHash,
+        context.now,
       ).catch(() => undefined);
     throw new CommandFailure(plan.code ?? "work_learned_not_kept", refusedFirstText(plan));
   } finally {
@@ -112,6 +113,7 @@ export async function learnedLine(
         context.caller.session,
         kept.shown.itemId,
         kept.shown.contentHash,
+        context.now,
       ).catch(() => undefined);
     return kept.line;
   } finally {

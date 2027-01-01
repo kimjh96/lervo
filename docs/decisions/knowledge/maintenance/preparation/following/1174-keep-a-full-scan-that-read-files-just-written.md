@@ -4,6 +4,7 @@ Status: `accepted`
 Decision date: 2026-12-31
 Amends: [ADR-1163](../1163-follow-the-changes-of-a-kept-scan-in-an-inspection.md) (when a scan is kept, and how many changed files a scan follows)
 Amended by: [ADR-1185](1185-follow-the-files-that-came-and-went-in-a-query.md) (a query follows changed files without a limit)
+Amended by: [ADR-1209](1209-follow-stored-knowledge-that-moved-in-a-query.md) (a query keeps its corpus in the same way)
 Related: [ADR-0990](../0990-prepare-only-what-an-edit-changed.md), [ADR-1169](1169-follow-the-files-that-came-and-went-since-a-kept-scan.md)
 Work record: `pli_ece90cd4b8d3fe807af6ae75`
 
@@ -17,7 +18,7 @@ A full scan is kept whatever its files' stamps say. `packages/repository-knowled
 
 A scan that followed a kept one is stored only once every stamp proves its file, as before. Until then the kept one stays, and the next scan follows it again. An image that has just come shows why: from the kept scan it is a file that came, which is followed whatever it holds (ADR-1169), while from a scan that stored it without a stamp it would be an edit of a file that is no ordinary text, which is not.
 
-The kept corpus of a query still needs every stamp to prove its bytes (`packages/repository-knowledge/src/prepared-corpus.ts`). That a query keeps none until then is a known defect, not an accepted cost: `pli_54eedeaad705d64e4da8e0bd` holds the work that ends it.
+The kept corpus of a query needed every stamp to prove its bytes until [ADR-1209](1209-follow-stored-knowledge-that-moved-in-a-query.md) gave it the same rule.
 
 ### Many changed files
 
@@ -60,5 +61,4 @@ The time in an installed release is unknown.
 
 - `packages/repository-knowledge/test/scan-following-changes.test.ts` scans in full just after an edit, and checks that the next scan reads that file again and no other group is made, that an edit of the same size is seen, and that a later scan no longer reads it. It also checks both sides of the limit, with edited files and files that came. Each scan is compared with one that reads every file.
 - `packages/repository-knowledge/test/scan-following-paths.test.ts` adds an image, an oversized text, a file with a secret's name, a skill's binary file, and a generated page just before a scan, and checks that the next four scans follow.
-- `packages/repository-knowledge/test/prepared-corpus.test.ts` checks that a query keeps no corpus while a file that only its scan reads may still change.
-- Six planted faults each fail one of these tests. The first run missed one of them, a corpus kept too early, and the query's test was added for it. The sixth stores a followed scan with a file whose stamp proves nothing. A reviewer measured what that cost: 1,630 to 1,918 ms of CPU time for the second scan after a new image, against 572 to 589 before.
+- Six planted faults each fail one of these tests. The first run missed one of them, a corpus kept too early, and a test of the query was added for it, which ADR-1209 replaced. The sixth stores a followed scan with a file whose stamp proves nothing. A reviewer measured what that cost: 1,630 to 1,918 ms of CPU time for the second scan after a new image, against 572 to 589 before.

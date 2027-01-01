@@ -18,6 +18,7 @@ import {
   type RepositorySource,
   type RepositorySourceUnitIdentity,
 } from "./types.js";
+import { ownerRulesInStore } from "./owner-rule-home.js";
 
 const HASH = /^sha256:[a-f0-9]{64}$/;
 
@@ -213,7 +214,7 @@ export async function createKnowledgeInstructionBootstrapPlan(input: {
   }
   const content = appendBlock(
     claude.content,
-    routeBlock(scan.sources, policy.knowledge?.authority === "store"),
+    routeBlock(scan.sources, await ownerRulesInStore(root, policy)),
   );
   const canonicalHash = sha256(content);
   const operationId = stableId("kinstbootop", {

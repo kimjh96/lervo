@@ -329,6 +329,7 @@ export async function deliverPromptMemory(input: {
         input.provider,
         input.providerSessionId,
         { ...current, delivered: { ...current.delivered, ...recalled.deliveredText } },
+        input.now,
       );
     };
     if (input.holdMark === undefined) await mark();

@@ -25,6 +25,7 @@ const calls = vi.hoisted(() => ({
   })),
   complete: vi.fn(async (_input: unknown) => ({ state: "current" })),
   waiting: vi.fn(async (_input: unknown) => ({ state: "attention_required" })),
+  declined: vi.fn(async (_root: string, _plan: unknown): Promise<string[]> => []),
   preflight: vi.fn(async (_root: string, _paths: readonly string[]): Promise<unknown> => null),
 }));
 vi.mock("@lervo/repository-knowledge", async (importOriginal) => ({
@@ -81,6 +82,7 @@ vi.mock("../src/delegation.js", async (importOriginal) => ({
 }));
 vi.mock("../src/document-deferral-health.js", () => ({ observeDocumentDeferrals: calls.observe }));
 vi.mock("../src/lifecycle-plan-review.js", () => ({ reviewLifecyclePlan: calls.review }));
+vi.mock("../src/lifecycle-plan-declined.js", () => ({ declinedPlanPaths: calls.declined }));
 vi.mock("../src/workforce.js", () => ({
   withConvergenceAssignment: async (input: { run(authority: unknown): Promise<unknown> }) => {
     calls.assignment(input);
@@ -224,6 +226,27 @@ it("parks a plan that rewrites user documents outside the delegated roots (AGENT
     recorded: { state: "current" },
   });
   expect(calls.apply).toHaveBeenCalledOnce();
+});
+
+it("assesses past a plan an agent declined, and does not write it again (ADR-1213)", async () => {
+  calls.declined.mockResolvedValueOnce(["AGENTS.md"]);
+  expect(await prepareConvergenceLifecycle(context, state, () => {})).toMatchObject({
+    assess: {
+      stageData: {
+        parkedSources: [
+          { stage: "lifecycle", path: "repository_layout", reason: "proposal_declined" },
+        ],
+      },
+    },
+  });
+  expect(calls.review).not.toHaveBeenCalled();
+  expect(calls.apply).not.toHaveBeenCalled();
+});
+
+it("says that an applied plan left the assessment itself to do (ADR-1213)", async () => {
+  expect(await prepareConvergenceLifecycle(context, state, () => {})).toEqual({
+    recorded: { state: "current", madeReady: true },
+  });
 });
 
 it("keeps the assessment progress of the obligation when it parks a plan on the way (ADR-1015)", async () => {

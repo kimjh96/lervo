@@ -1,4 +1,4 @@
-import { appendFile, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { appendFile, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -20,6 +20,7 @@ import {
 import { LINE_CHECK_BYTES, lineWordsSince } from "../src/rule-line-words.js";
 
 import { carriedLines, ownLine } from "./carried-transcript-fixture.js";
+import { SESSION_RECORDS, sessionRows } from "./session-record-fixture.js";
 import {
   assistant,
   englishJudge,
@@ -258,17 +259,14 @@ describe("a tool call's line check of owner rules (ADR-0854)", () => {
   it("writes nothing for a stretch with no message of the agent, and judges the words after it once", async () => {
     const { root, path } = await transcript([prompt("p1"), assistant("m1", "이제 봐요.")]);
     await checkRuleLine(input(root, path), ports().ports);
-    const directory = resolve(root, ".lervo/state/knowledge/send-backs");
-    const [name] = await readdir(directory);
-    const kept = await stat(resolve(directory, name!));
+    const kept = sessionRows(root, SESSION_RECORDS.sendBacks);
     const quiet = ports();
     for (let call = 0; call < 3; call += 1) {
       await appendFile(path, `${toolUse}\n`);
       expect(await checkRuleLine(input(root, path), quiet.ports)).toBe("quiet");
     }
     expect(quiet.opened).toEqual([]);
-    const still = await stat(resolve(directory, name!));
-    expect([still.ino, still.mtimeMs]).toEqual([kept.ino, kept.mtimeMs]);
+    expect(sessionRows(root, SESSION_RECORDS.sendBacks)).toEqual(kept);
 
     await appendFile(path, `${assistant("m2", "Now the diffs.")}\n${toolUse}\n`);
     const spoken = ports();

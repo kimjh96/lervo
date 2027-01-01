@@ -137,6 +137,11 @@ export interface RuleComplianceUncheckedAttentionItemV1 extends OperatingAttenti
   sendBacksUnattributed: number | null;
   /** Session send-back records that could not be read; null when none could be listed. */
   sendBackRecordsUnreadable: number | null;
+  /**
+   * The send-back database when it is no usable one: until that is put right no session of the
+   * project is sent anything back at a tool call. Null otherwise, also when it is only unknown.
+   */
+  sendBackStoreUnusable: string | null;
   /** Whether a bound may have dropped send-backs of the last day; null when unknown. */
   sendBacksMayBeCut: boolean | null;
   oldestAt: string;

@@ -210,6 +210,7 @@ async function storePreparation(input: {
           corpus: fresh.corpus,
           entries: fresh.witnessed,
           scanned: fresh.scanned,
+          askedPaths: fresh.askedPaths,
           fingerprint: fresh.fingerprint,
           reads: fresh.reads,
           evidence: fresh.evidence,

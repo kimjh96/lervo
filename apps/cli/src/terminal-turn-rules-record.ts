@@ -215,6 +215,7 @@ async function endSubagentTurns(input: {
   provider: TerminalIntegrationProvider;
   providerSessionId: string;
   reset: boolean;
+  now: Date;
 }): Promise<number> {
   const { evidenceRoot, provider, providerSessionId } = input;
   let uncounted = 0;
@@ -230,6 +231,7 @@ async function endSubagentTurns(input: {
         provider,
         providerSessionId,
         ended.next,
+        input.now,
         key,
       );
   }
@@ -269,6 +271,7 @@ export async function startPromptTurn(input: {
     input.provider,
     input.providerSessionId,
     input.reset ? emptiedKnowledgeSession(next, input.now) : next,
+    input.now,
   );
 }
 

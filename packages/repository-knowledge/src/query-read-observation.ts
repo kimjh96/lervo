@@ -4,7 +4,7 @@ import { dirname, resolve } from "node:path";
 
 import { lervoRelativePaths } from "@lervo/project";
 
-import { fileStamp, fileStampRacy } from "./file-stamp.js";
+import { fileStamp, fileStampRacy, UNVOUCHED_STAMP } from "./file-stamp.js";
 import { isIgnorableFilesystemMetadata } from "./filesystem-metadata.js";
 import { listingDigest } from "./scan-fingerprint.js";
 import { safePublicationPath } from "./repository-publication-files.js";
@@ -27,18 +27,25 @@ const ABSENT = "absent";
 export interface KnowledgeReadObservation {
   /** Absolute path and listing digest, or `absent`. */
   directories: [string, string][];
-  /** Absolute path and file stamp, or `absent`. */
-  files: [string, string][];
   /**
-   * False when a stamp cannot vouch for its bytes because they changed too recently, or when an
-   * entry could not be observed. Such an observation is never recorded for reuse.
+   * Absolute path and file stamp, or `absent`. A file that changed too recently for its stamp to
+   * vouch for its bytes has the stamp of no file, so it is always read again.
    */
-  exact: boolean;
+  files: [string, string][];
+  /** False when an entry could not be observed. Such an observation is never recorded for reuse. */
+  complete: boolean;
+}
+
+/** A recorded observation that still holds, as the next witness records it. */
+export function heldObservation(
+  recorded: Pick<KnowledgeReadObservation, "directories" | "files">,
+): KnowledgeReadObservation {
+  return { ...recorded, complete: true };
 }
 
 /** What a prepared corpus was read from beyond the repository walk. */
 export interface PreparedCorpusReads {
-  /** The stored knowledge; a corpus is prepared again in full once any of it moved. */
+  /** The stored knowledge, which decides every judgment: once any of it moved, all are made again. */
   stored: KnowledgeReadObservation;
   /** The publications the walk did not reach, which can be read again by themselves. */
   publications: KnowledgeReadObservation;
@@ -49,7 +56,7 @@ interface Collected {
   files: Map<string, string>;
   /** Files whose stamp was taken too soon after their last change to vouch for their bytes. */
   racy: Set<string>;
-  exact: boolean;
+  complete: boolean;
 }
 
 function missing(error: unknown): boolean {
@@ -93,10 +100,7 @@ async function everyObservation(observations: readonly Promise<void>[]): Promise
 async function recordFile(collected: Collected, absolute: string, now: () => number) {
   const observedAtMilliseconds = now();
   const found = await stats(absolute);
-  if (found !== null && fileStampRacy(found, observedAtMilliseconds)) {
-    collected.exact = false;
-    collected.racy.add(absolute);
-  }
+  if (found !== null && fileStampRacy(found, observedAtMilliseconds)) collected.racy.add(absolute);
   collected.files.set(absolute, found === null ? ABSENT : fileStamp(found));
 }
 
@@ -124,7 +128,7 @@ async function observeTree(
 /**
  * Records what a knowledge query reads outside the repository walk, each part before the query
  * reads it, so that a later write is never hidden behind an observation taken after it. An entry
- * that cannot be observed makes the record inexact instead of failing the query; the query's own
+ * that cannot be observed makes the record incomplete instead of failing the query; the query's own
  * reads report what failed.
  */
 export class QueryReadRecorder {
@@ -132,7 +136,7 @@ export class QueryReadRecorder {
     directories: new Map(),
     files: new Map(),
     racy: new Set(),
-    exact: true,
+    complete: true,
   };
 
   constructor(
@@ -186,8 +190,11 @@ export class QueryReadRecorder {
       [...values].sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0));
     return {
       directories: ordered(this.collected.directories),
-      files: ordered(this.collected.files),
-      exact: this.collected.exact,
+      files: ordered(this.collected.files).map(([absolute, stamp]) => [
+        absolute,
+        this.collected.racy.has(absolute) ? UNVOUCHED_STAMP : stamp,
+      ]),
+      complete: this.collected.complete,
     };
   }
 
@@ -212,7 +219,7 @@ export class QueryReadRecorder {
       await observe();
     } catch {
       if (signal?.aborted === true) throw signal.reason;
-      this.collected.exact = false;
+      this.collected.complete = false;
     }
   }
 }
