@@ -6,6 +6,7 @@ Amends: [ADR-0499](0499-reuse-content-bound-knowledge-preparation-projections.md
 Amended by: [ADR-0829](preparation/0829-reuse-an-unchanged-files-reading-across-query-processes.md), [ADR-0988](preparation/0988-search-a-stored-inverted-index.md)
 Amended by: [ADR-0831](preparation/0831-store-query-preparation-caches-as-keyed-shards.md) (a stopped preparation keeps the readings its scan finished)
 Amended by: [ADR-0843](preparation/0843-recall-a-keyed-sources-checked-projection-when-building-the-lexical-index.md) (the field analysis build and what a recalled source skips)
+Amended by: [ADR-1163](preparation/1163-follow-the-changes-of-a-kept-scan-in-an-inspection.md) (an inspection reads and hashes only the files that changed)
 
 ## Context
 
