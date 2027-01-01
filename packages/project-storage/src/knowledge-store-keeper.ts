@@ -27,8 +27,11 @@ export interface KnowledgeStoreKeeper {
 
 interface KeptStore {
   readonly storage: Promise<KnowledgeStoreStorage>;
-  /** The database file that is open, which another one may replace at the same path. */
-  readonly file: Promise<string | null>;
+  /**
+   * The database file that stood at the path before it was opened. One that took its place since,
+   * also while it was being opened, is another, and the next use opens that one.
+   */
+  readonly file: string | null;
   uses: number;
   /** Closed at the end of its last use. */
   retired: boolean;
@@ -79,13 +82,16 @@ export function keepKnowledgeStores(
     store.retired = true;
     await closeUnused(store);
   };
-  const start = (location: KnowledgeStoreLocation, busyTimeoutMs?: number): KeptStore => {
-    const storage = open(location, busyTimeoutMs === undefined ? {} : { busyTimeoutMs });
-    const file = storage.then(() => databaseFile(location.directory));
-    // Both are awaited by the use that started them.
-    file.catch(() => undefined);
-    return { storage, file, uses: 0, retired: false };
-  };
+  const start = (
+    location: KnowledgeStoreLocation,
+    file: string | null,
+    busyTimeoutMs?: number,
+  ): KeptStore => ({
+    storage: open(location, busyTimeoutMs === undefined ? {} : { busyTimeoutMs }),
+    file,
+    uses: 0,
+    retired: false,
+  });
 
   return {
     async open(repositoryRoot, options = {}) {
@@ -97,8 +103,7 @@ export function keepKnowledgeStores(
       ]);
       const current = await databaseFile(location.directory);
       const held = kept.get(key);
-      if (held !== undefined && (await held.file.catch(() => null)) !== current)
-        await retire(key, held);
+      if (held !== undefined && held.file !== current) await retire(key, held);
       let store = kept.get(key);
       if (store === undefined) {
         for (const [oldest, each] of kept) {
@@ -106,7 +111,7 @@ export function keepKnowledgeStores(
           await retire(oldest, each);
         }
         // Another use may have opened it while the oldest closed.
-        store = kept.get(key) ?? start(location, options.busyTimeoutMs);
+        store = kept.get(key) ?? start(location, current, options.busyTimeoutMs);
       }
       kept.delete(key);
       if (closed) store.retired = true;
@@ -123,7 +128,6 @@ export function keepKnowledgeStores(
       let storage;
       try {
         storage = await use.storage;
-        await use.file;
       } catch (error) {
         if (kept.get(key) === use) kept.delete(key);
         throw error;

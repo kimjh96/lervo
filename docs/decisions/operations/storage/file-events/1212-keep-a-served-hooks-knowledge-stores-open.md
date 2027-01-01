@@ -14,7 +14,7 @@ In 480 seconds of samples of the installed 0.111.12 on 2027-01-01, the knowledge
 ## Decision
 
 1. **Each process that serves hooks keeps the knowledge stores it opens** (`packages/project-storage/src/knowledge-store-keeper.ts`), until it exits. A caller still opens and closes; closing ends its use and leaves the store open.
-2. **What is kept is never older than what an open would find.** Each use asks the checkout again which store it has and which event schema it writes, and looks whether the database at that path is still the file that is open. Another file, or none, is opened anew. The old one closes when its last use ends.
+2. **What is kept is never older than what an open would find.** Each use asks the checkout again which store it has and which event schema it writes, and looks whether the database at that path is still the file that is open. Another file, or none, is opened anew. The old one closes when its last use ends. The file is the one that stood there before the open began: one that took its place during the open is told apart by the next use, where a look after the open would take the new file for the open one and every later event would go to the file that is gone.
 3. **Callers that wait differently for the write lock share no connection**, because that wait belongs to the connection. A tool hook keeps its shorter wait.
 4. **At most eight stores stay open** in a process. One more closes the store whose last use is the longest ago. No timer closes one.
 5. **The keeper reaches a hook through the run that serves it** (`apps/cli/src/terminal-kept-knowledge-stores.ts`), not through a global of the process. A hook in a process of its own has no keeper and opens and closes its store as before.
@@ -41,11 +41,13 @@ One script stored an event 20 times in a real store, 0.2 seconds apart, with two
 - A process that serves hooks holds up to eight stores open: their files, SQLite's page cache, and one descriptor for each subscriber.
 - A kept connection does not delay the store's checkpoints: no transaction stays open between two uses.
 - A subscriber that reads its FIFO with no writing end of its own would see no end of file while a kept writer lives. Lervo's subscribers open theirs for reading and writing, so they never saw one.
+- A store that its first use creates is opened once more by the next one.
+- **Limit:** in an event database of format 4, each open also opens and closes the database file to protect it, which lets go of the locks that the same process holds through a kept connection ([ADR-0986](../0986-hold-a-file-lock-through-one-handle-and-the-workforce-lock-in-the-kernel.md)). The knowledge store has format 3. Moving it to format 4 has to settle this first.
 - **Not reached by this decision alone.** The estimate after it is 3.21 rounds a second, or 2.74 by the other way of counting, and both assume the writes of sent-back calls and delivery state are fewer, which they are not yet.
 - **Unknown:** the rounds of an installed day, which `pli_c5218330` counts, and what the kept stores change in the hook times, which `pli_a7d83800` counts.
 
 ## Verification
 
-- `packages/project-storage/test/knowledge-store-keeper.test.ts`: uses share one store, also at once; a replaced or removed database is opened anew; a store in use closes only after its last use; directory, schema, and wait are told apart; the ninth store closes the one unused the longest; a failed open is not kept.
+- `packages/project-storage/test/knowledge-store-keeper.test.ts`: uses share one store, also at once; a replaced or removed database is opened anew, also one replaced while it was being opened; a store in use closes only after its last use; directory, schema, and wait are told apart; the ninth store closes the one unused the longest; a failed open is not kept.
 - `packages/event-store-sqlite/test/change-channel-ping-writers.test.ts`: one ping a commit through the end opened first; another FIFO in its place is reached; the FIFO of a subscriber that went is removed; the ends close with the store.
 - `apps/cli/test/terminal-kept-knowledge-stores.test.ts`: the server and a lane open every store of a hook through their own keeper, also after the hook waited; a hook in its own process does not. `apps/cli/test/terminal-context-serve-warming.test.ts` runs the server's hooks with a keeper.
