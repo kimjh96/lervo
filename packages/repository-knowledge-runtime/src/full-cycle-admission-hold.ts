@@ -2,7 +2,12 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import { isSqliteLockContention } from "@lervo/sqlite-connection";
 
-import { update, wakeWaiters, writeHolderStep } from "./full-cycle-admission-queue.js";
+import {
+  releaseHolder,
+  update,
+  wakeWaiters,
+  writeHolderStep,
+} from "./full-cycle-admission-queue.js";
 import { identifiedFailure, type FullCycleStep } from "./full-cycle-admission-store.js";
 
 /** A holder renews this often, or ten times per lease when its lease is shorter. */
@@ -105,7 +110,7 @@ export function holdFullCycleAdmission(input: {
           : Math.min(expiresAt, Date.now() + input.releaseContentionWaitMilliseconds);
       for (;;) {
         try {
-          await update(directory, "DELETE FROM holder WHERE slot=1 AND nonce=?", nonce);
+          await releaseHolder(directory, nonce, Date.now());
           input.onEnd();
           // ADR-0602: the next waiter learns of the release at once, not on a poll.
           await wakeWaiters(directory, nonce).catch(() => undefined);

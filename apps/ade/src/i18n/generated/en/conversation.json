@@ -758,12 +758,6 @@
       "value": "An agent"
     }
   ],
-  "conversation.opening": [
-    {
-      "type": 0,
-      "value": "Opening the conversation"
-    }
-  ],
   "conversation.origin.conversation": [
     {
       "type": 0,

@@ -1,3 +1,4 @@
+import { inOneOrder } from "@lervo/name-order-contract";
 import {
   documentFreshnessCrossCheckRetryAt,
   type DocumentFreshnessCandidateV1,
@@ -103,7 +104,7 @@ export function freshnessCrossChecksDue(
   const ordered = [...candidates].sort(
     (left, right) =>
       Number(freshnessCrossCheckPending(right)) - Number(freshnessCrossCheckPending(left)) ||
-      left.createdAt.localeCompare(right.createdAt),
+      inOneOrder(left.createdAt, right.createdAt),
   );
   const due = new Set<string>();
   let dailyRemaining = day.dailyRemaining;

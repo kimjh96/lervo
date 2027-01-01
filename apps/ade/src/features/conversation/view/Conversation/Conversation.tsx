@@ -1,5 +1,4 @@
-import { type ReactNode, useContext, useLayoutEffect, useRef } from "react";
-import { Arriving } from "@lervo/ui";
+import { type ReactNode, useLayoutEffect, useRef } from "react";
 
 import styles from "./Conversation.module.css";
 import { Questions } from "../questions-context";
@@ -87,7 +86,7 @@ export function Conversation(props: {
     failureHeight: earlierHeight,
     dock,
     continues: props.continues === true,
-    arriving: useContext(Arriving),
+    opening,
     writes,
     judged,
     stands: room.stands,
@@ -123,6 +122,7 @@ export function Conversation(props: {
         <div
           ref={scroller}
           className={styles.scroller}
+          {...list.arrival}
           data-live={live ? "true" : undefined}
           role="log"
           aria-live="polite"

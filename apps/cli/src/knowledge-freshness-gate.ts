@@ -15,6 +15,7 @@ import {
   type DocumentFreshnessMergeSides,
 } from "@lervo/repository-knowledge";
 
+import { commitPathsFailure } from "./commit-paths-failure.js";
 import { inspectKnowledgeGitHooks } from "./knowledge-git-hooks.js";
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
 import { TERMINAL_HOOK_LIMITS } from "./terminal-hook-limits.js";
@@ -219,20 +220,21 @@ export async function freshnessNoticeAtCommit(input: {
     };
     const [change, startRevision] = await Promise.all([
       listing <= 0
-        ? null
+        ? ({ reasonCode: "deadline_exceeded" } as const)
         : commitChange(
             executionRoot,
             scope,
             (input.listPaths ?? commitPaths)(executionRoot, scope, listing),
             listing,
-          ).catch(() => null),
+          ).catch(commitPathsFailure),
       readStart().catch(() => undefined),
     ]);
+    const listed = "paths" in change ? change : null;
     const checked = await checkDocumentFreshnessAtCommit({
       root: executionRoot,
       stateRoot: evidenceRoot,
-      stagedPaths: change?.paths ?? null,
-      merge: change?.merge,
+      stagedPaths: "paths" in change ? change.paths : change,
+      merge: listed?.merge,
       startRevision,
       now: input.now,
       deadlineMs: Math.min(DOCUMENT_FRESHNESS_COMMIT_GATE_MS, left()),
@@ -242,7 +244,7 @@ export async function freshnessNoticeAtCommit(input: {
     return [
       ...(scope === "staged" ? [] : [DOCUMENT_FRESHNESS_ANY_CHANGE_CHECKED]),
       checked.notice,
-      ...(change?.unread === undefined ? [] : [documentFreshnessUnreadMergeNotice(change.unread)]),
+      ...(listed?.unread === undefined ? [] : [documentFreshnessUnreadMergeNotice(listed.unread)]),
     ].join("\n");
   } catch {
     return documentFreshnessUncheckedNotice("this commit", "store_unavailable");

@@ -221,22 +221,25 @@ async function inspectAndRecord(
   if (cached !== null) return { entry: cached, recording: "recorded" };
   const reading = await inspectionScan(input).catch(() => undefined);
   const preparedScan = reading?.scan;
-  const [structuralIssues, validationIssues] = await inspectionHistory(input, (stalenessGit) => {
-    const documentFacts = reading?.documentFacts;
-    const preparedConcepts = reading?.preparedConcepts;
-    const inspected = { root, preparedScan, preparedConcepts };
-    return Promise.all([
-      inspectStructuralLifecycle({
-        ...inspected,
-        documentFacts,
-        generations: reading?.generations,
-      }),
-      inspectValidationLifecycle({
-        ...inspected,
-        ...{ stalenessGit, documentFacts, keepReadings },
-      }),
-    ]);
-  });
+  const [structuralIssues, { holdsUntil, ...validationIssues }] = await inspectionHistory(
+    input,
+    (stalenessGit) => {
+      const documentFacts = reading?.documentFacts;
+      const preparedConcepts = reading?.preparedConcepts;
+      const inspected = { root, preparedScan, preparedConcepts };
+      return Promise.all([
+        inspectStructuralLifecycle({
+          ...inspected,
+          documentFacts,
+          generations: reading?.generations,
+        }),
+        inspectValidationLifecycle({
+          ...inspected,
+          ...{ stalenessGit, documentFacts, keepReadings },
+        }),
+      ]);
+    },
+  );
   const issues = [...structuralIssues.issues, ...validationIssues.issues];
   const advisories = [...structuralIssues.advisories, ...validationIssues.advisories];
   const entry = { issues, advisories };
@@ -245,7 +248,7 @@ async function inspectAndRecord(
     const complete =
       preparedScan !== undefined &&
       !issues.some((issue) => TRANSIENT_INSPECTION_FAILURES.has(issue.code));
-    recording = complete ? await store({ ...recordedFor, ...entry }) : "not_recorded";
+    recording = complete ? await store({ ...recordedFor, ...entry, holdsUntil }) : "not_recorded";
   }
   return { entry, recording };
 }

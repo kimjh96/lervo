@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { resolveProjectPaths } from "@lervo/project";
 import { localProcessAlive, type LocalProcessIdentity } from "@lervo/project-storage";
 
-import { hostProcessStartedAt } from "./check-slot-host.js";
+import { hostProcessesStartedAt } from "./check-slot-host.js";
 import { exitPath, readJson, runnerPath, type HandedRunExit } from "./work-wait-run-files.js";
 
 export {
@@ -100,23 +100,36 @@ function startedAsRunner(started: string, runner: RunnerRecord): boolean {
   return Date.parse(started) <= Date.parse(runner.startedAt) + START_ROUNDING_MS;
 }
 
+/** Whether a runner is alive, null when this host cannot tell, and its number. */
+interface RunnerLife {
+  readonly alive: boolean | null;
+  readonly pid: number | null;
+}
+
 /**
- * Whether the runner that wrote `runner.json` is alive: its number runs on this boot, and the
- * process of that number started when the runner did, so a reused number reads as gone.
- * False without the file: a wait starts only after its runner wrote it. Null when this host cannot
- * tell.
+ * Whether the runner that wrote each directory's `runner.json` is alive: its number runs on this
+ * boot, and the process of that number started when the runner did, so a reused number reads as
+ * gone. False without the file: a wait starts only after its runner wrote it. Null when this host
+ * cannot tell. The starts are asked of `ps` once for all of them (pli_51f7663a).
  */
-async function runnerAlive(
-  directory: string,
-): Promise<{ alive: boolean | null; pid: number | null }> {
-  const runner = await readJson<RunnerRecord>(runnerPath(directory));
-  if (runner?.identity === undefined) return { alive: false, pid: null };
-  const { pid } = runner.identity;
-  const alive = localProcessAlive(runner.identity);
-  if (alive !== true) return { alive, pid };
-  const started = hostProcessStartedAt(pid);
-  if (started === null) return { alive: null, pid };
-  return { alive: startedAsRunner(started, runner), pid };
+async function runnersAlive(directories: readonly string[]): Promise<RunnerLife[]> {
+  const found = await Promise.all(
+    directories.map(async (directory) => {
+      const runner = await readJson<RunnerRecord>(runnerPath(directory));
+      if (runner?.identity === undefined) return null;
+      return { runner, pid: runner.identity.pid, alive: localProcessAlive(runner.identity) };
+    }),
+  );
+  const starts = await hostProcessesStartedAt(
+    found.flatMap((one) => (one?.alive === true ? [one.pid] : [])),
+  );
+  return found.map((one) => {
+    if (one === null) return { alive: false, pid: null };
+    const { runner, pid, alive } = one;
+    if (alive !== true) return { alive, pid };
+    const started = starts.get(pid);
+    return { alive: started === undefined ? null : startedAsRunner(started, runner), pid };
+  });
 }
 
 async function exitOf(directory: string): Promise<HandedRunExit | null> {
@@ -124,21 +137,36 @@ async function exitOf(directory: string): Promise<HandedRunExit | null> {
   return isExit(exit) ? exit : null;
 }
 
-/**
- * What a run wait's runner left. The exit is read before the runner, and once more after a runner
- * found gone, so a runner that wrote its exit and then ended is never read as lost.
- */
-export async function readHandedRun(
+/** How the program of a run wait ended, as its file says now; null while it says nothing. */
+export const readHandedRunExit = (
   root: string,
-  itemId: string,
-  since: string,
-): Promise<HandedRunReading> {
-  const directory = handedWaitDirectory(root, itemId, since);
-  const exit = await exitOf(directory);
-  if (exit !== null) return { exit, alive: false };
-  const { alive } = await runnerAlive(directory);
-  if (alive !== false) return { exit: null, alive };
-  return { exit: await exitOf(directory), alive: false };
+  { itemId, since }: HandedRunWait,
+): Promise<HandedRunExit | null> => exitOf(handedWaitDirectory(root, itemId, since));
+
+/** A run wait as the records hold it: its record and when it began. */
+export interface HandedRunWait {
+  readonly itemId: string;
+  readonly since: string;
+}
+
+/**
+ * What the runners of a repository's run waits left, in the order of `waits`. An exit is read before
+ * its runner, so one written since then is not in the answer: who takes a missing exit for a lost
+ * end reads it again first ({@link readHandedRunExit}).
+ */
+export async function readHandedRuns(
+  root: string,
+  waits: readonly HandedRunWait[],
+): Promise<HandedRunReading[]> {
+  const directories = waits.map(({ itemId, since }) => handedWaitDirectory(root, itemId, since));
+  const exits = await Promise.all(directories.map(exitOf));
+  const open = directories.filter((_, index) => exits[index] === null);
+  const lives = await runnersAlive(open);
+  const alive = new Map(open.map((directory, index) => [directory, lives[index]!.alive]));
+  return directories.map((directory, index) => {
+    const exit = exits[index]!;
+    return exit === null ? { exit, alive: alive.get(directory)! } : { exit, alive: false };
+  });
 }
 
 /** A run wait's directory on this host: its record and when its wait began. */
@@ -175,7 +203,7 @@ export async function stopHandedRunner(
 ): Promise<HandedRunnerStop> {
   const directory = join(waitsDirectory(root), `${files.itemId}-${files.sinceMs}`);
   if ((await exitOf(directory)) !== null) return "ended";
-  const { alive, pid } = await runnerAlive(directory);
+  const { alive, pid } = (await runnersAlive([directory]))[0]!;
   if (alive !== true || pid === null) return "not_signalled";
   try {
     process.kill(pid, "SIGTERM");

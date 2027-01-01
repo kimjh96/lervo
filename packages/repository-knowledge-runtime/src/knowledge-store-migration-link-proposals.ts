@@ -1,6 +1,7 @@
 // pli_b0304b57: links in the owner's own documents to files a local store migration moved. Lervo
 // never rewrites them (invariant 5): it stores one proposal per document, and the owner's list
 // shows those still waiting as one item.
+import { inOneOrder } from "@lervo/name-order-contract";
 import {
   canonicalJson,
   rewriteKnowledgeLinks,
@@ -130,7 +131,7 @@ export async function waitingLinkProposals(
   const linked = new Set(plan.inboundLinks.map((link) => link.document));
   const waiting = proposals
     .filter((proposal) => proposal.pending && linked.has(proposal.path))
-    .sort((left, right) => left.storedAt.localeCompare(right.storedAt));
+    .sort((left, right) => inOneOrder(left.storedAt, right.storedAt));
   if (waiting.length === 0) return null;
   return {
     planId: plan.planId,

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_21a900eaae97bc473aeb4509"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "The record of view moves tells how long the page was held before a move, and no longer writes down rows that land between a frame and its reading."

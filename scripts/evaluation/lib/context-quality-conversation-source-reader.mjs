@@ -2,6 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { lstat, readFile, readdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { createHash } from "node:crypto";
+import { inOneOrder } from "../../../packages/name-order-contract/src/index.mjs";
 import {
   conversationSourceLimits,
   createConversationSourceReport,
@@ -21,7 +22,7 @@ async function ownerBuild(root) {
   }
   for (const name of ["project", "conversation-contract", "schemas", "event-contract", "cas"])
     await visit(resolve(root, "packages", name, "dist"));
-  entries.sort((a, b) => a[0].localeCompare(b[0]));
+  entries.sort((a, b) => inOneOrder(a[0], b[0]));
   return { fileCount: entries.length, digest: ownerDigest(JSON.stringify(entries)) };
 }
 

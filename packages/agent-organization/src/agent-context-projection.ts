@@ -1,3 +1,5 @@
+import { inOneOrder } from "@lervo/name-order-contract";
+
 import { agentContextEvent } from "./agent-context-event-validation.js";
 import { conversationNoteAttested } from "./agent-context-note.js";
 import {
@@ -251,7 +253,7 @@ export function projectAgentContext(input: {
     readOnly: agent.status === "retired",
     entries: entries
       .filter((entry) => entry.agentId === input.agentId)
-      .sort((left, right) => left.contextEntryId.localeCompare(right.contextEntryId)),
+      .sort((left, right) => inOneOrder(left.contextEntryId, right.contextEntryId)),
     inheritedEntries: entries
       .filter((entry) =>
         handoffs.some(
@@ -260,13 +262,13 @@ export function projectAgentContext(input: {
             handoff.contextEntryIds.includes(entry.contextEntryId),
         ),
       )
-      .sort((left, right) => left.contextEntryId.localeCompare(right.contextEntryId)),
+      .sort((left, right) => inOneOrder(left.contextEntryId, right.contextEntryId)),
     incomingHandoffs: handoffs
       .filter((handoff) => handoff.toAgentId === input.agentId)
-      .sort((left, right) => left.contextHandoffId.localeCompare(right.contextHandoffId)),
+      .sort((left, right) => inOneOrder(left.contextHandoffId, right.contextHandoffId)),
     outgoingHandoffs: handoffs
       .filter((handoff) => handoff.fromAgentId === input.agentId)
-      .sort((left, right) => left.contextHandoffId.localeCompare(right.contextHandoffId)),
+      .sort((left, right) => inOneOrder(left.contextHandoffId, right.contextHandoffId)),
     lastSequence: input.observedThroughSeq ?? lastSequence,
   };
 }

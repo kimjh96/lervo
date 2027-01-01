@@ -1,5 +1,6 @@
 import { Buffer } from "node:buffer";
 
+import { inOneOrder } from "../../packages/name-order-contract/src/index.mjs";
 import { sha256, valueDigest } from "./linked-evidence-shadow-phase-a-pilot-contract.mjs";
 
 const expectedCaseIds = ["drv8case_status_node_fleet", "drv8case_boundary_user_owned_block"];
@@ -196,7 +197,7 @@ export function createBlindGroundTruthAuditPacket({
       })
       .sort(
         (left, right) =>
-          left.contentHash.localeCompare(right.contentHash) || left.path.localeCompare(right.path),
+          inOneOrder(left.contentHash, right.contentHash) || inOneOrder(left.path, right.path),
       );
     assert(
       candidates.length === contractCase.expectedCandidateCount &&

@@ -13,6 +13,7 @@ Amends: [ADR-0544](../../../repository/source-intake/0544-observe-every-source-a
 Amends: [ADR-0176](../../../../execution/verification/0176-bounded-verification-result-sources.md) (the same for a lint and an inspection)
 Amends: [ADR-0177](../../../../execution/orchestration/0177-bounded-execution-event-sources.md) (the same for a lint and an inspection)
 Related: [ADR-0934](../0934-plan-structural-knowledge-from-the-repository-alone.md)
+Amended by: [ADR-1180](1180-name-all-generated-knowledge-in-a-recorded-lifecycles-moment.md) (a review date that passes and a lost concept file end an entry)
 Work record: `pli_27c6736b718fa04f50780eeb`
 
 ## Context
@@ -60,7 +61,7 @@ The time in an installed release is unknown.
 - `skippedForBudget` and the coverage of a lint describe the repository alone. Evidence used to take a share of the budget: 9,143 of the sources here were skipped, which made a lint report a partial scan.
 - A window that cannot be read, or that breaks its contract, fails a lint only when it is asked.
 - Only claims and relations ask. A concept that a person wrote with an evidence unit as its source reads as stale in a lint, as it already did in a query. None was found in the eight repositories.
-- An entry stays current when a document's review date passes, or when a generated concept file is lost while the manifest that names it stays. An inspection would then answer otherwise. The first changes only advisories. `pli_f56fd03898f9a030e1dfc482` holds both.
+- An entry stayed current when a document's review date passed, and when a generated concept file was lost while the manifest that names it stayed. [ADR-1180](1180-name-all-generated-knowledge-in-a-recorded-lifecycles-moment.md) ends it in both cases.
 - An earlier release does not read an entry of this one. After a rollback the next gate, or the first attention report, inspects once.
 
 ## Failure and privacy

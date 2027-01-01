@@ -46,10 +46,6 @@ function assertObservedSource(
         { context?: { path: string; contentHash: string }[] } | undefined
     )?.context ?? []),
     ...((
-      state.stageData.normalizationReview as
-        { context?: { path: string; contentHash: string }[] } | undefined
-    )?.context ?? []),
-    ...((
       state.stageData.canonicalBatch as
         { context?: { path: string; contentHash: string }[] } | undefined
     )?.context ?? []),

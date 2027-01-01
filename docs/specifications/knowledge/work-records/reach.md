@@ -1,7 +1,7 @@
 # Work that reaches its agent where it works
 
 Status: `planned`
-As of: 2026-12-29
+As of: 2026-12-31
 
 Part of [work records](../work-records.md) ([ADR-0700](../../../decisions/coordination/work-records/0700-call-agents-only-when-work-changes.md)). Work moves only through records, never by reading names or phrases in messages. This page closes two gaps found on 2026-12-03 (Yuna's item pli_98646d07): a change to an agent's record did not reach the conversation where that agent was working, and work that waited for the owner's answer had no record to wait for. It also closes a third, found on 2026-12-04 (pli_293d7c2c): the agent that asked the owner could not take back a question that no longer needed an answer.
 
@@ -184,6 +184,24 @@ Measured on 2026-12-28 from source, over this Mac's 224 kept messages, in three 
 - Test: `packages/repository-knowledge-runtime/test/owner-words-to.test.ts` checks that a kept file is read once, that only new files are read, that a removed or expired one gives no words, and that a file that did not read is read again. `apps/cli/test/work-room-ports.test.ts` checks that the resident's calls share what was read.
 
 - Test: `apps/cli/test/work-room-look-cost.test.ts` holds three calls behind a running turn and checks that the session, the room start, and the offers are read once at each look, and that `pending` and each part's time are counted. It checks a second agent's room start is read apart, and that a read that failed is made again for the next call.
+
+Looks of over 10 seconds went on after that, and for another reason (pli_51f7663a). From 2026-12-30 09Z to 2026-12-31 05Z, 83 of 10,095 looks took that long: `call_conversations_ms` was the largest part of 71, and `settle_ms` of 9. On 2026-12-31 the core of 0.111.8 was sampled from outside for 12 minutes, at a load average of 30 to 46. Its 64 looks of 300 ms or more took 70.6 seconds together. The process used 18 seconds of CPU in them, and its threads waited 54 seconds, summed over them, for a CPU to run on. It read 3 pages back from disk. So each step that goes to a file or a program and back waits for a CPU anew, and a look is as slow as the number of those steps and the load of the Mac make it. Of the 70.6 seconds, `handed_runs` took 27.6 and `call_conversations` 12.9. The longest of these looks took 3.1 seconds. That those of over 10 seconds waited for the same is inferred, not seen.
+
+Two things made more steps than a look needs:
+
+- Each held run wait asked `ps` when its runner had started, one `ps` a wait, and the whole core stood still for each. About 50 waits held in two repositories. A look now asks one `ps` a repository for all of them (`readHandedRuns` in `apps/cli/src/work-wait-files.ts`, `hostProcessesStartedAt` in `apps/cli/src/check-slot-host.ts`, whose answer `apps/cli/src/host-process-start.ts` reads), and the core goes on meanwhile. One `ps` takes 12 ms at the median for 400 processes, and 13 ms for one.
+- Each conversation read its project's team again, 191 of the 223 file calls of one conversation. A look now reads each project's team once and gives it to each load (`apps/cli/src/work-look-contexts.ts`, `apps/cli/src/room-context.ts`), and the next look reads it again. A read that failed is not kept.
+
+Measured on 2026-12-31 from source, over this Mac's records, with the old and the new code in turn, three runs of 12 each, at a load average of 36 to 38:
+
+| Three runs, in ms                 | Before, median | After, median | Before, p95     | After, p95    |
+| --------------------------------- | -------------- | ------------- | --------------- | ------------- |
+| The run waits of two repositories | 392, 355, 326  | 19, 23, 23    | 591, 451, 637   | 60, 68, 64    |
+| 12 conversations of 6 projects    | 252, 387, 470  | 244, 225, 239 | 494, 470, 1,071 | 550, 473, 374 |
+
+Conversations of many projects gain little, since each project's team is still read. The wait for a CPU itself is not changed. Not measured yet in the installed product. What the 9 slow settlings waited for is not known.
+
+- Test: `apps/cli/test/work-look-contexts.test.ts` loads two conversations of a real project and checks that its team is read once, and again after a read that failed. `apps/cli/test/work-wait-runner.test.ts` checks that `ps` is asked once for every live runner and that each wait gets its own answer. `apps/cli/test/check-slot-host.test.ts` checks that the process goes on while `ps` answers.
 
 ### What a turn's end costs
 

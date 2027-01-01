@@ -30,6 +30,8 @@ export function runProviderCliCommand(
       } catch {
         child.kill("SIGKILL");
       }
+      // A child that left for a session of its own outlives the kill, and may hold the output open.
+      child.stdout.destroy();
     };
     const timer = setTimeout(() => {
       forced = "timed_out";

@@ -1,3 +1,4 @@
+import { inOneOrder } from "@lervo/name-order-contract";
 import { openExistingProjectStorage } from "@lervo/project-storage";
 import {
   collectExecutionEventSourcePages,
@@ -30,7 +31,7 @@ export async function collectLocalKnowledgeSources(
         limits: policy.limits,
         anchorRoot: repositoryRoot,
       }).flat(),
-    ].sort((left, right) => left.path.localeCompare(right.path));
+    ].sort((left, right) => inOneOrder(left.path, right.path));
   } finally {
     await storage.close();
   }

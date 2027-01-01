@@ -33,6 +33,7 @@ import {
 } from "./lint-scan.js";
 import { normalizationMayRewrite } from "./normalization-protected-paths.js";
 import { loadRepositoryKnowledgePolicy } from "./policy.js";
+import { withProcessCostScope } from "./process-cost-observation.js";
 import { PreparationCacheStore } from "./preparation-cache-shards.js";
 import { settlingStoppedPreparation } from "./stopped-preparation.js";
 import { repositoryKnowledgePublicationSnapshotId } from "./publication-snapshot.js";
@@ -556,21 +557,23 @@ async function lintRepositoryOnce(
   await lintRepositoryLayout(root, issues, scan);
   const normalization =
     options.preparedNormalization ??
-    (await inspectConfiguredDocumentNormalization({
-      repositoryRoot: root,
-      ...(options.supplementalSources === undefined
-        ? {}
-        : { supplementalSources: options.supplementalSources }),
-      ...(options.preparedScan !== undefined || (await leavesOutRecordedGenerations(root, scan))
-        ? {
-            preparedScan: scan,
-            ...(options.preparedScan === undefined ? { documentFacts: factsOf } : {}),
-          }
-        : {}),
-      ...(options.allowTransactionPlanId === undefined
-        ? {}
-        : { allowTransactionPlanId: options.allowTransactionPlanId }),
-    }));
+    (await withProcessCostScope("normalization", async () =>
+      inspectConfiguredDocumentNormalization({
+        repositoryRoot: root,
+        ...(options.supplementalSources === undefined
+          ? {}
+          : { supplementalSources: options.supplementalSources }),
+        ...(options.preparedScan !== undefined || (await leavesOutRecordedGenerations(root, scan))
+          ? {
+              preparedScan: scan,
+              ...(options.preparedScan === undefined ? { documentFacts: factsOf } : {}),
+            }
+          : {}),
+        ...(options.allowTransactionPlanId === undefined
+          ? {}
+          : { allowTransactionPlanId: options.allowTransactionPlanId }),
+      }),
+    ));
   const rewrite = await inspectRepositoryDocumentRewriters({
     repositoryRoot: root,
     preparedNormalization: normalization,
@@ -631,14 +634,16 @@ async function lintRepositoryOnce(
   });
   issues.push(...drift.issues);
   const unstored = [...unstoredPreparationCaches, ...drift.unstoredPreparationCaches];
-  const checkedConcepts = await lintStoredKnowledge({
-    root,
-    scan,
-    materialized: currentManifest !== undefined,
-    issues,
-    evidence: options.evidence,
-    preparedConcepts: options.preparedConcepts,
-  });
+  const checkedConcepts = await withProcessCostScope("stored_knowledge", () =>
+    lintStoredKnowledge({
+      root,
+      scan,
+      materialized: currentManifest !== undefined,
+      issues,
+      evidence: options.evidence,
+      preparedConcepts: options.preparedConcepts,
+    }),
+  );
   return {
     schemaVersion: 1,
     repositoryRoot: root,

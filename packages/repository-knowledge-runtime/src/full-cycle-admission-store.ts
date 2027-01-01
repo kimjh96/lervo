@@ -79,6 +79,10 @@ export async function database(
     db.exec(
       "CREATE TABLE IF NOT EXISTS holder_step(slot INTEGER PRIMARY KEY CHECK(slot=1),nonce TEXT NOT NULL,step TEXT NOT NULL,since INTEGER NOT NULL)",
     );
+    // ADR-1179: since when nobody holds the slot, for a reader; admission never reads it.
+    db.exec(
+      "CREATE TABLE IF NOT EXISTS slot_free(slot INTEGER PRIMARY KEY CHECK(slot=1),since INTEGER NOT NULL)",
+    );
     return db;
   } catch (error) {
     db.close();

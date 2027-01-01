@@ -2,6 +2,7 @@
 // documents"). Under `store` authority Lervo never writes a repository document; a verified change
 // to one is stored as a proposal that the next pull request touching the document applies. Every
 // writer of proposals, freshness and convergence harvest alike, stores this one shape.
+import { inOneOrder } from "@lervo/name-order-contract";
 import {
   canonicalJson,
   knowledgeProposalItemId,
@@ -115,7 +116,7 @@ export async function readDocumentProposals(
     )
       proposals.push({ ...proposal, itemId: item.itemId, itemContentHash: item.contentHash });
   }
-  return proposals.sort((left, right) => left.itemId.localeCompare(right.itemId));
+  return proposals.sort((left, right) => inOneOrder(left.itemId, right.itemId));
 }
 
 /**

@@ -22,6 +22,7 @@ import {
   readAgentMemoryStepFailures,
   readOwnerTurnStepFailures,
   inspectSetAsidePrivateRecords,
+  knowledgeStoreViewLocation,
 } from "@lervo/repository-knowledge-runtime";
 
 import { readDocumentFreshnessAttention } from "./document-freshness-attention.js";
@@ -206,7 +207,12 @@ async function readStoreUpkeepIssues(
     // pli_dd8c5c87: owners of agents' memory that are not kept, so every read opens every text.
     readAgentMemoryRowsAttention(repositoryRoot),
     // ADR-0838: what queries and lints that were stopped could not keep for the next one.
-    readStoppedPreparationAttention([repositoryRoot, checkoutRoot]),
+    // ADR-1173: the document check keeps its readings in the knowledge store view.
+    readStoppedPreparationAttention([
+      repositoryRoot,
+      checkoutRoot,
+      knowledgeStoreViewLocation(repositoryRoot).viewRoot,
+    ]),
     readUnreadIntegrationAttention(repositoryRoot),
     readLeftAssignmentsAttention(repositoryRoot),
   ]);

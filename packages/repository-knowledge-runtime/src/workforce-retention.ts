@@ -16,6 +16,7 @@ import {
   writerEventSchemaVersion,
   knowledgeConvergenceEventSchemaVersion,
 } from "@lervo/event-contract";
+import { inOneOrder } from "@lervo/name-order-contract";
 import { resolveRepositoryCoordinationHome, type ProjectStorage } from "@lervo/project-storage";
 import {
   canonicalJson,
@@ -147,7 +148,7 @@ async function archiveOldAssignments(
     assignments
       .toSorted(
         (a, b) =>
-          b.updatedAt.localeCompare(a.updatedAt) || a.assignmentId.localeCompare(b.assignmentId),
+          inOneOrder(b.updatedAt, a.updatedAt) || inOneOrder(a.assignmentId, b.assignmentId),
       )
       .slice(0, KEPT_RECENT)
       .map((item) => item.assignmentId),

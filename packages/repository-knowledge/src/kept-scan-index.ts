@@ -8,7 +8,7 @@ import {
   type KeptScanGroup,
   type KeptUnit,
 } from "./kept-scan-group.js";
-import { inOneOrder } from "./one-order.js";
+import { inOneOrder } from "@lervo/name-order-contract";
 import { observedOnlySource } from "./scan-retention.js";
 import type { CitedUnits } from "./scan-unit-lookup.js";
 import { snapshotGroupOf, snapshotIdOfGroups } from "./snapshot-groups.js";
