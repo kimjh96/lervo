@@ -563,6 +563,18 @@
     "defaultMessage": "{count, plural, one {{count} session record is} other {{count} session records are}} older than the count of messages recorded only in the provider''s words; how many came before it is unknown.",
     "description": "Report of rule send-backs: session records an earlier version began, so the messages named in ownerRules.retoldMessages that came before the count are missing from it."
   },
+  "ownerRules.sendBackStore.next": {
+    "defaultMessage": "Restore {path}, or move it aside together with the files of the same name that end in -wal and -shm; Lervo then starts a new one, and what only the old one held is not sent back",
+    "description": "Next step when the one file that keeps what goes back to every session is damaged. path is its absolute path; -wal and -shm are endings of file names."
+  },
+  "ownerRules.sendBackStore.summary": {
+    "defaultMessage": "nothing goes back at a tool call: {path} is not a usable database",
+    "description": "The attention line for that file in one row, after a separator. path as above."
+  },
+  "ownerRules.sendBackStore.unusable": {
+    "defaultMessage": "{path} is not a usable database. Until it is put right, no session of this project is sent a broken owner rule back at a tool call, and how many were sent back is unknown.",
+    "description": "What the attention report says of that file. A fixed code stands before it. path as above."
+  },
   "ownerRules.sendBacks": {
     "defaultMessage": "Rule send-backs (ADR-0854): {total} in {sessions} sessions: {kept} kept after, {brokenAgain} broken again after, {pending} delivered with no judged words since, {undelivered} not delivered: no tool call since, {ruleEnded} not delivered: their rule has ended, {covered}.",
     "description": "First line of the report of rule send-backs: how many there were, then how each ended. covered is the text of ownerRules.promisesCovered."

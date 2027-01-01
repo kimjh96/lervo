@@ -1,6 +1,7 @@
 // The words the turn-judgment reports show people: `lervo knowledge rules violations` and the
 // operating-attention items made from the same record. A failure starts with its code.
 import type { UncheckedCorrectionV1, UncheckedLaterWordsV1 } from "@lervo/application-contract";
+import { messageText } from "@lervo/message-catalog";
 
 const NO_AGENT = "no agent";
 
@@ -35,6 +36,18 @@ function laterWordsSentence(turns: readonly UncheckedLaterWordsV1[], maximumName
 
 export const SEND_BACKS_UNREADABLE =
   " Lervo could not read the send-back records, so how many breaks went back at a tool call is unknown.";
+
+const SEND_BACK_STORE_UNUSABLE = "send_back_store_unusable";
+
+/** ADR-1217: the one file whose damage keeps every session of the project from its send-backs. */
+export function sendBackStoreUnusableText(path: string): string {
+  return ` ${SEND_BACK_STORE_UNUSABLE}: ${messageText("ownerRules.sendBackStore.unusable", { path })}`;
+}
+
+/** The step that puts it right. */
+export function sendBackStoreUnusableNext(path: string): string {
+  return messageText("ownerRules.sendBackStore.next", { path });
+}
 
 /** What the day's send-back records leave out of every agent's count (ADR-0945). */
 export function uncountedSendBacksText(input: {
@@ -87,7 +100,7 @@ export function uncheckedTurnsInstruction(input: {
   corrections: readonly UncheckedCorrectionV1[];
   laterWords: readonly UncheckedLaterWordsV1[];
   maximumNamed: number;
-  /** What `uncountedSendBacksText` or `SEND_BACKS_UNREADABLE` says. */
+  /** What the send-back records leave uncounted, in one of the sentences above. */
   uncounted: string;
 }): string {
   const { unchecked, unjudged, unrecorded, oldestWaitedHours, maximumNamed } = input;

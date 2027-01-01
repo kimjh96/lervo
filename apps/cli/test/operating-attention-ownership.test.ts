@@ -489,6 +489,7 @@ describe("attention authority at consequential effects", () => {
       corrections: [],
       sendBacksUnattributed: 0,
       sendBackRecordsUnreadable: 0,
+      sendBackStoreUnusable: null,
       sendBacksMayBeCut: false,
       oldestAt: healthNow.toISOString(),
       oldestUncheckedAt: healthNow.toISOString(),

@@ -21,6 +21,7 @@ import {
 } from "../src/owner-rule-send-back-summary.js";
 import { ownerRuleViolatedItems } from "../src/owner-rule-violated-attention.js";
 import {
+  ownerRuleTurnStep,
   readOwnerRuleTurnAttention,
   ruleComplianceUncheckedItems,
 } from "../src/turn-judgment-attention.js";
@@ -343,13 +344,29 @@ describe("readOwnerRuleTurnAttention reads the send-back records (ADR-0945)", ()
 
   it("keeps the other items and says unknown when they cannot be read", async () => {
     const root = await repository();
-    await writeFile(
-      resolve(root, SESSION_RECORDS.sendBacks),
-      "not a database, and longer than its header is",
-    );
+    const path = resolve(root, SESSION_RECORDS.sendBacks);
+    await writeFile(path, "not a database, and longer than its header is");
     const items = await readOwnerRuleTurnAttention(root, now);
     expect(violated(items)).toMatchObject({ sentBack: 1, atNextCall: null });
-    expect(unchecked(items)).toMatchObject({ sendBackRecordsUnreadable: null });
+    const found = unchecked(items)!;
+    expect(found).toMatchObject({ sendBackRecordsUnreadable: null, sendBackStoreUnusable: path });
+    // Its damage stops every session's send-backs, so the item says which file and what to do.
+    expect(found.instruction).toContain(`send_back_store_unusable: ${path} is not a usable`);
+    expect(ownerRuleTurnStep(found).recommendation).toContain(`Restore ${path}, or move it aside`);
+    expect(uncountedSendBackSummary(found)).toContain(path);
+  });
+
+  it("asks nobody to move the database aside when something else kept it from being read", async () => {
+    const root = await repository();
+    // A folder in the place of the earlier files: the database itself is well.
+    await sendBack(root);
+    const folder = resolve(root, SESSION_RECORDS.sendBacks.replace(/-v1\.sqlite$/u, ""));
+    await rm(folder, { recursive: true, force: true });
+    await writeFile(folder, "no folder");
+    const found = unchecked(await readOwnerRuleTurnAttention(root, now))!;
+    expect(found).toMatchObject({ sendBackRecordsUnreadable: null, sendBackStoreUnusable: null });
+    expect(found.instruction).toContain("could not read the send-back records");
+    expect(ownerRuleTurnStep(found).recommendation).toMatch(/^None/u);
   });
 
   it("names the send-backs of no agent when the judgment record cannot be read", async () => {

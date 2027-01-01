@@ -39,6 +39,8 @@ export function ownerRuleSendBackSummary(item: OwnerRuleViolatedAttentionItemV1)
 
 /** What the send-back records leave uncounted, each part after a separator; empty for nothing. */
 export function uncountedSendBackSummary(item: RuleComplianceUncheckedAttentionItemV1): string {
+  if (item.sendBackStoreUnusable !== null)
+    return ` · ${messageText("ownerRules.sendBackStore.summary", { path: item.sendBackStoreUnusable })}`;
   if (item.sendBackRecordsUnreadable === null) return " · send-back records not read";
   return [
     ...(item.sendBacksUnattributed === 0

@@ -7,7 +7,7 @@ import { constants } from "node:fs";
 import { lstat, open, readdir, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 
-import { isSqliteUnusableFile } from "@lervo/sqlite-connection";
+import { isSqliteUnusableFile, withSqliteFileLock } from "@lervo/sqlite-connection";
 
 import {
   MAXIMUM_SEND_BACKS,
@@ -27,6 +27,8 @@ import { removeOldSessionRecordFiles } from "./session-record-files.js";
 
 /** Where releases before ADR-1217 kept each record as a file of its own. */
 const DIRECTORY = `${TURN_JUDGMENT_STATE_ROOT}/send-backs`;
+/** What those releases hold while they read and rewrite such a file. */
+const EARLIER_LOCK = `${DIRECTORY}.lock`;
 const DATABASE = `${DIRECTORY}${SESSION_RECORD_DATABASE_SUFFIX}`;
 const KIND = "session";
 const FILE = /^[a-f0-9]{32}\.json$/u;
@@ -280,8 +282,8 @@ function writtenText(record: RuleSendBackRecord): string {
 /**
  * Changes one session's record in one transaction: `change` gets the record as it reads now, or
  * null for a session with none, and returns the record to write, or null to write nothing, with its
- * own result. It waits for another writer at most `waitMs`; past it this throws and nothing was
- * written. A record that cannot be read throws `SendBackRecordUnreadableError` and is never written
+ * own result. It waits for another writer at most `waitMs`, and while a file of an earlier release is
+ * there as long again for that release's lock; past it this throws and nothing was written. A record that cannot be read throws `SendBackRecordUnreadableError` and is never written
  * over. `change` may run again after a wait, so it changes nothing of its own.
  */
 export async function updateSendBackRecord<T>(
@@ -293,27 +295,44 @@ export async function updateSendBackRecord<T>(
   await ensurePrivateDirectories(root, [TURN_JUDGMENT_STATE_ROOT]);
   const name = recordName(session);
   const path = earlierFile(root, name);
-  const file = await readRecordFile(path);
-  const { path: databasePath } = databaseOf(root);
-  const { written, added, result } = await use(
-    root,
-    { write: true, waitMs: Math.max(0, options.waitMs) },
-    (records) => {
-      const row = records.read(name);
-      const changed = change(joined(row && parsed(databasePath, row), file));
-      if (changed.record !== null) {
-        records.write(rowOf(name, changed.record));
-        if (row === null) records.bound(KIND, SESSION_BOUND, name);
-      }
-      return {
-        written: changed.record,
-        added: changed.record !== null && row === null,
-        result: changed.result,
-      };
-    },
+  const waitMs = Math.max(0, options.waitMs);
+  // A file that comes after this look is neither read nor removed: the next change takes it in.
+  if (!(await present(path))) return changeRow(root, name, null, change, waitMs);
+  // A process of the earlier release writes the file under this lock. Without it, what that process
+  // adds between the read and the removal would go with the file.
+  return withSqliteFileLock(
+    resolve(root, EARLIER_LOCK),
+    () => changeRow(root, name, path, change, waitMs),
+    { waitMs },
   );
+}
+
+/** One change of the row, with what the file at `earlierPath` holds; null leaves files alone. */
+async function changeRow<T>(
+  root: string,
+  name: string,
+  earlierPath: string | null,
+  change: (current: RuleSendBackRecord | null) => { record: RuleSendBackRecord | null; result: T },
+  waitMs: number,
+): Promise<T> {
+  const file = earlierPath === null ? null : await readRecordFile(earlierPath);
+  const { path: databasePath } = databaseOf(root);
+  const { written, added, result } = await use(root, { write: true, waitMs }, (records) => {
+    const row = records.read(name);
+    const changed = change(joined(row && parsed(databasePath, row), file));
+    if (changed.record !== null) {
+      records.write(rowOf(name, changed.record));
+      if (row === null) records.bound(KIND, SESSION_BOUND, name);
+    }
+    return {
+      written: changed.record,
+      added: changed.record !== null && row === null,
+      result: changed.result,
+    };
+  });
   // The row holds all of the file from here on.
-  if (written !== null && file !== null) await rm(path, { force: true });
+  if (earlierPath !== null && written !== null && file !== null)
+    await rm(earlierPath, { force: true });
   if (written !== null && added)
     await removeOldSessionRecordFiles(root, DIRECTORY, FILE, new Date(written.updatedAt));
   return result;

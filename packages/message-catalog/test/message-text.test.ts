@@ -299,6 +299,9 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
   "ownerRules.promisesCovered": { count: 2 },
   "ownerRules.retoldMessages": { count: 7 },
   "ownerRules.retoldNotCounted": { count: 1 },
+  "ownerRules.sendBackStore.next": { path: "p" },
+  "ownerRules.sendBackStore.summary": { path: "p" },
+  "ownerRules.sendBackStore.unusable": { path: "p" },
   "ownerRules.sendBacks": {
     total: 6,
     sessions: 2,

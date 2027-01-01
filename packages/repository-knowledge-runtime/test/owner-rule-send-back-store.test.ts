@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,7 +8,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { claimLineCheck, finishLineCheck } from "../src/owner-rule-line-check-cursor.js";
-import type { JudgedWords } from "../src/owner-rule-send-back-record.js";
+import type { JudgedWords, RuleSendBackRecord } from "../src/owner-rule-send-back-record.js";
 import {
   MAXIMUM_SEND_BACK_SESSIONS,
   readSendBackRecord,
@@ -45,6 +45,8 @@ const judged = (fields: Partial<JudgedWords> = {}): JudgedWords => ({
   now,
   ...fields,
 });
+/** What a release before ADR-1217 holds while it reads and rewrites a session's file. */
+const earlierLock = (at: string) => join(at, TURN_JUDGMENT_STATE_ROOT, "send-backs.lock");
 const databasePath = (at: string) => join(at, TURN_JUDGMENT_STATE_ROOT, "send-backs-v1.sqlite");
 function inDatabase<T>(at: string, run: (database: DatabaseSync) => T): T {
   const database = new DatabaseSync(databasePath(at));
@@ -174,6 +176,58 @@ describe("the send-back store (ADR-0854)", () => {
     expect(existsSync(file)).toBe(false);
     expect(await readSendBackRecord(at, session)).toMatchObject({ checkedTo: 300 });
     expect(await quotes()).toEqual(["Now the diffs.", "Late words."]);
+  });
+
+  it("keeps what a process of an earlier release adds while its file is taken in", async () => {
+    const at = await root();
+    await sendBackJudgedWords(at, session, judged());
+    const file = await earlierFile(at);
+    await writeFile(file, contentOf(at));
+    setContent(at, null);
+    /** That process adds one under its lock, or is refused while another holds it. */
+    const earlierAdds = () => {
+      const lock = new DatabaseSync(earlierLock(at));
+      try {
+        lock.exec("BEGIN IMMEDIATE");
+        const held = existsSync(file)
+          ? (JSON.parse(readFileSync(file, "utf8")) as { sendBacks: object[] })
+          : { ...(JSON.parse(contentOf(at)) as { sendBacks: object[] }), sendBacks: [] };
+        const late = { ...first, id: "late", quote: "Late words." };
+        writeFileSync(file, JSON.stringify({ ...held, sendBacks: [...held.sendBacks, late] }));
+        return "added";
+      } catch (error) {
+        if ((error as { errcode?: number }).errcode !== 5) throw error;
+        return "waits";
+      } finally {
+        lock.close();
+      }
+    };
+    const first = (await readSendBackRecord(at, session))!.sendBacks[0]!;
+    const answer = await updateSendBackRecord(
+      at,
+      session,
+      // Between the read of the file and its removal.
+      (current) => ({ record: { ...current!, checkedTo: 200 }, result: earlierAdds() }),
+      { waitMs: 200 },
+    );
+    if (answer === "waits") expect(earlierAdds()).toBe("added");
+    expect((await readSendBackRecord(at, session))?.sendBacks.map(({ quote }) => quote)).toEqual([
+      "Now the diffs.",
+      "Late words.",
+    ]);
+  });
+
+  it("opens the earlier release's lock only while a file of it is there", async () => {
+    const at = await root();
+    await sendBackJudgedWords(at, session, judged());
+    expect(existsSync(earlierLock(at))).toBe(false);
+    await writeFile(await earlierFile(at), contentOf(at));
+    const readOn = (current: RuleSendBackRecord | null) => ({
+      record: { ...current!, checkedTo: 200 },
+      result: null,
+    });
+    await updateSendBackRecord(at, session, readOn, { waitMs: 200 });
+    expect(existsSync(earlierLock(at))).toBe(true);
   });
 
   it("leaves a database it cannot use as it is, and says so at each use", async () => {
