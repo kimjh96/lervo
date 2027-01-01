@@ -8,7 +8,12 @@ import {
   EXECUTION_EVENT_SOURCE_ADAPTER,
   executionEventSource,
 } from "./execution-event-evidence.js";
-import { discardWindow, openWindow, windowMissed } from "./execution-evidence-window-file.js";
+import {
+  discardWindow,
+  inWindow,
+  openWindow,
+  windowMissed,
+} from "./execution-evidence-window-file.js";
 import { dropOldestBeyond, heldTotals, recordTotals } from "./execution-window-totals.js";
 import type { RepositorySupplementalSource } from "./types.js";
 
@@ -159,9 +164,8 @@ function readSnapshot(
   projectId: string,
   bounds: ExecutionWindowBounds,
   read: CarriedMembersRead,
-): { header: HeaderRow; members: MemberRow[] } | null {
-  db.exec("BEGIN");
-  try {
+): { header: HeaderRow; members: MemberRow[] } | "reshaped" | null {
+  return inWindow(db, "read", () => {
     const header = db.prepare("SELECT * FROM header WHERE id = 1").get() as HeaderRow | undefined;
     if (!headerHolds(header, projectId, bounds)) return null;
     const members: MemberRow[] = [];
@@ -177,9 +181,7 @@ function readSnapshot(
       bytes += size;
     }
     return { header, members: members.reverse() };
-  } finally {
-    db.exec("ROLLBACK");
-  }
+  });
 }
 
 /**
@@ -201,7 +203,7 @@ export function readCarriedExecutionWindow(input: {
   try {
     db = openWindow(input.root);
     const snapshot = readSnapshot(db, input.head.projectId, input.bounds, input.read);
-    if (snapshot === null) return null;
+    if (snapshot === null || snapshot === "reshaped") return null;
     const { header, members } = snapshot;
     const through = headerHead(header);
     if (!windowHeadStands(input.events, through, input.head)) return null;
@@ -262,13 +264,8 @@ export function writeCarriedExecutionWindow(input: {
 function applyInTransaction(input: Parameters<typeof writeCarriedExecutionWindow>[0]): void {
   const db = openWindow(input.root);
   try {
-    db.exec("BEGIN IMMEDIATE");
-    try {
-      db.exec(applyChange(db, input) ? "COMMIT" : "ROLLBACK");
-    } catch (error) {
-      db.exec("ROLLBACK");
-      throw error;
-    }
+    // Into tables that another build made its own, nothing is written: its collection wrote them.
+    inWindow(db, "write", () => applyChange(db, input));
   } finally {
     db.close();
   }
@@ -277,12 +274,12 @@ function applyInTransaction(input: Parameters<typeof writeCarriedExecutionWindow
 function applyChange(
   db: DatabaseSync,
   input: Parameters<typeof writeCarriedExecutionWindow>[0],
-): boolean {
+): void {
   const { carried, change, head } = input;
   if (carried !== null) {
     const header = db.prepare("SELECT * FROM header WHERE id = 1").get() as HeaderRow | undefined;
-    if (!headerHolds(header, head.projectId, carried.bounds)) return false;
-    if (!sameHead(headerHead(header), carried.through)) return false;
+    if (!headerHolds(header, head.projectId, carried.bounds)) return;
+    if (!sameHead(headerHead(header), carried.through)) return;
   }
   const appending = change.kind === "append" && carried !== null;
   if (!appending) db.exec("DELETE FROM members");
@@ -318,5 +315,4 @@ function applyChange(
     input.bounds.maximumBytes,
   );
   recordTotals(db, totals);
-  return true;
 }

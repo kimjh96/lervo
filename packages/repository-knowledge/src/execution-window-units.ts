@@ -14,7 +14,7 @@ import {
   memberSource,
   memberStands,
 } from "./execution-evidence-window.js";
-import { openWindow, windowMissed } from "./execution-evidence-window-file.js";
+import { inWindow, openWindow, windowMissed } from "./execution-evidence-window-file.js";
 import { memberSpan } from "./execution-window-totals.js";
 import type { RunBounds } from "./newest-run.js";
 import type { CitedUnits } from "./scan-unit-lookup.js";
@@ -142,8 +142,8 @@ function heldFrom(
  * Of what is asked, the units of the events that a page collection within `bounds` returns from the
  * carried window, which the caller has just brought through `head`. The unit rows are brought up
  * to date first, so the cost is that of the members that came since the last ask. A window that
- * does not run through `head` within `bounds`, a member or row that is not as it was written, or a
- * lock another connection keeps answers `window_does_not_hold`, and a whole collection answers.
+ * does not run through `head` within `bounds`, tables that another build has made its own, a member
+ * or row that is not as it was written, or a lock another connection keeps answers `window_does_not_hold`, and a whole collection answers.
  * Rows that do not fit their members are dropped. Other failures throw.
  */
 export function heldByCarriedWindow(input: {
@@ -157,15 +157,9 @@ export function heldByCarriedWindow(input: {
   let db: DatabaseSync | undefined;
   try {
     db = openWindow(input.root);
-    db.exec("BEGIN IMMEDIATE");
-    try {
-      const answer = heldInTransaction(db, input);
-      db.exec("COMMIT");
-      return answer;
-    } catch (error) {
-      db.exec("ROLLBACK");
-      throw error;
-    }
+    const opened = db;
+    const answer = inWindow(opened, "write", () => heldInTransaction(opened, input));
+    return answer === "reshaped" ? "window_does_not_hold" : answer;
   } catch (error) {
     if (windowMissed(error)) return "window_does_not_hold";
     throw error;

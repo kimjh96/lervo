@@ -23,10 +23,14 @@ On the registered checkout of this repository, with 65,375 window members and 14
 6. When the index cannot answer, the lint collects everything as before, and a failure is that collection's to report. This is the case when:
    - the window does not hold, or does not run through the event the ask began with, because a lock kept it from being brought there;
    - a member is missing or altered, or a unit row is not its member's;
-   - a result cannot be verified, or two completions of one verification disagree;
+   - an event, an original, or a suite cannot be read, a result cannot be verified, or two completions of one verification disagree;
    - the policy's file limit could refuse an event, or refuses a result;
-   - another connection keeps the file's lock.
-7. The rows name how units are derived: the unit versions of two fixed sources. Another project ID or another way to derive a unit gives other names, and the rows are made again. An ask that read results while another ask recorded rows, through a later event or for another project, leaves that one's rows as they are.
+   - the window's file cannot be opened, or another connection keeps its lock;
+   - a build of another shape has made the file's tables its own since the ask opened it. Each transaction on the window checks the shape itself (`inWindow`), because an ask waits for originals between its transactions.
+
+   A failure of the unit rows alone, such as a row that cannot be written, is no collection's to report. The lint fails with it as it is.
+
+7. The rows name how units are derived: the unit versions of two fixed sources, one under each evidence adapter. Another project ID or another way to derive a unit gives other names, and the rows are made again. An ask that read results while another ask recorded rows, through a later event or for another project, leaves that one's rows as they are.
 
 Only a lint that asks makes or reads the rows. Other readers of the window write none.
 
@@ -51,8 +55,10 @@ Both ways gave the same answer in every round. These figures are of source bundl
 - Once a day a collection walks the whole log again (ADR-0778). It replaces the members, and the next ask makes all rows again.
 - A CAS original that was lost after its result was verified does not fail a lint that cites another unit, where a whole collection would fail. A lint that cites that result still does. So does any command that collects the evidence, such as `lervo migrate knowledge`.
 - A member altered after its row was made is found when it is cited, when the window is collected whole, or at the daily walk. Until then a lint that cites another unit does not notice it.
+- The same holds for the suite file of a verified result that is later damaged or names another suite: a lint that cites another result does not notice it, where a whole collection would fail. A new or cited result of that suite is verified against the file again.
+- A completion event that was read is not read again until the daily walk, which checks every event against its hash. A lint that cites its result reads it at once.
 - The rows of verification results stay after a result has left the window, because a later completion must agree with an earlier one. That is one row for each recorded verification, in a file that can be deleted at any time.
-- A build from before this decision knows shape 1. When such a build and this one use the same checkout in turn, each makes the file's tables again, and each time one collection reads the window newest first. This ends when both are upgraded.
+- A build from before this decision knows shape 1. When such a build and this one use the same checkout in turn, each makes the file's tables again, and each time one collection reads the window newest first. When the earlier build does so while an ask waits for an original, that ask leaves its answer to the whole collections. This ends when both are upgraded.
 - `lervo knowledge query` still loads its own evidence, which is bounded to 4,096 events (ADR-0834).
 
 ## Failure and privacy
@@ -68,6 +74,6 @@ No event, state, or failure code is added. The rows hold digests, byte counts, e
 ## Verification
 
 - `packages/repository-knowledge/test/cited-evidence-index.test.ts` records events and results in a fixed pseudo-random order. After each of 25 rounds it asks for every unit that the history ever had, and for versions it never had, and compares the answer with that of both whole collections from the first event. It does so with no bound reached, with the count bound, and with the byte bound.
-- The same file counts what an ask reads: the events that came since and the originals of new and cited results. It covers each case of decision 6, another project, also at the same time, another store in the place of the first, a window replaced by the daily walk or by another build, and page starts against a walk over the sources.
+- The same file counts what an ask reads: the events that came since and the originals of new and cited results. It covers each case of decision 6, another project, also at the same time, another store in the place of the first, a window replaced by the daily walk or by another build, a build of shape 1 that makes the tables its own while an ask reads an original, and page starts against a walk over the sources.
 - `packages/repository-knowledge/test/evidence-when-cited.test.ts`: a lint whose index answers collects nothing.
-- 33 faults were put into the changed modules one at a time, and the two files above failed for each. They first missed one, the results of another store left beside those of the asked one, and now ask for both.
+- 43 faults were put into the changed modules one at a time, and the two files above failed for each. They first missed two: the results of another store left beside those of the asked one, and two new completions that disagree with each other. A test now covers each.

@@ -103,6 +103,28 @@ export function openWindow(root: string): DatabaseSync {
 }
 
 /**
+ * What `work` returns from one transaction over this build's tables, or `reshaped` when a
+ * collection of another build has made the file's tables its own since `openWindow` shaped them.
+ * The shape is read inside the transaction, so no such collection comes between it and `work`.
+ */
+export function inWindow<T>(
+  db: DatabaseSync,
+  access: "read" | "write",
+  work: () => T,
+): T | "reshaped" {
+  // Begun outside the try: a lock it waited for in vain throws as itself, with nothing to roll back.
+  db.exec(access === "read" ? "BEGIN" : "BEGIN IMMEDIATE");
+  try {
+    const result = shapeOf(db) === WINDOW_SHAPE ? work() : "reshaped";
+    db.exec("COMMIT");
+    return result;
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+}
+
+/**
  * Whether a failure of the carried window only means none holds this time: another connection holds
  * a lock it needs, or the file holds no usable database. Either costs one newest-first read, and a
  * replacement discards an unusable file. Any other failure, such as a permission, an I/O error, a

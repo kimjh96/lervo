@@ -8,13 +8,14 @@ import { visitEventsOfTypes, type EventStore } from "@lervo/storage-contract";
 import { isUnverifiableEvidence } from "./evidence-read-errors.js";
 import { evidenceUnitDerivation, evidenceUnitOf } from "./evidence-unit.js";
 import { type CarriedWindowHead, windowHeadStands } from "./execution-evidence-window.js";
-import { openWindow, windowMissed } from "./execution-evidence-window-file.js";
+import { inWindow, openWindow, windowMissed } from "./execution-evidence-window-file.js";
 import { sha256 } from "./integrity.js";
 import type { CitedUnits } from "./scan-unit-lookup.js";
 import { supplementalSourceMalformed } from "./supplemental-evidence-source.js";
 import { COMPLETED_TYPES, completedId, MAX_RESULTS } from "./verification-completions.js";
 import {
   MAX_TOTAL_RESULT_BYTES,
+  unverifiableEvidence,
   type VerificationResultReads,
   verifiedCompletion,
 } from "./verification-result-reading.js";
@@ -31,12 +32,14 @@ interface KeptCompletion {
 /** The event the kept rows were read through, and the code and project their units were made for. */
 type KeptThrough = CarriedWindowHead & { derivation: string };
 
-/** What the last ask left: the event it read through, and the newest completions, newest first. */
-interface KeptCompletions {
-  through: KeptThrough | null;
+/** What an ask found in one read of the kept rows, and the completions recorded since. */
+interface ReadCompletions {
+  /** What the rows were read through; null when none hold, and every completion is read again. */
+  was: KeptThrough | null;
+  /** The latest completion of each verification completed since, oldest first. */
+  appended: KeptCompletion[];
+  /** The newest of both, newest first. */
   newest: KeptCompletion[];
-  /** The digest of a verification's completions, also of one older than the newest. */
-  digestOf(verificationId: string): string | undefined;
 }
 
 interface HeldInput extends VerificationResultReads {
@@ -51,23 +54,45 @@ interface HeldInput extends VerificationResultReads {
 /**
  * Of what is asked, the units of the results that `collectVerificationResultSources` returns. Only
  * the completions recorded since the last ask are read and verified, and each result that a hit
- * names is verified again. `must_collect` when the history holds anything a whole collection would
- * refuse, so that collection reports it, or when another connection keeps the lock. Other failures
- * throw.
+ * names is verified again. `must_collect` when the evidence cannot be read or holds anything a
+ * whole collection would refuse, or the window's file cannot be opened, so that collection meets
+ * the failure and reports it. Also when another connection keeps the lock, or another build has
+ * made the file's tables its own. Other failures are of the kept rows alone and throw.
  */
 export async function heldByVerificationResults(
   input: HeldInput,
 ): Promise<CitedUnits | "must_collect"> {
-  let db: DatabaseSync | undefined;
+  let db: DatabaseSync;
   try {
     db = openWindow(input.root);
-    return await heldWith(db, input);
+  } catch {
+    // The collection opens the same file, so it reports why it could not.
+    return "must_collect";
+  }
+  try {
+    return await heldWith(db, { ...input, events: evidenceEvents(input.events) });
   } catch (error) {
     if (windowMissed(error) || isUnverifiableEvidence(error)) return "must_collect";
     throw error;
   } finally {
-    db?.close();
+    db.close();
   }
+}
+
+/** The events, whose reads fail as unverifiable evidence, as those of a whole collection do. */
+function evidenceEvents(events: HeldInput["events"]): HeldInput["events"] {
+  const recorded = <Read>(read: () => Read): Read => {
+    try {
+      return read();
+    } catch {
+      return unverifiableEvidence();
+    }
+  };
+  return {
+    latest: () => recorded(() => events.latest()),
+    list: (options) => recorded(() => events.list(options)),
+    get: (eventId) => recorded(() => events.get(eventId)),
+  };
 }
 
 async function heldWith(db: DatabaseSync, input: HeldInput): Promise<CitedUnits | "must_collect"> {
@@ -75,17 +100,15 @@ async function heldWith(db: DatabaseSync, input: HeldInput): Promise<CitedUnits 
   const head = input.events.latest();
   if (head === null) return held;
   const derivation = evidenceUnitDerivation(input.projectId);
-  const kept = readKept(db, derivation, head, input.events);
-  const appended = completionsSince(kept, head, input.events);
-  if (appended === "must_collect") return appended;
-  const newest = [
-    ...[...appended.values()].reverse(),
-    ...kept.newest.filter(({ verificationId }) => !appended.has(verificationId)),
-  ].slice(0, MAX_RESULTS);
+  const read = inWindow(db, "read", () => readCompletions(db, derivation, head, input.events));
+  if (read === "must_collect" || read === "reshaped") return "must_collect";
+  const { was, appended, newest } = read;
   const window = await verifiedWindow(newest, input);
   if (window === "must_collect") return window;
-  if (appended.size > 0 || kept.through === null)
-    record(db, { derivation, head, was: kept.through, appended: [...appended.values()] });
+  if (appended.length > 0 || was === null) {
+    const recorded = inWindow(db, "write", () => record(db, { derivation, head, was, appended }));
+    if (recorded === "reshaped") return "must_collect";
+  }
   for (const completion of window) {
     const { unitId, unitVersionId } = completion.verified!;
     const citesUnit = input.asked.unitIds.has(unitId);
@@ -129,7 +152,7 @@ async function verifiedUnit(
 ): Promise<NonNullable<KeptCompletion["verified"]> | "beyond_window" | "must_collect"> {
   const event = input.events.get(completion.eventId);
   if (event === null) return "must_collect";
-  const source = await verifiedCompletion(event, input, room, "omit");
+  const source = await verifiedCompletion(event, input, room, "fail");
   if (source === "beyond_window") return source;
   if (supplementalSourceMalformed(source)) return "must_collect";
   const { unitId, unitVersionId } = evidenceUnitOf(input.projectId, source);
@@ -137,27 +160,25 @@ async function verifiedUnit(
 }
 
 /**
- * The latest completion of each verification completed since the last ask, oldest first. Every
- * completion of one verification must agree; whether an older disagreement matters depends on what
- * the whole window selects, so a whole collection decides it.
+ * The latest completion of each verification completed after `afterSeq`, oldest first, by its
+ * verification; null when two of them disagree.
  */
-function completionsSince(
-  kept: KeptCompletions,
+function completedSince(
+  afterSeq: number,
   head: EventEnvelope,
   events: HeldInput["events"],
-): Map<string, KeptCompletion> | "must_collect" {
+): Map<string, KeptCompletion> | null {
   const appended = new Map<string, KeptCompletion>();
   let agree = true;
   visitEventsOfTypes({
     events,
     types: COMPLETED_TYPES,
-    afterSeq: kept.through?.seq ?? 0,
+    afterSeq,
     throughSeq: head.seq,
     visit: (event) => {
       const verificationId = completedId(event);
       const completionDigest = sha256(JSON.stringify(event.payload));
-      const before =
-        appended.get(verificationId)?.completionDigest ?? kept.digestOf(verificationId);
+      const before = appended.get(verificationId)?.completionDigest;
       if (before !== undefined && before !== completionDigest) agree = false;
       // Re-inserting keeps the map ordered by each verification's latest completion.
       appended.delete(verificationId);
@@ -170,7 +191,7 @@ function completionsSince(
       });
     },
   });
-  return agree ? appended : "must_collect";
+  return agree ? appended : null;
 }
 
 interface KeptRow {
@@ -197,38 +218,47 @@ function readThrough(db: DatabaseSync): KeptThrough | null {
       };
 }
 
-/** What an earlier ask kept for this derivation, when the store still holds the event it names. */
-function readKept(
+/**
+ * The newest completions: those an earlier ask kept for this derivation, when the store still holds
+ * the event they were read through, and those recorded since. Every completion of one verification
+ * must agree, also with one older than the newest; whether an older disagreement matters depends on
+ * what the whole window selects, so a whole collection decides it.
+ */
+function readCompletions(
   db: DatabaseSync,
   derivation: string,
   head: EventEnvelope,
   events: HeldInput["events"],
-): KeptCompletions {
-  db.exec("BEGIN");
-  try {
-    const through = readThrough(db);
-    if (
-      through === null ||
-      through.derivation !== derivation ||
-      !windowHeadStands(events, through, head)
-    )
-      return { through: null, newest: [], digestOf: () => undefined };
-    const rows = db
-      .prepare("SELECT * FROM verification_units ORDER BY seq DESC LIMIT ?")
-      .all(MAX_RESULTS) as unknown as KeptRow[];
-    const digest = db.prepare(
-      "SELECT completion_digest FROM verification_units WHERE verification_id = ?",
-    );
-    return {
-      through,
-      newest: rows.map(keptCompletion),
-      digestOf: (verificationId) =>
-        (digest.get(verificationId) as Pick<KeptRow, "completion_digest"> | undefined)
-          ?.completion_digest,
-    };
-  } finally {
-    db.exec("ROLLBACK");
+): ReadCompletions | "must_collect" {
+  const through = readThrough(db);
+  const was =
+    through !== null && through.derivation === derivation && windowHeadStands(events, through, head)
+      ? through
+      : null;
+  const appended = completedSince(was?.seq ?? 0, head, events);
+  if (appended === null) return "must_collect";
+  const kept = was === null ? [] : keptCompletions(db, appended);
+  if (kept === "must_collect") return kept;
+  const since = [...appended.values()];
+  return { was, appended: since, newest: [...since.toReversed(), ...kept].slice(0, MAX_RESULTS) };
+}
+
+/** The newest kept completions that did not complete again, when each that did agrees with it. */
+function keptCompletions(
+  db: DatabaseSync,
+  appended: ReadonlyMap<string, KeptCompletion>,
+): KeptCompletion[] | "must_collect" {
+  const digestOf = db.prepare(
+    "SELECT completion_digest FROM verification_units WHERE verification_id = ?",
+  );
+  for (const { verificationId, completionDigest } of appended.values()) {
+    const kept = digestOf.get(verificationId) as Pick<KeptRow, "completion_digest"> | undefined;
+    if (kept !== undefined && kept.completion_digest !== completionDigest) return "must_collect";
   }
+  const rows = db
+    .prepare("SELECT * FROM verification_units ORDER BY seq DESC LIMIT ?")
+    .all(MAX_RESULTS) as unknown as KeptRow[];
+  return rows.map(keptCompletion).filter(({ verificationId }) => !appended.has(verificationId));
 }
 
 const keptCompletion = (row: KeptRow): KeptCompletion => ({
@@ -253,18 +283,7 @@ interface KeptChange {
  * Records what was read through `head`, unless another ask moved the rows since `was` was read;
  * that one recorded them. `was` null replaces whatever is there.
  */
-function record(db: DatabaseSync, change: KeptChange): void {
-  db.exec("BEGIN IMMEDIATE");
-  try {
-    applyKept(db, change);
-  } catch (error) {
-    db.exec("ROLLBACK");
-    throw error;
-  }
-  db.exec("COMMIT");
-}
-
-function applyKept(db: DatabaseSync, { derivation, head, was, appended }: KeptChange): void {
+function record(db: DatabaseSync, { derivation, head, was, appended }: KeptChange): void {
   if (was === null) db.exec("DELETE FROM verification_units");
   else {
     const now = readThrough(db);

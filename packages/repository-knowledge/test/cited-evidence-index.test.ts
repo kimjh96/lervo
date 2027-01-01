@@ -1,18 +1,22 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { computeEventHash } from "@lervo/event-contract";
 import type { EventEnvelope, VerificationSuite } from "@lervo/schemas";
 import type { ListEventsOptions } from "@lervo/storage-contract";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { heldByEvidenceIndex } from "../src/cited-evidence-index.js";
-import { evidenceUnitOf } from "../src/evidence-unit.js";
+import { evidenceUnitDerivation, evidenceUnitOf } from "../src/evidence-unit.js";
 import { MAX_EVENT_BYTES } from "../src/execution-event-evidence.js";
 import { executionPagesBounds, executionPageStarts } from "../src/execution-event-pages.js";
-import { EXECUTION_EVIDENCE_WINDOW_PATH } from "../src/execution-evidence-window-file.js";
+import {
+  EXECUTION_EVIDENCE_WINDOW_PATH,
+  inWindow,
+  openWindow,
+} from "../src/execution-evidence-window-file.js";
 import { heldByCarriedWindow } from "../src/execution-window-units.js";
 import { newestRunStart } from "../src/newest-run.js";
 import { collectExecutionEventSourcePages } from "../src/paged-execution-event-source.js";
@@ -45,6 +49,13 @@ class Store {
   reads = { events: 0, originals: 0 };
   /** What a read of an original waits for. */
   ready: Promise<void> = Promise.resolve();
+
+  /** Makes the reads of originals from now on wait for the returned call. */
+  holdOriginals(): () => void {
+    let release = () => {};
+    this.ready = new Promise((resolve) => (release = resolve));
+    return release;
+  }
 
   add(type: EventEnvelope["type"], payload: Record<string, unknown>, occurredAt?: string): void {
     const seq = this.rows.length + 1;
@@ -189,6 +200,7 @@ async function answersAsCollected(store: Store, limits: Limits = LIMITS): Promis
   return whole;
 }
 
+const denied = Object.assign(new Error("permission denied"), { code: "EACCES" });
 const nothing: CitedUnits = { versionIds: new Set(), unitIds: new Set() };
 const unitOnly = (unitId: string): CitedUnits => ({
   versionIds: new Set(),
@@ -201,6 +213,26 @@ function edit(sql: string): void {
   const db = new DatabaseSync(resolve(root, EXECUTION_EVIDENCE_WINDOW_PATH));
   try {
     db.exec(sql);
+  } finally {
+    db.close();
+  }
+}
+
+/** Makes the file's tables as a build of shape 1 does when it finds another shape: all empty. */
+function reshapeAsShapeOne(): void {
+  const db = new DatabaseSync(resolve(root, EXECUTION_EVIDENCE_WINDOW_PATH));
+  try {
+    const tables = db
+      .prepare(
+        "SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+      )
+      .all() as { name: string; sql: string }[];
+    const ofShapeTwo = /^(?:member|verification)_units/u;
+    db.exec(`BEGIN IMMEDIATE;
+      ${tables.map(({ name }) => `DROP TABLE ${name};`).join("\n")}
+      ${tables.flatMap(({ name, sql }) => (ofShapeTwo.test(name) ? [] : [`${sql};`])).join("\n")}
+      PRAGMA user_version = 1;
+      COMMIT;`);
   } finally {
     db.close();
   }
@@ -315,21 +347,97 @@ describe("cited units answered from the evidence index (ADR-1199)", () => {
     const store = new Store();
     store.completed(0);
     await answersAsCollected(store);
-    const held = () => {
-      let release = () => {};
-      store.ready = new Promise((resolve) => (release = resolve));
-      return release;
-    };
-    const releaseOther = held();
+    const releaseOther = store.holdOriginals();
     const other = asIndexed(store, nothing, LIMITS, { now, projectId: "prj_otherproject" });
     store.completed(1);
-    const releaseMine = held();
+    const releaseMine = store.holdOriginals();
     const mine = asIndexed(store, nothing);
     releaseOther();
     await other;
     releaseMine();
     await mine;
     await answersAsCollected(store);
+  });
+
+  it.each([
+    ["the first ask", false, nothing, "collects"],
+    ["an ask with a new result", true, nothing, "collects"],
+    ["an ask that only reads a cited result", true, unitOnly(resultUnit(0)), "answers"],
+  ] as const)(
+    "holds when a build of another shape collects while %s reads an original",
+    async (_, askedBefore, asked, then) => {
+      const store = new Store();
+      store.executed();
+      store.completed(0);
+      if (askedBefore) await answersAsCollected(store);
+      if (then === "collects") store.completed(1);
+      const release = store.holdOriginals();
+      const asking = asIndexed(store, asked);
+      reshapeAsShapeOne();
+      release();
+      expect(await asking).toEqual(then === "collects" ? null : asked);
+      await answersAsCollected(store);
+    },
+  );
+
+  it("sees in its own transaction that another build made the tables its own", async () => {
+    const store = new Store();
+    store.executed();
+    await answersAsCollected(store);
+    const db = openWindow(root);
+    try {
+      expect(inWindow(db, "read", () => "worked")).toBe("worked");
+      reshapeAsShapeOne();
+      const work = vi.fn();
+      for (const access of ["read", "write"] as const)
+        expect(inWindow(db, access, work)).toBe("reshaped");
+      expect(work).not.toHaveBeenCalled();
+    } finally {
+      db.close();
+    }
+    await answersAsCollected(store);
+    // The other build comes between the opening of the file and the transaction over the members.
+    const exec = DatabaseSync.prototype.exec;
+    let came = false;
+    const spy = vi.spyOn(DatabaseSync.prototype, "exec").mockImplementation(function (
+      this: DatabaseSync,
+      sql: string,
+    ) {
+      if (!came && sql === "BEGIN IMMEDIATE") {
+        came = true;
+        reshapeAsShapeOne();
+      }
+      return exec.call(this, sql);
+    });
+    try {
+      const head = store.rows.at(-1)!;
+      const bounds = executionPagesBounds(LIMITS);
+      expect(heldByCarriedWindow({ root, projectId: PROJECT, head, bounds, asked: nothing })).toBe(
+        "window_does_not_hold",
+      );
+      expect(came).toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("makes its units again when the adapter of a source changes", async () => {
+    const derived = new Set([evidenceUnitDerivation(PROJECT)]);
+    for (const [path, name] of [
+      ["../src/execution-event-evidence.js", "EXECUTION_EVENT_SOURCE_ADAPTER"],
+      ["../src/verification-result-reading.js", "VERIFICATION_RESULT_SOURCE_ADAPTER"],
+    ] as const) {
+      vi.resetModules();
+      vi.doMock(path, async (original) => ({
+        ...(await original<Record<string, unknown>>()),
+        [name]: "another-adapter",
+      }));
+      const changed = await import("../src/evidence-unit.js");
+      derived.add(changed.evidenceUnitDerivation(PROJECT));
+      vi.doUnmock(path);
+    }
+    vi.resetModules();
+    expect(derived.size).toBe(3);
   });
 
   it("makes its units again for another project", async () => {
@@ -448,6 +556,40 @@ describe("cited units answered from the evidence index (ADR-1199)", () => {
       });
     });
 
+    it.each([
+      ["an original", (store: Store) => vi.spyOn(store.artifacts, "get").mockRejectedValue(denied)],
+      [
+        "the events",
+        (store: Store) =>
+          vi.spyOn(store.events, "list").mockImplementation(() => {
+            throw denied;
+          }),
+      ],
+    ])("when %s cannot be read, which the collection reports", async (_, refuse) => {
+      const store = new Store();
+      store.completed(0);
+      refuse(store);
+      expect(await asIndexed(store, nothing)).toBeNull();
+      await expect(collectVerificationResultSources(store)).rejects.toMatchObject({
+        code: "knowledge_evidence_source_invalid",
+      });
+    });
+
+    it("when the window's file cannot be opened, which the collection reports", async () => {
+      const store = new Store();
+      store.completed(0);
+      const folder = dirname(resolve(root, EXECUTION_EVIDENCE_WINDOW_PATH));
+      await mkdir(dirname(folder), { recursive: true });
+      await writeFile(folder, "a file where the folder belongs");
+      expect(await asIndexed(store, nothing)).toBeNull();
+      await expect(
+        (async () =>
+          collectExecutionEventSourcePages({
+            ...{ events: store.events, limits: LIMITS, anchorRoot: root, now },
+          }))(),
+      ).rejects.toMatchObject({ code: "knowledge_evidence_source_invalid" });
+    });
+
     it("when a cited result no longer gives the unit its row names", async () => {
       const store = new Store();
       store.completed(0);
@@ -456,7 +598,15 @@ describe("cited units answered from the evidence index (ADR-1199)", () => {
       expect(await asIndexed(store, unitOnly(`${resultUnit(0)}x`))).toBeNull();
     });
 
-    it("when two completions of one verification disagree, now or since an earlier ask", async () => {
+    it("when two completions of one verification that it reads together disagree", async () => {
+      const store = new Store();
+      store.completed(0);
+      store.completed(0, { note: "recorded again" });
+      expect(await asIndexed(store, nothing)).toBeNull();
+      await expect(collectVerificationResultSources(store)).rejects.toBeDefined();
+    });
+
+    it("when a completion disagrees with one that an earlier ask read", async () => {
       const store = new Store();
       store.completed(0);
       for (let index = 1; index <= MAX_RESULTS; index += 1) store.completed(index);
@@ -491,6 +641,16 @@ describe("cited units answered from the evidence index (ADR-1199)", () => {
       }
       await answersAsCollected(store);
     });
+  });
+
+  it("throws a failure of the kept rows alone as itself", async () => {
+    const store = new Store();
+    store.completed(0);
+    await answersAsCollected(store);
+    edit(`CREATE TRIGGER refuse BEFORE INSERT ON verification_units
+            BEGIN SELECT RAISE(ABORT, 'the row is refused'); END;`);
+    store.completed(1);
+    await expect(asIndexed(store, nothing)).rejects.toThrow("the row is refused");
   });
 
   it("fails as a collection does when the events after the window do not extend it", async () => {
