@@ -5,6 +5,7 @@ Decision date: 2026-12-19
 Amends: [ADR-0833](0833-prepare-a-query-from-its-own-terms-and-reusable-sidecars.md)
 Amended by: [ADR-1043](1043-observe-a-reuse-checks-files-on-one-thread-beside-git.md) (the reuse check no longer uses the thread pool)
 Amended by: [ADR-1163](1163-follow-the-changes-of-a-kept-scan-in-an-inspection.md) (names are ordered by the English collation, not by the locale of the process)
+Amended by: [ADR-1178](../../../foundation/1178-order-names-one-way-in-every-process.md) (names are compared with one named collation)
 Related: [ADR-0825](../admission/0825-abandon-a-repository-observation-for-a-waiting-upgrade.md)
 
 ## Context
@@ -19,7 +20,7 @@ The query walk was still sequential. Each listing, `.git` probe, and `lstat` wai
 
 The scan walk lists each directory, probes each subdirectory for `.git`, and stats each file with all calls of one directory in flight at once. `walkRepositoryScanTree` in `packages/repository-knowledge/src/scan-walk.ts` returns its observations as steps in the order a sequential depth-first walk in sorted name order meets them. `readRepositoryKnowledgeSources` replays the steps in that order and records sources, retention candidates, the fingerprint, and the file count exactly as the sequential walk did.
 
-- **Order.** Names are compared with one default `Intl.Collator`, which orders exactly as `localeCompare` without arguments.
+- **Order.** Names are compared with `inOneOrder` of `@lervo/name-order-contract`, the same in every locale (ADR-1178). The first version used the default `Intl.Collator`, which follows the locale of the process.
 - **Failures.** A failed listing, probe, or stat is a step, not a rejection. The scan reports the failure the sequential walk would have met first, after counting the files that walk would have counted before it. A vanished file is still `source_bytes_changed`, and a name that is not one path segment is still `knowledge_source_unsafe`.
 - **File limit.** Once more files than `maxFiles` pass the walk's filters, the walk stats no further file and lists no further directory. The concurrent walk counts files as their calls finish, so at that point it cannot tell which file passed the limit in sorted order, or whether a failure earlier in that order came first. It then walks the tree again one entry at a time in sorted depth-first order, stopping at the first failure or at the first file past the limit, exactly where the sequential walk stopped. The scan reports that failure, or `knowledge_source_limit_exceeded`. Under the limit the concurrent walk observes the whole tree, so its steps already hold every failure in order and no second walk runs.
 - **Abandonment.** The walk checks the scan's signal before each listing, so an abandoned scan lists no further directory (ADR-0825).

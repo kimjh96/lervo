@@ -8,6 +8,7 @@ import type {
   ManagedStageGroupObservationV1,
   ResourceGroupObservationV1,
 } from "@lervo/application-contract";
+import { inOneOrder } from "@lervo/name-order-contract";
 
 import { managedStageEventTypes, projectManagedStageGroups } from "./managed-stage-projection.js";
 import {
@@ -95,7 +96,7 @@ export function projectManagedAttempts(input: WorkstreamCausalScope): AttemptPro
     })
     .sort(
       (left, right) =>
-        left.assignmentId.localeCompare(right.assignmentId) ||
+        inOneOrder(left.assignmentId, right.assignmentId) ||
         left.attemptOrdinal - right.attemptOrdinal,
     );
 

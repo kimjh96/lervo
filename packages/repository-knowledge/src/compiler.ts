@@ -2,6 +2,7 @@ import { assertCompleteRepositoryKnowledgeScan } from "./scan-coverage.js";
 import { lstat, readFile } from "node:fs/promises";
 import { relative, resolve, sep } from "node:path";
 
+import { inOneOrder } from "@lervo/name-order-contract";
 import { loadProjectManifest } from "@lervo/project";
 
 import { allInOrder } from "./all-in-order.js";
@@ -237,7 +238,7 @@ async function buildKnowledgeMigrationPlan(input: {
       const contentHash = previous.currentStructuralOutputs.get(path);
       return contentHash === undefined ? [] : [{ path, contentHash }];
     }),
-  ].sort((left, right) => left.path.localeCompare(right.path));
+  ].sort((left, right) => inOneOrder(left.path, right.path));
   const publicationSnapshotId = repositoryKnowledgePublicationSnapshotId(scan);
   const generationId = stableId("gen", {
     projectId: manifest.projectId,
@@ -285,7 +286,7 @@ async function buildKnowledgeMigrationPlan(input: {
     ...staleOperations,
     ...derivedStateOperations,
   ];
-  operations.sort((left, right) => left.path.localeCompare(right.path));
+  operations.sort((left, right) => inOneOrder(left.path, right.path));
   const planMaterials = {
     projectId: manifest.projectId,
     sourceSnapshotId: scan.snapshotId,

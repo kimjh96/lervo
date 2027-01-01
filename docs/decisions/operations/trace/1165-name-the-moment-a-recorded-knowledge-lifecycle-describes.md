@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-31
 Amends: [ADR-0356](0356-reuse-exact-terminal-knowledge-lifecycle-inspections.md) (what an exact match compares), [ADR-0923](0923-show-the-last-recorded-knowledge-lifecycle-and-record-it-in-the-background.md) (which entries count as current, and which undone changes a recording sees), [ADR-0776](0776-read-attentions-knowledge-lifecycle-as-recorded-for-its-revision.md) (which entry attention takes for the present one), [ADR-1107](../../knowledge/maintenance/preparation/1107-inspect-a-changed-repository-from-the-readings-a-lint-keeps.md) (when the end of a declared turn inspects again)
-Amended by: [ADR-1177](../../knowledge/maintenance/preparation/following/1177-ask-for-execution-evidence-only-when-a-citation-needs-it.md) (a moment names the recorded judgments of the documents too, and the end of a declared turn compares no sources)
+Amended by: [ADR-1177](../../knowledge/maintenance/preparation/following/1177-ask-for-execution-evidence-only-when-a-citation-needs-it.md) (a moment names the recorded judgments of the documents too, and the end of a declared turn compares no sources), [ADR-1180](../../knowledge/maintenance/preparation/following/1180-name-all-generated-knowledge-in-a-recorded-lifecycles-moment.md) (the generated knowledge is named by stamps before the inspection, and an entry can end at a date)
 Related: `pli_e0035224`, `pli_21615df4`
 
 ## Context
@@ -23,7 +23,7 @@ Nari reproduced both while reviewing #3189. Two commits with one revision gave d
 4. A digest that cannot be told matches no entry, and nothing is recorded with it. The moment then holds the failure itself instead: an unread policy, a closed folder, and a passed file limit each keep the error a scan would end with.
 5. A recording (`apps/cli/src/terminal-knowledge-lifecycle-inspection.ts`) compares the digest before and after the inspection as well. A file outside the revision that was written and put back therefore discards the recording, also when only a step read it.
 6. A checkout that reads another checkout's entry judges it by its own files. The stamps name files of one checkout, so where it holds such files, that entry is `earlier` for it.
-7. The digest of the generated knowledge reads the generation manifest whatever its size. A limit of 512 KiB made that digest unknown once the manifest of this repository had grown to 529,090 bytes, so no inspection was recorded there any more (`pli_5ff4a136f317f2e84d65ced5`).
+7. The digest of the generated knowledge reads the generation manifest whatever its size. A limit of 512 KiB made that digest unknown once the manifest of this repository had grown to 529,090 bytes, so no inspection was recorded there any more (`pli_5ff4a136f317f2e84d65ced5`). ADR-1180 replaced that digest by one of stamps, which reads no file and has no limit.
 
 An entry of an earlier release names no moment. It is shown as `earlier` until the next inspection or recording replaces it. The two fields are optional in schema version 2, so an earlier release still reads the entry after a rollback, by its own rule.
 

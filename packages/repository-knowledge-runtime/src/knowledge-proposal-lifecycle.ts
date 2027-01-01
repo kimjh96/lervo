@@ -3,6 +3,7 @@
 // its document, applied by a commit, declined with a reason, or aged after 7 days unapplied. Each
 // step is one `knowledge.proposal.recorded` event; applying and declining also remove the item in
 // the same version, so a settled proposal is no longer pending anywhere.
+import { inOneOrder } from "@lervo/name-order-contract";
 import { canonicalJson, sha256, type KnowledgeStoreLedger } from "@lervo/repository-knowledge";
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 
@@ -340,7 +341,7 @@ export function agedDocumentProposals<T extends { pending: boolean; storedAt: st
         proposal.pending &&
         now.getTime() - Date.parse(proposal.storedAt) >= KNOWLEDGE_PROPOSAL_AGE_MS,
     )
-    .sort((left, right) => left.storedAt.localeCompare(right.storedAt));
+    .sort((left, right) => inOneOrder(left.storedAt, right.storedAt));
 }
 
 /**

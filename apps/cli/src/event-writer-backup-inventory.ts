@@ -1,6 +1,8 @@
 import { lstat, readdir, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
+import { inOneOrder } from "@lervo/name-order-contract";
+
 import { EVENT_WRITER_BACKUP_DIRECTORY } from "./event-writer-activation-backup.js";
 
 /** One `schema-<n>` directory; only a verified one can be the rollback point or be dated. */
@@ -150,7 +152,7 @@ export async function readEventWriterBackupInventory(
     });
   }
   backups.sort((left, right) => left.version - right.version);
-  retired.sort((left, right) => left.name.localeCompare(right.name));
+  retired.sort((left, right) => inOneOrder(left.name, right.name));
   return { root: "directory", backups, retired };
 }
 

@@ -225,7 +225,7 @@ export async function createProcessDocumentNormalizationCompiler(
         options.strategy,
         result.stdout,
       );
-      return { response, tokenUsage: documentNormalizationTokenUsage(usage) };
+      return { response, tokenUsage: documentNormalizationTokenUsage(usage), usage };
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

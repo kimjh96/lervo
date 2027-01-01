@@ -1,3 +1,4 @@
+import { inOneOrder } from "@lervo/name-order-contract";
 import {
   type ContextScope,
   type EventEnvelope,
@@ -302,8 +303,8 @@ export function projectManagedContextCoverage(
   }
   documents.sort(
     (left, right) =>
-      left.documentId.localeCompare(right.documentId) ||
-      String(left.contentHash).localeCompare(String(right.contentHash)),
+      inOneOrder(left.documentId, right.documentId) ||
+      inOneOrder(String(left.contentHash), String(right.contentHash)),
   );
 
   const required = documents.filter((document) => document.required);

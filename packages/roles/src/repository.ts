@@ -2,6 +2,7 @@ import { lstat, readFile, readdir } from "node:fs/promises";
 import { basename, resolve } from "node:path";
 
 import { canonicalJson } from "@lervo/event-contract";
+import { inOneOrder } from "@lervo/name-order-contract";
 
 import { assertRoleDefinition } from "./definition.js";
 import { roleProfileHash, roleSha256 } from "./integrity.js";
@@ -283,9 +284,7 @@ function resolveRoleRegistry(sources: Map<string, RepositoryRoleEntry>): RoleReg
   }
   // The memo hands out private clones of these contracts.
   return {
-    contracts: [...resolved.values()].sort((left, right) =>
-      left.roleId.localeCompare(right.roleId),
-    ),
+    contracts: [...resolved.values()].sort((left, right) => inOneOrder(left.roleId, right.roleId)),
     failures,
   };
 }

@@ -7,6 +7,7 @@ import {
 import type { DocumentManifest } from "@lervo/schemas";
 
 import {
+  documentFreshnessAssessmentEndsAt,
   documentFreshnessAssessmentMatches,
   type DocumentFreshnessAssessmentV1,
 } from "./document-freshness-assessment.js";
@@ -32,7 +33,7 @@ export interface DocumentStalenessFinding {
   changedPaths: string[];
 }
 
-/** What one document came to; `reviewDueAt` is when time alone makes it stale. */
+/** What one document came to; `reviewDueAt` is when time alone changes that. */
 export type StalenessJudgment =
   | { status: "current"; reviewDueAt: string }
   /** Nothing to compare: no committed version, or no connected path that a commit held. */
@@ -205,12 +206,15 @@ export function judgeDocumentStaleness(
     });
     const reviewDueAt = result.signals.reviewInterval.dueAt;
     const { review } = input;
+    if (result.status === "current") return { status: "current", reviewDueAt };
     if (
-      result.status === "current" ||
-      (review !== undefined &&
-        answeredByReview(input, { reasons: result.reasons, connectedPaths }, review))
+      review !== undefined &&
+      answeredByReview(input, { reasons: result.reasons, connectedPaths }, review)
     )
-      return { status: "current", reviewDueAt };
+      return {
+        status: "current",
+        reviewDueAt: documentFreshnessAssessmentEndsAt(review.assessment).toISOString(),
+      };
     return {
       status: result.status,
       reviewDueAt,

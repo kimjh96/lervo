@@ -1,3 +1,4 @@
+import { inOneOrder } from "../../../packages/name-order-contract/src/index.mjs";
 import { repositoryRuntimeInventory } from "../../shared/repository-runtime-inventory.mjs";
 import { repositoryRuntimeComponent } from "../../shared/repository-runtime-contract.mjs";
 import { terminalHookComponents } from "./cli-terminal-hook-components.mjs";
@@ -195,7 +196,7 @@ export function createCliReleaseSbom(releaseManifest, lockfile) {
         sha512: pnpmPackageSha512(lockfile, coordinate),
       }),
     ),
-  ].sort((left, right) => left["bom-ref"].localeCompare(right["bom-ref"]));
+  ].sort((left, right) => inOneOrder(left["bom-ref"], right["bom-ref"]));
   const root = rootComponent(releaseManifest);
   const rootDependencies = [
     ...native.map((component) => component["bom-ref"]),
@@ -218,7 +219,7 @@ export function createCliReleaseSbom(releaseManifest, lockfile) {
       ref: packageIdentity(node.coordinate).purl,
       dependsOn: node.dependencies.map((coordinate) => packageIdentity(coordinate).purl).sort(),
     })),
-  ].sort((left, right) => left.ref.localeCompare(right.ref));
+  ].sort((left, right) => inOneOrder(left.ref, right.ref));
 
   const sbom = {
     $schema: "https://cyclonedx.org/schema/bom-1.7.schema.json",

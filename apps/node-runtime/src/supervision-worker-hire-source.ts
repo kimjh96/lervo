@@ -1,5 +1,6 @@
 import { repositoryPathWithinScope } from "@lervo/work-controller";
 import type { OperatingActionPlanV1, SupervisedWorkerHireV1 } from "@lervo/application-contract";
+import { isSameName } from "@lervo/name-order-contract";
 import type { ProjectStorage } from "@lervo/project-storage";
 import { resolveRoleContract } from "@lervo/roles";
 import { workforceLimits } from "@lervo/agent-workforce";
@@ -55,12 +56,7 @@ export async function readCanonicalWorkerHire(input: {
     parent.delegationDepth >= workforceLimits.maximumDelegationDepth ||
     role.version !== task.roleVersion ||
     role.contractHash !== task.roleContractHash ||
-    source.agents.some(
-      (item) =>
-        item.displayName.localeCompare(basis.effect.displayName, undefined, {
-          sensitivity: "accent",
-        }) === 0,
-    ) ||
+    source.agents.some((item) => isSameName(item.displayName, basis.effect.displayName)) ||
     task.expectedPaths.some(
       (path) => !parent.responsibilityPaths.some((scope) => repositoryPathWithinScope(path, scope)),
     ) ||

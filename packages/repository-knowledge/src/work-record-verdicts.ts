@@ -1,5 +1,7 @@
 // Which verdicts were said: on a work's reviews, and of a commit wherever it was said. Whether they
 // let a result close is decided in work-record-approval.ts.
+import { inOneOrder } from "@lervo/name-order-contract";
+
 import type { WorkLedger, WorkRecord } from "./work-record.js";
 import { reviewsOf } from "./work-record-links.js";
 
@@ -19,7 +21,7 @@ export function saidOn(ledger: WorkLedger, itemId: string): Said[] {
   return reviewsOf(ledger, itemId)
     .flatMap((review) => review.verdicts.map((verdict, index) => ({ review, index, verdict })))
     .filter(counts)
-    .sort((left, right) => left.verdict.at.localeCompare(right.verdict.at));
+    .sort((left, right) => inOneOrder(left.verdict.at, right.verdict.at));
 }
 
 /** Every verdict that counts and names one of these commits, on whatever record it was said. */

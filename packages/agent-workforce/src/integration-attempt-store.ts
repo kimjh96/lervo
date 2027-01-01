@@ -1,3 +1,4 @@
+import { inOneOrder } from "@lervo/name-order-contract";
 import { RepositoryCoordinationRecords } from "@lervo/project-storage";
 
 import {
@@ -45,7 +46,7 @@ export async function listWorkspaceIntegrationAttempts(
     invalid("A stored integration attempt is invalid.");
   return stored
     .map((record) => structuredClone(record.value))
-    .sort((left, right) => left.targetLeaseId.localeCompare(right.targetLeaseId));
+    .sort((left, right) => inOneOrder(left.targetLeaseId, right.targetLeaseId));
 }
 
 /**

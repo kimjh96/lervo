@@ -97,7 +97,11 @@ it("gives the facts and one set of derivations to each plan that reads documents
     ...layout,
     status: "current",
   });
-  vi.mocked(inspectStructuralKnowledge).mockResolvedValueOnce({ status: "ready", current: true });
+  vi.mocked(inspectStructuralKnowledge).mockResolvedValueOnce({
+    status: "ready",
+    current: true,
+    createdEntrypoints: [],
+  });
   const documentFacts = () => null;
   const preparedConcepts = { concepts: [], contentHashes: new Map<string, string>() };
   const generations = {
@@ -153,7 +157,11 @@ it("names the status of structural knowledge that is not current, and asks no br
       ...layout,
       status: "current",
     });
-    vi.mocked(inspectStructuralKnowledge).mockResolvedValueOnce({ status, current: false });
+    vi.mocked(inspectStructuralKnowledge).mockResolvedValueOnce({
+      status,
+      current: false,
+      createdEntrypoints: [],
+    });
     const { issues } = await inspectStructuralLifecycle({
       root,
       preparedScan: undefined,

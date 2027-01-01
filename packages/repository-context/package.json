@@ -18,6 +18,7 @@
     "@lervo/context": "workspace:*",
     "@lervo/core": "workspace:*",
     "@lervo/event-contract": "workspace:*",
+    "@lervo/name-order-contract": "workspace:*",
     "@lervo/project": "workspace:*",
     "@lervo/project-storage": "workspace:*",
     "@lervo/repository-knowledge": "workspace:*",

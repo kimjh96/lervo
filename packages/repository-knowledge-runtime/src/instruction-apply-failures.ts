@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { chmod, lstat, mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
+import { inOneOrder } from "@lervo/name-order-contract";
+
 import { readPrivateGoingOn } from "./instruction-capture-private-file.js";
 
 const FAILURES_DIRECTORY = ".lervo/state/knowledge";
@@ -112,7 +114,7 @@ export async function writeInstructionApplyFailures(
     return;
   }
   const kept = [...failures]
-    .sort(([, left], [, right]) => right.lastFailedAt.localeCompare(left.lastFailedAt))
+    .sort(([, left], [, right]) => inOneOrder(right.lastFailedAt, left.lastFailedAt))
     .slice(0, MAXIMUM_FAILURES);
   const file: InstructionApplyFailureFile = {
     schemaVersion: 1,
