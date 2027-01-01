@@ -94,7 +94,7 @@ if (guardsPush) {
       now: new Date(),
     });
     process.stdout.write(
-      `::warning title=Every proof is stopped::${cause} in run ${run}. Every run tests everything until the cause is repaired (ADR-1214).\n`,
+      `::warning title=Every proof is stopped::${cause} in run ${run}. Every run tests everything until the cause is repaired (ADR-1215).\n`,
     );
   }
   if (action.search)

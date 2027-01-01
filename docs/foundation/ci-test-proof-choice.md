@@ -50,6 +50,7 @@ A file is proven when one pass still holds for the tree. Otherwise it is named w
 | `failed_since`   | The file failed in a later run than every pass                                             |
 | `unread_since`   | A later run than every pass could not name all its failures                                |
 | `failed_on_main` | The file failed on a red `main` that the tree stands on                                    |
+| `proofs_stopped` | A stop stands, so no proof counts; the detail names its cause and run                      |
 | `not_compared`   | The comparison failed, or GitHub no longer has the tree of the pass; the detail says which |
 
 Every file is `no_record` when `main` is red and no file stands for the failure, or when the marker of a red `main` does not read.
@@ -59,6 +60,19 @@ The job publishes `lervo-ci-proof-choice` for 14 days. Its `carried.json.gz` is 
 ## A miss
 
 When tests failed, the job `Compare failed tests with their proofs` reads the run's ledgers and publishes `lervo-ci-proof-misses` for 30 days, contract `lervo-ci-proof-misses-v1`, also when it found none. A failed file that the choice called proven is a miss. In an `unproven` run a proven file does not run, so once the choice decides only a run of every test can show one. The report holds each with the run whose pass was its proof. `complete` is `false`, with the warning `ci_proof_misses_unknown`, when a shard left no whole ledger, a shard failed for something outside every test file, or no failed file has a name. Such a run counts as unknown, not as one without a miss. An unsteady test can be one too. A person decides that, as on the [shadow's page](ci-test-function-shadow.md).
+
+## The stop of every proof
+
+A miss in a run of every test on `main` stops all proofs ([ADR-1215](../decisions/operations/services/merge-admission/1215-stop-every-proof-after-a-missed-one-until-its-repair-is-on-main.md)). When the run's tests fail a second time, the [main guard](code-quality-and-commit-ci.md#the-main-guard) reads `lervo-ci-proof-misses` of that attempt and writes `refs/lervo/proof-stops`. Its one file, `proof-stop.json`, holds `schemaVersion`, `cause`, `commit`, `run`, `at`, at most 64 `missed` files with the run that had proven each, and `repairedBy`.
+
+| Cause            | Meaning                                                                                                             |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `proof_missed`   | A file failed twice although a proof said that it still passes. This counts in `observe` too                        |
+| `proof_unjudged` | With the switch `on`, tests failed twice and the run does not say, or not completely, whether proofs stood for them |
+
+Every choice then names each file `proofs_stopped`, reads no set, and carries nothing on. The landing step closes a landing whose run began before the stop and left tests out (`proofs_stopped`), and its heads are checked again. While the stop does not read, every test runs, and such a landing waits (`proof_stop_unread`).
+
+`node scripts/quality/proof-stop.mjs` shows the stop. After the repair of the cause is on `main`, `node scripts/quality/proof-stop.mjs --repaired <commit>` ends it for the trees that hold that commit. It refuses a commit that is not on `main` (`proof_stop_repair_not_on_main`).
 
 ## When it cannot say
 
@@ -73,6 +87,7 @@ A set that does not read, or a GitHub call that fails, ends the choice: the run 
 
 ## Code
 
+- `scripts/quality/lib/proof-stop.mjs`: the stop. `scripts/quality/lib/marker-ref.mjs` keeps it in Git, as it keeps the mark of a red `main`.
 - `scripts/quality/ci-proof-set.mjs`, `scripts/quality/ci-proof-choose.mjs`, and `scripts/quality/ci-proof-misses.mjs`: the three commands.
 - `scripts/quality/lib/ci-proof-places.mjs`: where a pass has to stand. The shadow asks the same function.
 - `scripts/quality/lib/ci-proof-set.mjs` and `ci-proof-sources.mjs`: a set's contents, and finding the newest.

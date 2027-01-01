@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2027-01-01
 Amends: [ADR-1183](1183-run-only-what-a-tree-has-no-proof-for-and-merge-from-the-check-itself.md) (order, step 4: it is built and watched before the count of step 3 ends, and the holds, units, and shadow leave in the change after it is on), [ADR-0565](../0565-record-what-each-ci-test-file-reads-before-reusing-its-result.md) (stage 3: the count of step 3 takes the place of its 14-day shadow as the condition for reuse by file), [ADR-0725](../continuous-integration/0725-test-what-a-pull-request-affects-guard-main-and-merge-a-release-only-up-to-date.md) (decision 1), [ADR-1035](1035-rerun-what-mains-change-reaches-after-a-recorded-pass.md) (what a rerun tests), [ADR-1159](1159-run-a-pull-requests-own-tests-first-and-leave-its-dependents-to-the-landing.md) (what a pull request tests). Once the choice decides, every file without a proof runs instead of the units that these three select.
+Amended by: [ADR-1215](1215-stop-every-proof-after-a-missed-one-until-its-repair-is-on-main.md) (limits)
 Related: `pli_ca74c1892fbc34a8dc43d77b`, `pli_2daba744`; [ADR-1202](1202-mark-a-failure-against-every-pass-that-could-have-been-its-proof.md), [ADR-1187](1187-let-a-push-to-main-take-the-pass-of-the-landing-that-made-it.md), [order of work](../../../../roadmap/operations/test-and-merge-flow.md)
 
 ## Context
@@ -41,4 +42,4 @@ ADR-1183 also left open where a plan finds the proofs. The records lie in the ar
 - While the choice decides, the count of false marks between two whole runs (step 3) also reads pushes to `main` that ran only a part. It is over by then, and leaves with the shadow.
 - The tools of the job that chooses stand for those of the shards. GitHub can give one run two machine images. Then a file is skipped on the word of the first.
 - What a build script reaches through a path it puts together is not among its files (decision 8). One that starts that way, or a tool of the runner that is not in the lockfile, ends no proof when it changes. The whole run of `main` every six hours finds what that hides.
-- Proof stops (ADR-1183, decision 10) and the second try in the same job (decision 9) are not part of this change. The switch goes on after the stops are built.
+- The second try in the same job (ADR-1183, decision 9) is not part of this change. Neither were the proof stops (decision 10), which ADR-1215 builds. The switch goes on only with them.

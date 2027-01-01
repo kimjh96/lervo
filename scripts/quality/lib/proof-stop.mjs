@@ -1,4 +1,4 @@
-// The stop of every proof after a missed one (ADR-1183, decision 10; ADR-1214). A miss shows that the
+// The stop of every proof after a missed one (ADR-1183, decision 10; ADR-1215). A miss shows that the
 // records lack some kind of input, and no machine can tell which. So until a person has repaired the
 // cause, no older pass stands for any test.
 import { validTestFile } from "./ci-test-selection.mjs";

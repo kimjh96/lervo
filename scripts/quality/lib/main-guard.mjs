@@ -96,7 +96,7 @@ export function failedLedgerFiles(ledgers) {
  *   run for a newer one but promises no order, so the newest itself can be dropped (ADR-1044).
  * - `wholePass`: whether a passed run held every test shard. Any other pass, such as one on a
  *   landing's word or of documentation alone, says nothing about the mark (ADR-1187).
- * - `proofMissed`: whether a proof stood for a failing file (ADR-1214).
+ * - `proofMissed`: whether a proof stood for a failing file (ADR-1215).
  * - `selectionMiss`: whether the merged pull request's own affected selection skipped a failing
  *   file; null when that cannot be told.
  *

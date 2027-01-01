@@ -50,7 +50,7 @@ const missed = (...files) => ({
   missed: files.map((file) => ({ file, run: 3 })),
 });
 
-describe("the stop of every proof (ADR-1214)", () => {
+describe("the stop of every proof (ADR-1215)", () => {
   it("stands for every tree, and says since when and why", () => {
     const { git, commits } = repository("red", "later");
     expect(proofStopFor(git, commits[1])).toBe(null);

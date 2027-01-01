@@ -458,7 +458,7 @@ describe("the steps of a landing (ADR-1047)", () => {
   });
 });
 
-describe("a landing whose check relied on proofs (ADR-1214)", () => {
+describe("a landing whose check relied on proofs (ADR-1215)", () => {
   /** A landing of two heads that passed, its check begun at `clock` 1,000. */
   async function passedLanding({ provenOut }) {
     clock = 1_000;

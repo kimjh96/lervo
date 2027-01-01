@@ -18,7 +18,7 @@ const CONFLICTING = "DIRTY";
 const NOT_COMPUTED = "UNKNOWN";
 /** The step while a landing passed and the run of its check goes on. */
 export const CHECK_ENDING = "check_ending";
-/** The step that closes a landing because proofs its check relied on were stopped (ADR-1214). */
+/** The step that closes a landing because proofs its check relied on were stopped (ADR-1215). */
 export const PROOFS_STOPPED = "proofs_stopped";
 /** The step while nobody can read whether proofs are stopped. */
 const PROOF_STOP_UNREAD = "proof_stop_unread";

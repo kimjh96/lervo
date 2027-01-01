@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Shows or ends the stop of every proof (ADR-1214).
+// Shows or ends the stop of every proof (ADR-1215).
 //
 //   proof-stop.mjs                       what stands now
 //   proof-stop.mjs --repaired <commit>   ends it for trees that hold this commit of main

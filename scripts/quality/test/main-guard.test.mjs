@@ -484,7 +484,7 @@ describe("main guard effects", () => {
     );
   });
 
-  it("says that a proof stood for a failed file, and names that as the cause (ADR-1214)", async () => {
+  it("says that a proof stood for a failed file, and names that as the cause (ADR-1215)", async () => {
     const { work, red } = await repository();
     const file = "apps/cli/test/a.test.ts";
     const failedTwice = { HEAD_SHA: red, CONCLUSION: "failure", RUN_ATTEMPT: "2" };

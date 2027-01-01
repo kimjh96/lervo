@@ -25,7 +25,7 @@ function endOf(origin, proof, compare) {
  * `{ proven: Map<file, origin>, unproven: Map<file, { reason, detail }> }` of `files`. `sets`: from
  * `readProofSets`. `failedOnMain`: the files that failed on a red `main` below the tree.
  * `compare(origin)`: the comparison of an origin's tree with the tested one; it may throw.
- * `stopped`: why no proof counts now (ADR-1214), or `null`.
+ * `stopped`: why no proof counts now (ADR-1215), or `null`.
  */
 export function chooseByProofs({ files, sets, failedOnMain = [], compare, stopped = null }) {
   const origins = sets

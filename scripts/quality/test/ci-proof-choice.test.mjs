@@ -213,7 +213,7 @@ describe("the choice for a tree that is checked out (ADR-1211)", () => {
     expect(red).toMatchObject({ proven: [], carried: null });
   });
 
-  it("proves nothing while proofs are stopped, and reads and carries no older one (ADR-1214)", async () => {
+  it("proves nothing while proofs are stopped, and reads and carries no older one (ADR-1215)", async () => {
     const stopped = await choiceFor({}, { readStop: () => "proof_missed 7" });
     expect(stopped).toMatchObject({ proven: [], places: [], carried: null });
     expect(new Set(Object.values(stopped.reasons))).toEqual(new Set([NO_PROOF.stopped]));

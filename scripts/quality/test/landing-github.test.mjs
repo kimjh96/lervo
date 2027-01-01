@@ -407,7 +407,7 @@ describe("building and merging a landing", () => {
   });
 });
 
-describe("what a run left out (ADR-1214)", () => {
+describe("what a run left out (ADR-1215)", () => {
   const leftOut = (...names) =>
     adapter({
       "GET actions/runs/7/attempts/2/jobs?per_page=100&page=1": {
