@@ -9,7 +9,7 @@ import {
   type AgentMemoryGroundMaterial,
 } from "@lervo/repository-knowledge";
 
-import { git } from "./agent-memory-git.js";
+import { gitOutput } from "./agent-memory-git.js";
 import type { FindWork } from "./agent-memory-ground-track.js";
 import { tipsSince, type GroundTree } from "./agent-memory-ground-tree.js";
 import type { StoredAgentMemory } from "./agent-memory-store.js";
@@ -47,19 +47,12 @@ async function textsWhenWritten(root: string, tip: string, at: string, paths: re
 }
 
 async function changesSince(root: string, tip: string, path: string, since: string) {
-  const log = await git(root, [
-    "log",
-    "--format=%cs %s",
-    `--max-count=${MOST_CHANGES}`,
-    `--since=${since}`,
-    tip,
-    "--",
-    path,
-  ]);
-  if (!log.ok) throw new Error("agent_memory_ground_log_unread");
-  return log.out
-    .split("\n")
-    .flatMap((line) => (line === "" ? [] : [line.slice(0, LINE_CHARACTERS)]));
+  const log = await gitOutput(
+    root,
+    ["log", "--format=%cs %s", `--max-count=${MOST_CHANGES}`, `--since=${since}`, tip, "--", path],
+    "agent_memory_ground_log_unread",
+  );
+  return log.split("\n").flatMap((line) => (line === "" ? [] : [line.slice(0, LINE_CHARACTERS)]));
 }
 
 /**

@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { execFile } from "../src/index.js";
+import { execFile, stoppedAtLimit } from "../src/index.js";
 
 // Real child processes: what is lost here is lost between Node's timers and its pipes.
 const execute = promisify(execFile);
@@ -92,6 +92,47 @@ describe("a time limit that passes while this process is blocked", () => {
     blockUntilEnded(marked);
     expect(await settled).toMatchObject({ killed: true });
   }, 15_000);
+});
+
+describe("a process this one was too busy to read", () => {
+  /** More than a pipe holds, so the process waits until it is read. */
+  const LONG = 1_000_000;
+  const long = ["-e", `process.stdout.write("x".repeat(${LONG}))`];
+
+  it("is given the time again and gives its whole answer", async () => {
+    const answer = execute(process.execPath, long, { timeout: 2_000, maxBuffer: 2 * LONG });
+    // The first piece is there, and then nothing is read until the limit passed.
+    sleep(2_500);
+    expect((await answer).stdout).toHaveLength(LONG);
+  }, 15_000);
+
+  it("is stopped when it is still running after that, and says what it was given", async () => {
+    const settled = execute("/bin/sleep", ["30"], { timeout: 500 }).catch(
+      (error: unknown) => error,
+    );
+    const began = performance.now();
+    sleep(5_000);
+    const error = await settled;
+    expect(error).toMatchObject({ killed: true, signal: "SIGTERM" });
+    // At most the limit once more, however long this process was busy.
+    expect(stoppedAtLimit(error)).toEqual({ limitMs: 500, grantedMs: 500 });
+    expect(performance.now() - began).toBeGreaterThanOrEqual(5_500);
+  }, 15_000);
+
+  it("is given nothing when this process could read all along", async () => {
+    const error = await execute("/bin/sleep", ["30"], { timeout: 2_000 }).catch(
+      (failure: unknown) => failure,
+    );
+    expect(stoppedAtLimit(error)).toEqual({ limitMs: 2_000, grantedMs: 0 });
+  }, 15_000);
+
+  it("names no limit for a process that failed by itself", async () => {
+    const error = await execute("/bin/sh", ["-c", "exit 3"], { timeout: 5_000 }).catch(
+      (failure: unknown) => failure,
+    );
+    expect(error).toMatchObject({ code: 3 });
+    expect(stoppedAtLimit(error)).toBeNull();
+  });
 });
 
 describe("the timers of a call that ended", () => {
