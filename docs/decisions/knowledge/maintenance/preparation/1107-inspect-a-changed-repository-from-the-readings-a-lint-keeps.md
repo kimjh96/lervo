@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-29
-Amended by: [ADR-1150](1150-answer-whether-structural-knowledge-is-current-without-making-it.md) (the plans after an edit), [ADR-1163](1163-follow-the-changes-of-a-kept-scan-in-an-inspection.md) (the scan after an edit), [ADR-1173](../cycle-observation/1173-keep-what-a-document-check-read-when-its-turn-ends.md) (one more)
+Amended by: [ADR-1150](1150-answer-whether-structural-knowledge-is-current-without-making-it.md) (the plans after an edit), [ADR-1163](1163-follow-the-changes-of-a-kept-scan-in-an-inspection.md) (the scan after an edit), [ADR-1173](../cycle-observation/1173-keep-what-a-document-check-read-when-its-turn-ends.md) (one more), [ADR-1188](../cycle-observation/1188-follow-only-what-changed-in-the-residents-discovery.md) (the resident's discovery too)
 Amends: [ADR-1058](1058-lint-a-repository-from-one-scan-and-keep-its-git-histories-between-lints.md) (which commands use the kept caches)
 Amends: [ADR-1081](1081-judge-an-unchanged-document-from-the-facts-an-earlier-lint-read.md) (who keeps the facts)
 Amends: [ADR-0829](0829-reuse-an-unchanged-files-reading-across-query-processes.md) (an inspection passes the cache of file readings too)
