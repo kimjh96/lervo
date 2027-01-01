@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_7548115dc32b2cc9eb36c2cb"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Opening a long conversation peaks lower in memory than in 0.27.38, whose install its memory check stopped: a message that opens no longer moves the lines above it by parts of a pixel."

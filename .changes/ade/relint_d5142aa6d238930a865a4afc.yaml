@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_d5142aa6d238930a865a4afc"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "What an agent writes as a conversation fades in now waits for the fade to end, so the messages no longer jump under it."
