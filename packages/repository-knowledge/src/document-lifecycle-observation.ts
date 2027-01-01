@@ -1,8 +1,7 @@
 import { lstat, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
-import { readDocumentFreshnessAssessments } from "./document-freshness-assessment-store.js";
-import { currentWorkingFreshnessAssessments } from "./document-freshness-assessment-working-state.js";
+import { workingFreshnessAnswers } from "./document-freshness-assessment-working-state.js";
 import {
   evaluateDocumentLifecycle,
   type DocumentLifecycleEvaluation,
@@ -51,7 +50,7 @@ export type DocumentLifecycleRecording =
  * assessments. A call with the same coordinate does nothing, so an unchanged repository rebuilds
  * the web at most once per day. A call that runs builds the web, evaluates within its budget, and
  * writes the web with its lifecycle rows and then the record with its summary. Failures are
- * thrown; callers treat them as a missing shadow reading.
+ * thrown, unread settled answers among them; callers treat them as a missing shadow reading.
  */
 export async function recordDocumentLifecycle(input: {
   root: string;
@@ -66,10 +65,7 @@ export async function recordDocumentLifecycle(input: {
     commands: "stored",
     now: input.now,
   });
-  const assessments = await currentWorkingFreshnessAssessments(
-    input.root,
-    await readDocumentFreshnessAssessments(input.root),
-  );
+  const assessments = await workingFreshnessAnswers(input.root);
   const evaluation = await evaluateDocumentLifecycle({
     web,
     record,

@@ -9,6 +9,7 @@ import {
 } from "@lervo/repository-registry";
 import type { WatchedListName } from "@lervo/session-host-contract";
 
+import { listWatchFailures } from "./core-link-list-watch-failures.js";
 import { hostedConversationProfilesPath } from "./hosted-conversation-profiles.js";
 import { hostedLaunchRecordsPath } from "./hosted-launch-records.js";
 import {
@@ -55,6 +56,7 @@ export interface ListChangeSources {
 
 function hostListChangeSources(): ListChangeSources {
   const registry = defaultRepositoryRegistryPath();
+  const failed = listWatchFailures((line) => void process.stderr.write(line));
   return {
     registry,
     workspaces: [hostedLaunchRecordsPath(), hostedConversationProfilesPath()],
@@ -64,7 +66,7 @@ function hostListChangeSources(): ListChangeSources {
       files: knowledgeEmptyHostSources(projectId, repositoryRoot),
       answer: () => repositoryKnowledgeEmptyHost(projectId, repositoryRoot),
     }),
-    watch: (sources, notify) => watchFiles(sources.files, notify, undefined, sources.trees),
+    watch: (sources, notify) => watchFiles(sources.files, notify, failed, sources.trees),
     debounceMilliseconds: 100,
   };
 }

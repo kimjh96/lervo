@@ -545,7 +545,11 @@ it.each(nativeModes)(
       await execute("git", ["-C", root, "init"]);
       await writeFile(join(root, "tracked.ts"), "first");
       const notify = vi.fn();
-      stop = await watchRepositoryChanges(root, notify, notify, { watchMode });
+      stop = await watchRepositoryChanges(root, notify, notify, {
+        watchMode,
+        // Without a commit the repository's digest cannot be read, and each gap would say so.
+        digest: () => Promise.resolve("unchanged"),
+      });
       const started = await readsAtRest();
 
       await mkdir(join(root, "made"));

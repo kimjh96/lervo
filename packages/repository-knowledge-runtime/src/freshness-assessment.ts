@@ -12,7 +12,8 @@ import {
   answeredCodeNames,
   answeredQuestions,
   carriedFreshnessQuestions,
-  readDocumentFreshnessAssessments,
+  readSettledFreshnessAnswers,
+  type SettledFreshnessAnswer,
   type DocumentFreshnessAssessmentV1,
   type DocumentFreshnessCandidateV1,
   type DocumentFreshnessRejection,
@@ -55,7 +56,9 @@ export async function settleFreshnessAssessment(input: {
   const root = context.storage.paths.repositoryRoot;
   // ADR-1066, ADR-1125: the store keeps one assessment per document, so this one carries the
   // earlier answers.
-  const earlier = await readDocumentFreshnessAssessments(root);
+  const earlier = await readSettledFreshnessAnswers(root);
+  // Without them this one would drop what they answered, so the candidate waits as it is.
+  if (earlier === null) return candidate;
   const carriedQuestions = carriedFreshnessQuestions(
     dependency.question,
     answeredQuestions(earlier, candidate.documentPath, candidate.sourceHash),
@@ -151,8 +154,11 @@ function reviewedEvidence(page: FreshnessEvidenceBundleV1): FreshnessEvidenceBun
 }
 
 /** The assessment already recorded for the candidate's exact document and dependency bytes. */
-async function recordedAssessment(root: string, candidate: DocumentFreshnessCandidateV1) {
-  return (await readDocumentFreshnessAssessments(root)).find(
+function recordedAssessment(
+  settled: readonly SettledFreshnessAnswer[],
+  candidate: DocumentFreshnessCandidateV1,
+) {
+  return settled.find(
     (record) =>
       record.assessment.documentPath === candidate.documentPath &&
       record.assessment.documentHash === candidate.sourceHash &&
@@ -191,6 +197,39 @@ function freshnessReviewProgress(
   };
 }
 
+/**
+ * What ends a review before it asks anything: an answer that could not be kept defers it, and one
+ * already recorded for the same bytes settles it. Null when the review has to be asked.
+ */
+async function outcomeBeforeReview(
+  context: FreshnessGenerationContext,
+  candidate: DocumentFreshnessCandidateV1,
+): Promise<{ candidate: DocumentFreshnessCandidateV1; deferred: string | null } | null> {
+  const root = context.storage.paths.repositoryRoot;
+  if (
+    writerEventSchemaVersion(context.storage.writableEventSchemaVersion) <
+    knowledgeMaintenanceEventSchemaVersion
+  )
+    return { candidate, deferred: "freshness_assessment_reader_transition_required" };
+  const settled = await readSettledFreshnessAnswers(root);
+  // The review's answer could not be kept beside them, so its call would be spent for nothing.
+  if (settled === null) return { candidate, deferred: "freshness_settled_answers_unreadable" };
+  const prior = recordedAssessment(settled, candidate);
+  if (
+    prior === undefined ||
+    !(await documentCurrent(context, candidate)) ||
+    !(await freshnessDependenciesCurrent(root, prior.assessment.dependency))
+  )
+    return null;
+  const verified = {
+    ...candidate,
+    state: "verified" as const,
+    assessmentReceiptHash: prior.receiptHash,
+  };
+  await writeFreshnessCandidate(root, verified);
+  return { candidate: verified, deferred: null };
+}
+
 /** Resume a no-change proposal through a fresh independent provider process, never an apply. */
 export async function reviewPendingFreshnessAssessment(
   context: FreshnessGenerationContext,
@@ -211,29 +250,8 @@ export async function reviewPendingFreshnessAssessment(
   usageReported?: boolean;
 }> {
   const root = context.storage.paths.repositoryRoot;
-  if (
-    writerEventSchemaVersion(context.storage.writableEventSchemaVersion) <
-    knowledgeMaintenanceEventSchemaVersion
-  )
-    return {
-      candidate,
-      tokensObserved: 0,
-      deferred: "freshness_assessment_reader_transition_required",
-    };
-  const prior = await recordedAssessment(root, candidate);
-  if (
-    prior !== undefined &&
-    (await documentCurrent(context, candidate)) &&
-    (await freshnessDependenciesCurrent(root, prior.assessment.dependency))
-  ) {
-    const next = {
-      ...candidate,
-      state: "verified" as const,
-      assessmentReceiptHash: prior.receiptHash,
-    };
-    await writeFreshnessCandidate(root, next);
-    return { candidate: next, tokensObserved: 0, deferred: null };
-  }
+  const before = await outcomeBeforeReview(context, candidate);
+  if (before !== null) return { ...before, tokensObserved: 0 };
   const bytes = await context.storage.artifacts.get(
     `lervo-cas://sha256/${candidate.bundleHash.slice(7)}`,
   );

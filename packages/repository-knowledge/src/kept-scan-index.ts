@@ -199,16 +199,6 @@ export class KeptScanIndex {
   }
 
   /**
-   * The index of the scan that holds each given source, and its units, in place of the one at the
-   * same path; null when the scan has no source there or an id is not one `stableId` makes. Only
-   * the groups of the given sources are read and hashed.
-   */
-  replacing(replacements: readonly ReplacedScanSource[]): KeptScanIndex | null {
-    if (replacements.some(({ source }) => this.source(source.path) === null)) return null;
-    return this.changed({ placed: replacements, gone: [] });
-  }
-
-  /**
    * The index of the scan that holds each placed source, whether or not this one has a source at its
    * path, and none at the paths that are gone; null when an id is not one `stableId` makes. Only the
    * groups of those paths are read and hashed.

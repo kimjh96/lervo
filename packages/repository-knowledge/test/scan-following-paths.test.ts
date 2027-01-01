@@ -53,6 +53,11 @@ const move = (root: string, from: string, to: string) => rename(at(root, from), 
 const remove = (root: string, path: string) => rm(at(root, path), { recursive: true });
 const NOTE = "notes/ignored.txt";
 const CODE = "export const came = 1;\n";
+/** Two documents of one folder, one of them two folders further down. */
+const DEEP_GUIDES = ["guides/first.md", "guides/deep/er/second.md"];
+const writeDeepGuides: Change = async (root) => {
+  for (const path of DEEP_GUIDES) await write(root, path, "# Guide\n");
+};
 
 async function policyWith(root: string, from: RegExp, to: string): Promise<void> {
   const policy = at(root, REPOSITORY_KNOWLEDGE_POLICY_PATH);
@@ -250,6 +255,20 @@ describe("a scan follows the paths that came and went", () => {
       ["docs/specs/plan.md"],
     ],
     [
+      "Git ignores a folder that holds folders",
+      (root) => write(root, ".gitignore", ".lervo/state/\nguides/\n"),
+      [".gitignore"],
+      DEEP_GUIDES,
+      writeDeepGuides,
+    ],
+    [
+      "a folder that holds folders becomes a working tree of its own",
+      (root) => write(root, "guides/.git", "gitdir: elsewhere\n"),
+      [],
+      DEEP_GUIDES,
+      writeDeepGuides,
+    ],
+    [
       "a folder is no longer a working tree of its own",
       (root) => remove(root, "docs/specs/.git"),
       ["docs/specs/plan.md"],
@@ -409,6 +428,10 @@ describe("a path that a full scan has to judge", () => {
     expect((await inspected(root)).full).toBe(true);
     // A file beside the generated ones leaves them as they were.
     await write(root, `${page}.txt`, "Beside it.\n");
+    later();
+    expect((await inspected(root)).full).toBe(false);
+    // Its folder was walked again, and the page is still none of the scan's files.
+    await write(root, page, text);
     later();
     expect((await inspected(root)).full).toBe(false);
   });

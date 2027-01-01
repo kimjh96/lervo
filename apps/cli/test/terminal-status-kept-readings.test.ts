@@ -137,7 +137,7 @@ it("records in the background from kept readings what a whole inspection finds",
       await recordRepositoryKnowledgeLifecycle(root, revision, (caches) =>
         unstored.push(...caches),
       ),
-    ).toBe("recorded");
+    ).toEqual({ status: "recorded" });
     const { issues, advisories } = (await readRecordedKnowledgeLifecycle({
       root,
       repository: captured,

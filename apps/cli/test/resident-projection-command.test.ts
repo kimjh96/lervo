@@ -8,6 +8,7 @@ vi.mock("../src/resident-projection-worker.js", () => ({
   serveResidentProjections: ports.serve,
 }));
 
+import type { prefetchResidentProjections } from "../src/resident-projection-prefetch.js";
 import { runResidentProjectionWorker } from "../src/resident-projection-command.js";
 
 afterEach(() => vi.restoreAllMocks());
@@ -17,7 +18,13 @@ it("names in the resident's log each reading a repository could not keep, and wh
   ports.serve.mockImplementation(async (refresh: (root: string, movedAt: Date) => Promise<void>) =>
     refresh("/work/shop\nforged line", movedAt),
   );
-  ports.prefetch.mockImplementation(async (root, _movedAt, keepReadings, tellBundleRefresh) => {
+  const refresh: typeof prefetchResidentProjections = async (
+    root,
+    _movedAt,
+    keepReadings,
+    tellBundleRefresh,
+    tellUnkeptFailure,
+  ) => {
     keepReadings([]);
     keepReadings([
       { cache: "file-reads", code: "preparation_cache_write_failed", reason: "ENOSPC" },
@@ -29,7 +36,9 @@ it("names in the resident's log each reading a repository could not keep, and wh
     tellBundleRefresh(root, { status: "failed", code: "unclassified_failure", detail: null });
     tellBundleRefresh(root, { status: "left", folders: ["state/apply-1-a", "state/apply-2-b"] });
     tellBundleRefresh(root, { status: "left_unread", code: "EACCES", detail: "not allowed" });
-  });
+    tellUnkeptFailure(root, "no space\nleft");
+  };
+  ports.prefetch.mockImplementation(refresh);
   // The worker ends its process once the resident is gone.
   vi.spyOn(process, "exit").mockImplementation((() => undefined) as never);
   const lines: string[] = [];
@@ -44,8 +53,9 @@ it("names in the resident's log each reading a repository could not keep, and wh
     movedAt,
     expect.any(Function),
     expect.any(Function),
+    expect.any(Function),
   );
-  expect(lines).toHaveLength(8);
+  expect(lines).toHaveLength(9);
   const stamp = String.raw`^\S+Z pid ${process.pid} lervo \S+ `;
   expect(lines[0]).toMatch(new RegExp(`${stamp}preparation_cache_write_failed: .*file-reads`, "u"));
   expect(lines[1]).toMatch(
@@ -76,6 +86,12 @@ it("names in the resident's log each reading a repository could not keep, and wh
   expect(lines[7]).toMatch(
     new RegExp(
       `${stamp}EACCES: .* left in /work/shop forged line, .* not known .* Detail: not allowed\\.\n$`,
+      "u",
+    ),
+  );
+  expect(lines[8]).toMatch(
+    new RegExp(
+      `${stamp}knowledge_lifecycle_recording_unkept: .*: no space left\\. .* /work/shop forged line\\.\n$`,
       "u",
     ),
   );

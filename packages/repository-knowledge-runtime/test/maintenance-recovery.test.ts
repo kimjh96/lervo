@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import {
   lintRepositoryKnowledge,
   observeDocumentFreshnessFindings,
-  readDocumentFreshnessAssessments,
+  settledFreshnessAnswers,
   sha256,
 } from "@lervo/repository-knowledge";
 import { buildFreshnessEvidenceBundle } from "../src/freshness-evidence-bundle.js";
@@ -145,9 +145,9 @@ it(
     await f.plan({ "docs/specs/runtime.md": { operation: "no_change_needed" } });
     await f.cycle();
     expect((await listFreshnessCandidates(f.root))[0]!.state).toBe("generated");
-    expect(await readDocumentFreshnessAssessments(f.root)).toEqual([]);
+    expect(await settledFreshnessAnswers(f.root)).toEqual([]);
     await f.cycle();
-    const records = await readDocumentFreshnessAssessments(f.root);
+    const records = await settledFreshnessAnswers(f.root);
     expect(records).toHaveLength(1);
     expect(records[0]!.assessment.assessedRevision).toMatch(/^[a-f0-9]{40}$/u);
     expect((await f.providerCalls()).map((call) => call.task)).toEqual([
@@ -340,7 +340,7 @@ it("settles the staleness report of a document that links a directory until it i
   await f.plan({ [path]: { operation: "no_change_needed" } });
   await f.cycle();
   await f.cycle();
-  const [record] = await readDocumentFreshnessAssessments(f.root);
+  const [record] = await settledFreshnessAnswers(f.root);
   expect(record?.assessment.dependency.directories).toEqual(["assets"]);
   expect(await stale()).toBe(false);
 

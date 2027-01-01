@@ -50,6 +50,8 @@ import { keptSaveAttentionItems, type KeptSaves } from "./kept-save-attention.js
 import { agentMemoryStepAttentionItems } from "./agent-memory-step-attention.js";
 import { privateRecordAttentionItems } from "./private-record-attention.js";
 import { knowledgeObserverAttentionItems } from "./knowledge-observer-attention.js";
+import { knowledgeLifecycleRecordingAttentionItems } from "./knowledge-lifecycle-recording-attention.js";
+import type { KnowledgeLifecycleRecordingFailure } from "./knowledge-lifecycle-recording-failures.js";
 import { turnSettlementAttentionItems } from "./turn-settlement-attention.js";
 import { ownerTurnStepAttentionItems } from "./owner-turn-step-attention.js";
 import { uncheckedTurnAttentionItems } from "./unchecked-turn-attention.js";
@@ -244,6 +246,10 @@ export interface OperatingAttentionReportInput extends WorkAttention {
   knowledgeObserverFailures?: DetachedRunReading<KnowledgeObserverFailure["step"]> | null;
   /** pli_47954897: turn settlement worker steps whose latest run failed, or an unreadable record. */
   turnSettlementFailures?: DetachedRunReading<TerminalTurnSettlementFailure["step"]> | null;
+  /** pli_42d80b6b: why the lifecycle was last not recorded, or an unreadable record. */
+  lifecycleRecordingFailures?: DetachedRunReading<
+    KnowledgeLifecycleRecordingFailure["step"]
+  > | null;
   /** pli_3f687473: owner-turn steps whose latest run failed, or an unreadable record. */
   ownerTurnStepFailures?: DetachedRunReading<OwnerTurnStepFailure["step"]> | null;
   /** ADR-0981: turns that ended unchecked with no later check kept, or an unreadable record. */
@@ -320,6 +326,10 @@ export function createOperatingAttentionReport(
         ...privateRecordAttentionItems(input.setAsidePrivateRecords, input.observedAt),
         ...knowledgeObserverAttentionItems(input.knowledgeObserverFailures, input.observedAt),
         ...turnSettlementAttentionItems(input.turnSettlementFailures, input.observedAt),
+        ...knowledgeLifecycleRecordingAttentionItems(
+          input.lifecycleRecordingFailures,
+          input.observedAt,
+        ),
         ...ownerTurnStepAttentionItems(input.ownerTurnStepFailures, input.observedAt),
         ...uncheckedTurnAttentionItems(input.uncheckedTurns),
         ...conversationCleanupAttentionItems(

@@ -82,7 +82,7 @@ describe("freshness maintenance events (ADR-0706)", () => {
         verificationContractHash: sha256("verification contract"),
       },
     });
-    // readDocumentFreshnessAssessments reads the event back by this ID and drops the record
+    // settledFreshnessAnswers reads the event back by this ID and drops the record
     // without it.
     expect(events.get(documentFreshnessAssessmentEventId(receiptHash))).toMatchObject({
       type: "document.freshness.assessment.recorded",
