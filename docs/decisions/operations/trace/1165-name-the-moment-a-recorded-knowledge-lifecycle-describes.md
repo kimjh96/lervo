@@ -50,7 +50,7 @@ A commit of the same files can change the staleness advisories, which read histo
 - The resident drops why a recording was not stored, that failure included, so attention shows an `earlier` entry without its cause. It did so before this decision too. `pli_42d80b6b6e4fb654333acb2e` holds the correction.
 - The changed paths of a terminal turn no longer name `.git`. Such a turn is observed and not refused, and the paths come from the files of the revision.
 - A turn in a linked worktree that began under a release before item 8 and ends under one with it compares a list of files that holds `.git` with one that does not, so `.git` counts as changed in that turn. The next turn compares two lists of one release.
-- A `.git` that changes after the verification ended is not seen, also in a run whose context is corrected then. That step (`apps/cli/src/managed-run-outcomes.ts`) compares the revision alone, because the result of a run does not name its Git entry. The recorded verification is not wrong: it ran against the entry the run left. A run without a correction compares no file after its verification either.
+- A `.git` that changes after the verification ended is not seen, also in a run whose context is corrected then. That step (`apps/cli/src/managed-run-outcomes.ts`) compares the revision alone, because the result of a run does not name its Git entry. The recorded verification is not wrong: it ran against the entry the run left. A run without a correction does not compare the revision then. It compares only the files that the run changed. A difference there makes that file's outcome unavailable, and fails the run only when the policy requires a passed outcome.
 
 ## Failure and privacy
 
