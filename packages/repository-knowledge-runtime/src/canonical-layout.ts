@@ -7,11 +7,25 @@ import {
 } from "@lervo/repository-knowledge";
 import type { CanonicalDraft } from "./canonical-assessment-contract.js";
 
+type DocumentLayoutEvaluation = Awaited<ReturnType<typeof evaluateCurrentRepositoryDocumentLayout>>;
+type DecisionTaxonomy = Awaited<ReturnType<typeof loadDecisionTaxonomy>>;
+
+export interface CanonicalDocumentLayout {
+  guidance: Pick<DecisionTaxonomy, "decisionRoot" | "routes" | "maxLeafDocuments"> & {
+    capacity: ReturnType<typeof withGeneratedInstructionCapacity>;
+    roles: DecisionTaxonomy["documentPolicy"]["roles"];
+    observed: DocumentLayoutEvaluation["observed"];
+  };
+  evaluation: DocumentLayoutEvaluation;
+  worseningBlockers: DocumentLayoutEvaluation["blockers"];
+  capacityHash: string;
+}
+
 /** Routing advice and parking identity share the same authoritative apply-time layout evaluator. */
 export async function canonicalDocumentLayout(
   root: string,
   drafts: readonly CanonicalDraft[] = [],
-) {
+): Promise<CanonicalDocumentLayout> {
   const [taxonomy, evaluation] = await Promise.all([
     loadDecisionTaxonomy(root),
     evaluateCurrentRepositoryDocumentLayout({
@@ -41,7 +55,7 @@ export async function canonicalDocumentLayout(
 }
 
 /** Only overflow the drafts create or grow parks a batch; existing overflow is lint debt. */
-export function capacityBlocked(layout: Awaited<ReturnType<typeof canonicalDocumentLayout>>) {
+export function capacityBlocked(layout: CanonicalDocumentLayout) {
   const blockers = layout.worseningBlockers;
   return (
     blockers.length > 0 &&

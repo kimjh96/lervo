@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-29
 Amends: [ADR-1047](1047-land-passed-pull-requests-together-through-one-verified-landing.md), decision 3 (the order) and decision 6 (whom the limit of a failed landing holds back); [ADR-1083](1083-join-with-git-a-head-that-github-alone-calls-a-conflict.md), decision 3 (what happens when no head joined)
+Amended by: [ADR-1193](1193-let-one-run-on-main-land-what-passed.md) (the command ends once the last three steps failed)
 Related: [ADR-1080](1080-run-every-landing-on-mains-own-code-and-let-a-wrongly-split-landing-stand-again.md), `pli_0d530c14e03cff98ff0f2627`, `pli_c7213aa76d3843610cf736cc`
 
 ## Context
@@ -53,4 +54,6 @@ A head at `limit=1` that Git gives no answer for (ADR-1083) was worse. It was th
 - Landings a day went from 35.6 to 34.6. No failing head reached `main` in either order. A yield of 1, 2, and 4 hours was compared over 150 days: a longer one makes the heads of a failed landing wait longer (p90 of all heads 365, 394, and 462 minutes).
 - **One of two drivers whose Git never answers, 100 random queues on the double.** The heads of a failed landing reach `main` with a 90th percentile of 232 minutes, against 230 when both answer. With a new request in place of passing over it was 374.
 - The scripts and their output are in the operator's local audit folder `pli_0d530c14`, not in the repository.
-- **Not seen yet:** a landing on GitHub in the new order.
+- **Seen on GitHub, the order of the requests:** landing #2927 (run 52456249447, merged 2026-12-29T06:42:57Z) joined #2922, #2861, and #2911 in that order. They were asked for at 05:21:19Z, 05:24:54Z, and 05:24:57Z. By number, #2861 would have come first.
+- **Seen on GitHub, an urgent head:** #3252 had failed in a landing and carried `limit=1`. It was asked for again as urgent at 2026-12-31T13:34:34Z, and the next landing, #3267, opened at 13:39:58Z with it alone. It merged at 14:03:58Z.
+- **Not seen yet:** a batch that Git has no answer for and that is passed over (decision 5).

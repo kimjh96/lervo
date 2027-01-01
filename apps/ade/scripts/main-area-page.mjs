@@ -1,11 +1,12 @@
-// The page of `test/harness/main-area` for the checks that run on it: `check-main-area.mjs` and
-// `check-reading.mjs`. Builds the page once, opens a fresh one in a headless WebKit for each check, and
+// The page of `test/harness/main-area` for the checks that run on it: `check-main-area.mjs`,
+// `check-live-end.mjs`, and `check-reading.mjs`. Builds the page once, opens a fresh one in a headless WebKit for each check, and
 // names each check that failed.
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { scenesToRun } from "./check-part.mjs";
 import { buildPage, openServed, serve, webkit } from "./harness-page.mjs";
 import { boundWaits, settle, watchTimers } from "./page-settle.mjs";
 
@@ -23,8 +24,12 @@ export const show = async (page, view, theme, ending, limit) => {
   await settle(page, { limit });
 };
 
-/** Runs each named check on its own page, and gives the exit code: 0 when all passed, else 1. */
+/**
+ * Runs each named check of the part asked for on its own page, and gives the exit code: 0 when all
+ * passed, else 1.
+ */
 export async function runMainAreaChecks(checks) {
+  const scenes = scenesToRun(checks);
   const directory = mkdtempSync(join(tmpdir(), "lervo-main-area-"));
   let failed = 0;
   try {
@@ -32,7 +37,7 @@ export async function runMainAreaChecks(checks) {
     const site = await serve(directory);
     const browser = await (await webkit()).launch();
     try {
-      for (const [name, check] of Object.entries(checks)) {
+      for (const [name, check] of scenes) {
         const page = await browser.newPage({ viewport: { width: 1200, height: HEIGHT } });
         const errors = [];
         // The virtualizer measures rows as they mount, and WebKit reports the measures it delivers

@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-29
 Amends: [ADR-0889](../continuous-integration/0889-hold-only-the-pull-requests-a-list-entry-names.md), decisions 1 and 4 (which files are lists); [ADR-0800](../continuous-integration/0800-verify-the-ade-inside-the-required-check.md) (which ADE change of `main` holds the ADE pull requests)
+Amended by: [ADR-1193](1193-let-one-run-on-main-land-what-passed.md) (for a landing: every other commit on `main` builds it anew)
 Related: [ADR-1047](1047-land-passed-pull-requests-together-through-one-verified-landing.md), `pli_c58076c3f99c743d997a12c3`
 
 ## Context
@@ -43,7 +44,16 @@ The bundle could break the landing. Three of the four holds came from changes th
 - **Most holds have another cause.** 157 of the 295 come from shared inputs, which this decision does not change.
 - **One case is left to the run on `main`.** A pull request that changes how the release check reads a version is no longer verified again after a release. ADR-0889 accepts the same limit for the lists.
 - **A release push costs up to 8 more API reads.** Another push costs none for this rule.
-- **The effect on `main` is unmeasured until this merges.** The first ADE release beside an open landing is the first proof.
+- **Seen on GitHub:** three ADE releases merged beside an open landing from 2026-12-29 to 2026-12-31, and none of the landings was verified again. Each kept the first attempt of its Code quality run:
+
+| ADE release | Merged               | Landing | Run of the landing | Landing merged after |
+| ----------- | -------------------- | ------- | ------------------ | -------------------: |
+| #2983       | 2026-12-29T16:17:11Z | #2991   | 52553622512        |               14 min |
+| #3062       | 2026-12-30T04:05:08Z | #3067   | 52670878556        |                7 min |
+| #3107       | 2026-12-30T13:43:28Z | #3120   | 52757906821        |               10 min |
+
+- **Only #2991 changed files under `apps/ade`,** so only it shows the new rule: the `hold` job of #2983 (run 52561808513) found 0 of 17 open pull requests affected. The old rule could also have passed the other two.
+- **Not seen yet:** a landing that shares a version file with an ADE release (decision 3), and one beside a push that changes only the review registry (decision 1).
 
 ## Verification
 

@@ -1,37 +1,33 @@
 import { loadDecisionTaxonomy } from "@lervo/project";
-import { citedFreshness } from "./concept-freshness.js";
-import { derivedDocumentConcept } from "./current-document-concepts.js";
+import { changedCorpusScanFacts } from "./corpus-scan-facts.js";
 import { patchOrScan, replacedSources, type EditedSourcesInput } from "./edited-scan-sources.js";
-import { fileStamp } from "./file-stamp.js";
+import { foundSourceChanges } from "./found-scan-sources.js";
 import { archiveScopes } from "./historical-documents.js";
 import { analyzeRepositoryKnowledgeImpact } from "./impact.js";
-import { KeptScanIndex, type ReplacedScanSource } from "./kept-scan-index.js";
+import { KeptScanIndex, type ScanSourceChanges } from "./kept-scan-index.js";
+import { loadClaimsByConcept } from "./linked-claims.js";
+import { patchedConceptReads, type PatchedConcept } from "./patched-concept-reads.js";
+import { movedVersions, patchedFreshness } from "./patched-freshness.js";
 import type { PreparationCacheStore } from "./preparation-cache-shards.js";
-import {
-  keptConceptReads,
-  replacedConceptReads,
-  type KeptConceptRead,
-} from "./prepared-concept-reads.js";
-import type { ChangedKeptCorpus, PreparedCorpusKey } from "./prepared-corpus.js";
+import { conceptReadsProjection, keptConceptReads } from "./prepared-concept-reads.js";
+import type { ChangedKeptCorpus, PreparedCorpusKey, WitnessedEntry } from "./prepared-corpus.js";
 import {
   judgedText,
+  preparedEntryJudgment,
   preparedKnowledgeEntry,
   type PreparedEntryJudgment,
 } from "./prepared-entry.js";
 import { repositoryPublicationMessages } from "./publication-language.js";
 import type { FreshPreparedCorpus } from "./query-corpus-preparation.js";
 import type { PreparedKnowledgeEntry } from "./query-evaluation.js";
-import { readKnowledgeQueryPublications } from "./query-publications.js";
+import type { PublicationText } from "./query-publications.js";
 import { repositoryScanFingerprintRacy } from "./scan-fingerprint.js";
 import type { RepositoryKnowledgeScanInput } from "./scanner-intake.js";
-import {
-  loadStoredBundleSnapshots,
-  type StoredBundleSnapshot,
-  type StoredConcept,
-} from "./store-reader.js";
+import type { StoredConcept } from "./store-reader.js";
 import { recordedEvidence, type SupplementalEvidenceUnits } from "./supplemental-evidence-units.js";
 import type { StoppedPatchReadings } from "./stopped-patch-readings.js";
 import type { KnowledgeFreshness } from "./types.js";
+import { reportedUnsearchedDocuments } from "./unsearched-documents.js";
 
 interface PatchInput extends Omit<EditedSourcesInput, "changes" | "readings"> {
   kept: ChangedKeptCorpus;
@@ -41,12 +37,12 @@ interface PatchInput extends Omit<EditedSourcesInput, "changes" | "readings"> {
 }
 
 /**
- * The corpus a full preparation would make of a repository where only the bytes of files it
- * already included, or its revision, moved since the kept one (ADR-0990): the edited files are read
- * and their entries made again, and every other entry is judged again only where it cites a unit
- * that moved.
+ * The corpus a full preparation would make of a repository where only files or the revision moved
+ * since the kept one: files were edited (ADR-0990), or came and went (ADR-1185). The edited and new
+ * files are read and their entries made again, and every other entry is judged again only where it
+ * cites a unit that moved.
  *
- * Null when the edit may change more than that, or an input could not be read or judged.
+ * Null when a change may decide more than that, or an input could not be read or judged.
  */
 export async function patchedPreparedCorpus(
   input: PatchInput,
@@ -63,14 +59,18 @@ async function patched(input: PatchInput): Promise<FreshPreparedCorpus | null> {
   );
   if (index === null) return null;
   await input.readings.load();
-  const replacements = await replacedSources({ ...input, changes }, index);
-  if (replacements === null) return null;
+  const moved = await sourceChanges(input, index);
+  if (moved === null) return null;
   signal?.throwIfAborted();
-  const next = index.replacing(replacements);
+  const next = index.changed(moved);
   if (next === null || next.textBytes > scan.policy.limits.maxTotalBytes) return null;
   const reads = keptConceptReads(await store.cache.read("corpus"), store.key);
-  const edited = await editedConceptReads(input, reads, replacements);
-  if (edited === null) return null;
+  const now = await patchedConceptReads({
+    ...{ scan, kept, reads, index },
+    ...moved,
+    ...(signal === undefined ? {} : { signal }),
+  });
+  if (now === null) return null;
   signal?.throwIfAborted();
 
   const evidence = recordedEvidence(input.evidence);
@@ -88,193 +88,118 @@ async function patched(input: PatchInput): Promise<FreshPreparedCorpus | null> {
     evidence: evidence.evidence,
   });
   signal?.throwIfAborted();
-  const freshnessOf = await editedFreshness({
+  const freshnessOf = await patchedFreshness({
     root: scan.repositoryRoot,
-    entries: kept.entries.flatMap(([key, { freshness }]) => {
-      const read = edited.get(key) ?? reads.get(key);
-      return read === undefined ? [] : [{ concept: read.concept, stored: freshness }];
-    }),
+    entries: now.concepts
+      .filter(({ read }) => read.publication !== null)
+      .map(({ read, judgment }) => ({
+        concept: read.concept,
+        stored: judgment?.freshness ?? null,
+      })),
     judged: new Map(
       impact.items
         .filter((item) => item.subjectKind === "concept")
         .map((item) => [item.subjectId, item.freshness]),
     ),
-    moved: movedVersions(index, replacements),
+    moved: movedVersions(index, moved),
     next,
   });
-  const textContext = await judgedTextContext(scan);
+  const judgmentOf = await patchedJudgments(scan, now.concepts, freshnessOf);
 
-  const { projection, keys } = replacedConceptReads(reads, edited, store.key);
-  const witnessed: [string, PreparedEntryJudgment][] = [];
+  const { projection, keys } = conceptReadsProjection(now.concepts, store.key);
+  const witnessed: WitnessedEntry[] = [];
   const entries: PreparedKnowledgeEntry[] = [];
-  for (const [key, stored] of kept.entries) {
-    const read = edited.get(key) ?? reads.get(key);
-    if (read?.publication == null) return null;
+  for (const [position, concept] of now.concepts.entries()) {
+    const { read } = concept;
+    if (read.publication === null) {
+      witnessed.push([keys[position]!, null]);
+      continue;
+    }
     const publication = { ...read.publication.text, concept: read.concept };
-    const freshness = freshnessOf(read.concept, stored.freshness);
-    const judgment = {
-      ...stored,
-      ...(edited.has(key) ? judgedText(publication, textContext) : {}),
-      freshness,
-    };
-    witnessed.push([keys.get(key) ?? key, judgment]);
+    const judgment = judgmentOf(concept, publication);
+    witnessed.push([keys[position]!, judgment]);
     entries.push(preparedKnowledgeEntry(publication, judgment));
   }
+  const scanned = changedCorpusScanFacts(kept.scanned, moved);
+  // What no stamp vouches for leaves no witness, so the kept corpus and its witness both stay.
+  const vouched = now.publications.exact && !repositoryScanFingerprintRacy(changes.fingerprint);
   return {
     corpus: {
       ...kept.corpus,
+      unsearchedDocuments: reportedUnsearchedDocuments(scanned.unsearched),
       sourceSnapshotId: next.snapshotId,
       impactReportId: impact.reportId,
       entries,
     },
     witnessed,
-    // A racy file leaves no witness, so the kept corpus and the witness that names it both stay.
-    caches: repositoryScanFingerprintRacy(changes.fingerprint)
-      ? []
-      : [
+    scanned,
+    caches: vouched
+      ? [
           ["corpus", projection],
           ["scan-index", next.projection()],
-        ],
+        ]
+      : [],
     unstoredScanCaches: [],
     fingerprint: changes.fingerprint,
-    reads: { ...kept.reads, exact: true },
+    reads: { stored: { ...kept.reads.stored, exact: true }, publications: now.publications },
     evidence: evidence.consulted(),
   };
 }
 
-/** The unit versions that left the scan with the edit, and those that joined it. */
-function movedVersions(
+/** The sources that were edited or came, as a scan reads them now, and the paths that went. */
+async function sourceChanges(
+  input: PatchInput,
   index: KeptScanIndex,
-  replacements: readonly ReplacedScanSource[],
-): { left: ReadonlySet<string>; joined: ReadonlySet<string> } {
-  const earlier = index.versionsOf(replacements.map(({ source }) => source.path));
-  const current = new Set(
-    replacements.flatMap(({ units }) => units.map((unit) => unit.unitVersionId)),
-  );
-  return {
-    left: new Set([...earlier].filter((id) => !current.has(id))),
-    joined: new Set([...current].filter((id) => !earlier.has(id))),
-  };
-}
-
-/**
- * The kept reads whose publication was edited, read again, by the key of the read they replace.
- * Null when a publication could not be read as the scan just read it.
- */
-async function editedConceptReads(
-  { scan, kept, signal }: PatchInput,
-  reads: ReadonlyMap<string, KeptConceptRead>,
-  replacements: readonly ReplacedScanSource[],
-): Promise<Map<string, KeptConceptRead> | null> {
-  const replaced = new Map(replacements.map((item) => [item.source.path, item]));
-  const stamps = new Map(kept.changes.files.map(({ path, stats }) => [path, fileStamp(stats)]));
-  const { language } = scan.policy.publication;
-  const fallbackTitle = repositoryPublicationMessages(language).sourceTitleFallback;
-  const edited = new Map<string, Pick<KeptConceptRead, "file" | "stamp" | "concept">>();
-  for (const [key] of kept.entries) {
-    const read = reads.get(key);
-    const replacement = read === undefined ? undefined : replaced.get(read.concept.path);
-    if (read === undefined || replacement === undefined) continue;
-    if (read.file !== read.concept.path) {
-      edited.set(key, read);
-      continue;
-    }
-    // No concept file registers this document, so its concept is made from its bytes.
-    const derived = derivedDocumentConcept({
-      path: read.concept.path,
-      conceptId: read.concept.conceptId,
-      fileUnitVersionId: replacement.units.find((unit) => unit.unitKind === "file")?.unitVersionId,
-      language,
-      fallbackTitle,
-    });
-    edited.set(key, { file: derived.file, stamp: derived.stamp, concept: derived.value });
-  }
-  const { publications } = await readKnowledgeQueryPublications(
-    scan.repositoryRoot,
-    [...edited.values()].map(({ file, concept }) => ({ file, value: concept })),
-    scan.policy.limits.maxFileBytes,
-    signal,
-  );
-  const texts = new Map(publications.map((publication) => [publication.file, publication]));
-  const result = new Map<string, KeptConceptRead>();
-  for (const [key, { file, stamp, concept }] of edited) {
-    const text = texts.get(file);
-    const publicationStamp = stamps.get(concept.path);
-    if (publicationStamp === undefined) return null;
-    if (text?.contentHash !== replaced.get(concept.path)!.source.contentHash) return null;
-    const { content, contentHash, byteCount } = text;
-    result.set(key, {
-      file,
-      stamp,
-      concept,
-      publication: { stamp: publicationStamp, text: { content, contentHash, byteCount } },
-    });
-  }
-  return result;
-}
-
-/**
- * How fresh each concept is now, where `stored` is what it was before the edit. A concept that was
- * current held all it cites, so only one that was not, and cites a version that joined, needs the
- * whole index asked again.
- */
-async function editedFreshness(input: {
-  root: string;
-  entries: readonly { concept: StoredConcept; stored: KnowledgeFreshness }[];
-  /** What impact analysis judged now; it judges the same concepts it judged before the edit. */
-  judged: ReadonlyMap<string, KnowledgeFreshness>;
-  moved: ReturnType<typeof movedVersions>;
-  next: KeptScanIndex;
-}): Promise<(concept: StoredConcept, stored: KnowledgeFreshness) => KnowledgeFreshness> {
-  const { entries, judged, moved, next } = input;
-  const cites = (concept: StoredConcept, versions: ReadonlySet<string>) =>
-    concept.sourceUnitVersionIds.some((id) => versions.has(id));
-  const { versionIds: restored } = next.held({
-    versionIds: new Set(
-      entries
-        .filter(({ concept, stored }) => stored !== "current" && cites(concept, moved.joined))
-        .flatMap(({ concept }) => concept.sourceUnitVersionIds),
-    ),
-    unitIds: new Set(),
+): Promise<ScanSourceChanges | null> {
+  const { scan, kept, readings } = input;
+  const { changes, scanned, heldPaths } = kept;
+  const edited = await replacedSources({ ...input, changes }, index);
+  if (edited === null) return null;
+  const { generatedPathsLeftOut } = scanned;
+  const found = await foundSourceChanges({
+    ...{ scan, changes, readings, generatedPathsLeftOut },
+    held: heldPaths,
   });
-  // Only a generated index cites no unit; it is as current as the publication it was compiled from.
-  const compared = entries.some(({ concept }) => comparedWithPublication(concept));
-  const bundles = compared
-    ? await loadStoredBundleSnapshots(input.root)
-    : new Map<string, StoredBundleSnapshot>();
-  const currentPublication = next.publicationSnapshotId();
-  const cited = (concept: StoredConcept, currentUnits: ReadonlySet<string>) =>
-    citedFreshness(concept, {
-      currentUnits,
-      observedOnly: false,
-      compiledFrom: bundles.get(concept.path),
-      currentPublication,
-    });
-  return (concept, stored) => {
-    const judgment = judged.get(concept.conceptId);
-    if (judgment !== undefined) return judgment;
-    if (comparedWithPublication(concept)) return cited(concept, restored);
-    if (stored !== "current")
-      return cites(concept, moved.joined) ? cited(concept, restored) : stored;
-    if (!cites(concept, moved.left)) return stored;
-    return cited(
-      concept,
-      new Set(concept.sourceUnitVersionIds.filter((id) => !moved.left.has(id))),
-    );
-  };
+  return found === null ? null : { placed: [...edited, ...found.placed], gone: found.gone };
 }
 
-function comparedWithPublication(concept: StoredConcept): boolean {
-  return concept.sourceUnitVersionIds.length === 0 && concept.ownership === "lervo_generated";
-}
-
-/** What judging an edited text needs. Its linked claims did not move, so the kept judgment holds. */
-async function judgedTextContext(
+/**
+ * Judges a concept's publication. A judgment that was kept holds but for the concept's freshness and
+ * what a text that was read again decides, since its linked claims did not move; a publication the
+ * kept corpus did not have is judged whole.
+ */
+async function patchedJudgments(
   scan: RepositoryKnowledgeScanInput,
-): Promise<Parameters<typeof judgedText>[1]> {
+  concepts: readonly PatchedConcept[],
+  freshnessOf: (concept: StoredConcept, stored: KnowledgeFreshness | null) => KnowledgeFreshness,
+): Promise<
+  (
+    concept: PatchedConcept,
+    publication: PublicationText & { concept: StoredConcept },
+  ) => PreparedEntryJudgment
+> {
   const { language } = scan.policy.publication;
-  return {
+  const textContext = {
     archiveScopes: archiveScopes(await loadDecisionTaxonomy(scan.repositoryRoot)),
     titles: { language, fallback: repositoryPublicationMessages(language).sourceTitleFallback },
+  };
+  const joined = concepts.some(
+    ({ judgment, read }) => judgment === null && read.publication !== null,
+  );
+  const claims = joined ? await loadClaimsByConcept(scan.repositoryRoot) : null;
+  return ({ key, judgment }, publication) => {
+    const { concept } = publication;
+    const freshness = freshnessOf(concept, judgment?.freshness ?? null);
+    if (judgment === null)
+      return preparedEntryJudgment(publication, {
+        ...textContext,
+        freshness,
+        linkedClaims: claims?.get(concept.conceptId) ?? [],
+      });
+    return {
+      ...judgment,
+      ...(key === undefined ? judgedText(publication, textContext) : {}),
+      freshness,
+    };
   };
 }

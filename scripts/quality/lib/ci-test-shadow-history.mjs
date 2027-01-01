@@ -2,6 +2,8 @@ import { readFile, readdir, rename, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { mapBounded } from "./bounded-map.mjs";
+import { isMainCheck } from "./ci-main-check.mjs";
+import { MAIN_BRANCH } from "./ci-main-moved.mjs";
 import { ciTestLedgerArtifact, ciTestLedgerArtifactShard } from "./ci-test-ledger-artifacts.mjs";
 import { readCiTestLedgerFiles } from "./ci-test-ledger-read.mjs";
 import { readCiTestLedgers } from "./ci-test-ledger-runs.mjs";
@@ -35,7 +37,7 @@ import { readGitHubApiBudget } from "./github-api-budget.mjs";
  * reused nor revoke a reuse. Each run is read from GitHub once and then handed from shadow to
  * shadow in the history store (ADR-0998).
  *
- * A run is trusted when it verified `main` (a push or the daily audit that succeeded with every
+ * A run is trusted when it verified `main` (a check of `main`, pushed or dispatched, or the daily audit that succeeded with every
  * test shard of its matrix passing) or when it is a pull request whose test shards all succeeded.
  * A run is judged by its own matrix, so runs from before a shard count change still count.
  * Untrusted runs still load their ledgers, because a failure they recorded revokes reuse; a reused
@@ -48,6 +50,10 @@ const budgetCode = "ci_test_history_api_budget";
 const defaultMaximumPages = 10;
 /** Runs read at once; each takes a few seconds to fetch. */
 const defaultConcurrency = 8;
+
+/** Whether `run` is the daily audit of `main`. */
+const isDailyMainRun = ({ event, head_branch: branch }) =>
+  event === "schedule" && branch === MAIN_BRANCH;
 
 /** Returns `{ use: false }` or `{ use: true, trusted }` for one run and its latest jobs. */
 export function classifyCiTestHistoryRun({ run, jobs, repository }) {
@@ -65,10 +71,7 @@ export function classifyCiTestHistoryRun({ run, jobs, repository }) {
   // A main run is cancelled when the next push supersedes it, and then holds partial ledgers;
   // only a main run that finished with every shard passing verified the branch.
   const verifiedMain =
-    ["push", "schedule"].includes(run.event) &&
-    run.head_branch === "main" &&
-    run.conclusion === "success" &&
-    shardsPassed;
+    (isMainCheck(run) || isDailyMainRun(run)) && run.conclusion === "success" && shardsPassed;
   const pullRequestPassed = run.event === "pull_request" && shardsPassed;
   return { use: true, trusted: verifiedMain || pullRequestPassed };
 }

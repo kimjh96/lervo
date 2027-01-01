@@ -31,8 +31,8 @@ import type { ParsedTerminalHookInput } from "./terminal-hook-contract.js";
 import { TERMINAL_HOOK_LIMITS } from "./terminal-hook-limits.js";
 import type { TerminalStageObservationPort } from "./terminal-stage-observation.js";
 import { answerStop } from "./terminal-stop-answer.js";
-import { TEXT_HANDOFF_CHECK_MS, textHandoffAtStop } from "./text-handoff-stop.js";
-import { NEXT_STEPS_CHECK_MS, nextStepsAtStop } from "./next-steps-stop.js";
+import { textHandoffAtStop } from "./text-handoff-stop.js";
+import { nextStepsAtStop } from "./next-steps-stop.js";
 import type { CliIo } from "./types.js";
 import { preparedTerminalTurnExpectation } from "./terminal-turn-observation.js";
 import { endTurnRuleChecksAtStop } from "./terminal-turn-rules-stop.js";
@@ -160,7 +160,7 @@ export async function stopBlockReason(
     text: input.lastAssistantMessage,
     transcriptPath: input.transcriptPath,
     since,
-    deadline: performance.now() + TEXT_HANDOFF_CHECK_MS,
+    deadline: performance.now() + TERMINAL_HOOK_LIMITS.textHandoff,
   });
   const freshnessBlock =
     expectation === null || io === undefined
@@ -191,7 +191,7 @@ export async function stopBlockReason(
     provider,
     providerSessionId: input.providerSessionId,
     since,
-    deadline: performance.now() + NEXT_STEPS_CHECK_MS,
+    deadline: performance.now() + TERMINAL_HOOK_LIMITS.nextSteps,
   });
   const writtenBlock =
     io === undefined

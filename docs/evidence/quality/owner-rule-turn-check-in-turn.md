@@ -72,6 +72,32 @@ The question was written after the wrong answers of these samples were read, whi
 
 Two projects made 14,819 judgment calls on 2026-12-29 and read and wrote about 214 million tokens with them. Of 2,443 checks, 969 were of a running turn's lines, 647 of a commit's words, and 25 of words written after a hold; those keep the old question. The other 802 checked a turn at its end. 1,244 calls judged a turn at its end. At 0.42 suspected breaks a turn, as in the sample (442 in 1,050 turns), about 520 checks a day change, which is 7.7 million tokens more. At 4 dollars a million tokens read, 0.2 read from the cache, and 20 written, a check costs about 0.06 dollars and the day about 29. The agents of the two projects cost about 4,160 dollars in the day before 2026-12-29T18:49Z, counted from the transcripts on disk at the same prices.
 
+## An installed day
+
+The two projects, from 2026-12-30T14:41Z, when the check was installed, to the same time a day later. Other agents than the author read every break confirmed at a turn's end whose text was still there, promises left out: Nari 188 and Orin the 6 of Nari's own turns. Of 229, the text of 31 was gone and 4 were held back as private.
+
+| Breaks of                  | Read | Real | Wrong | Cannot be told | Wrong of those told (95%) | Wrong of those read with certainty |
+| -------------------------- | ---- | ---- | ----- | -------------- | ------------------------- | ---------------------------------- |
+| Owner rules                | 149  | 90   | 55    | 4              | 38% (30–46)               | 21 of 47                           |
+| An agent's own instruction | 45   | 40   | 3     | 2              | 7% (2–19)                 | 0 of 17                            |
+
+- **Four rules made 44 of the 55 wrong ones.** One made 15, all about a wait on the owner that a later rule had lifted. One made 11: 10 took a temporary snapshot for a commit to the main branch, and 1 a command that was run once outside the repository. One made 10 with no one cause. One that asks for evidence from the installed product made 8, and 6 of those had measured the installed build or a copy of it and said what that left open.
+- **The readers were uncertain of 125 of the 194,** and each case was read once. 21 words stand under two rules, so the 194 are 173 different ones.
+- **More checks than foreseen.** In turns where no promise was suspected beside them, the strong tier answered 678 checks, against 8 in the day before, when the fast tier answered 506. They read 15,600 tokens and wrote 580 each at the mean, 46 to 84 dollars at the prices above. The range is what the cache writes cost, which the call record does not say. Another 232 checks were in turns with a suspected promise as well, and the record does not say which of them were of a promise. So the day had between 678 and 910 checks, for 46 to 108 dollars. The estimate was 520 checks and 29 dollars.
+- **Time.** The call record does not say when a call ended. From a turn's end to the last change of its judgment took 36 seconds at the median and 67 at the 95th percentile the day before, and 40 and 85 on this day, in turns with such a check (480 and 538).
+
+## Asking first whether a clause is due
+
+Many of the wrong breaks that two of those rules made held unfinished work to what the rule asks of finished work. So a question was tried that lets the check say "not due yet", clause by clause, and names no rule. It was asked about 193 of the 194 breaks of the installed day. It was then asked once about 127 breaks confirmed in the 14 hours after that day, beside the present question.
+
+| Confirmed as a break                 | Present question | Asks what is due |
+| ------------------------------------ | ---------------- | ---------------- |
+| 58 wrong ones, asked twice           | 30 and 34        | 24 and 22        |
+| 129 real ones                        | 124 and 125      | 126              |
+| 127 of the next 14 hours, asked once | 119              | 118              |
+
+The first two rows are of the sample the question was written on. In the third, the two disagreed on 9. An agent who had not written the question read those 9 without seeing either answer. Of the 5 that only the present question confirmed, 4 were real. All 4 that only the new one confirmed were real. So on new breaks it let one wrong one go, missed four real ones, and found four others. It is not taken. The reader was uncertain of 8 of the 9. Breaks that neither question was asked about are not in this count.
+
 ## Limits
 
 - One reader read each case once, long ones in extracts. No second reading measured the agreement.
@@ -80,4 +106,4 @@ Two projects made 14,819 judgment calls on 2026-12-29 and read and wrote about 2
 - The gain on the conversation language rests on four breaks. A second reader, who had not seen this page, read those four as breaks too.
 - Records were left out of 161 of the 196 read cases that were given a turn. Of those that broke nothing, the check confirmed 24.0 of 109 there and 6.5 of 25 where all were shown.
 - The turns are of Claude Code. The strong tier of Codex was not asked.
-- How many of an installed day's holds are wrong, and what a hold costs or saves, is not known yet.
+- What a hold costs or saves is not known.

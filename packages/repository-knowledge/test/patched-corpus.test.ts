@@ -1,31 +1,11 @@
-import { execFile } from "node:child_process";
-import {
-  appendFile,
-  mkdir,
-  mkdtemp,
-  readFile,
-  readdir,
-  rename,
-  rm,
-  stat,
-  utimes,
-  writeFile,
-} from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { dirname, resolve } from "node:path";
-import { promisify } from "node:util";
-import { deserialize, serialize } from "node:v8";
+import { appendFile, readFile, readdir, rm, utimes, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
 
-import { applyInitPlan, createInitPlan } from "@lervo/project";
 import type { SkillManifest } from "@lervo/schemas";
 import { hashSkillPackage } from "@lervo/skills";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import {
-  applyKnowledgeMigrationPlan,
-  createKnowledgeMigrationPlan,
-  RepositoryKnowledgeQueryIndex,
-} from "../src/index.js";
+import { RepositoryKnowledgeQueryIndex } from "../src/index.js";
 import { sha256, stableId } from "../src/integrity.js";
 import { KeptScanIndex } from "../src/kept-scan-index.js";
 import { loadRepositoryKnowledgePolicy } from "../src/policy.js";
@@ -39,82 +19,25 @@ import * as storeReader from "../src/store-reader.js";
 import type { StoredClaim } from "../src/store-reader.js";
 import { structuralBundleDirectory, structuralManifestPath } from "../src/structural-projection.js";
 import { structuralPublicationHeader } from "../src/structural-publication-ownership.js";
-import type { KeyedPreparationProjection, PreparationCacheName } from "../src/types.js";
+import type { PreparationCacheName } from "../src/types.js";
+import {
+  answers,
+  atLastChangeOf,
+  code,
+  commit,
+  edit,
+  indexes,
+  pastRacyWindow,
+  prepared,
+  projectId,
+  put,
+  removeRepositories,
+  repository,
+  reused,
+  runtime,
+} from "./patched-corpus-fixture.js";
 
-const run = promisify(execFile);
-const projectId = "prj_patchedcorpus";
-const runtime = "docs/specifications/runtime.md";
-const code = "src/clock.ts";
-const roots: string[] = [];
-afterEach(async () => {
-  vi.useRealTimers();
-  vi.restoreAllMocks();
-  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
-});
-
-/** Moves the clock the preparation reads past the racy window, so that stamps vouch for bytes. */
-function pastRacyWindow() {
-  vi.useFakeTimers({ toFake: ["Date"] });
-  vi.setSystemTime(vi.getRealSystemTime() + 5_000);
-}
-
-async function put(root: string, path: string, text: string) {
-  await mkdir(dirname(resolve(root, path)), { recursive: true });
-  await writeFile(resolve(root, path), text);
-}
-
-async function commit(root: string, message: string) {
-  const identity = ["-c", "user.name=test", "-c", "user.email=test@example.invalid"];
-  await run("git", ["add", "-A"], { cwd: root });
-  await run("git", [...identity, "commit", "-q", "--no-verify", "-m", message], { cwd: root });
-}
-
-/** A repository with registered documents, one no concept file registers, code, and a commit. */
-async function repository(options: { git?: boolean } = {}) {
-  const root = await mkdtemp(resolve(tmpdir(), "lervo-patched-corpus-"));
-  roots.push(root);
-  if (options.git === true) await run("git", ["init", "-q"], { cwd: root });
-  await applyInitPlan(await createInitPlan({ root, projectId }));
-  await put(root, "README.md", "# Repository\n\nOchrepatch readiness.\n");
-  await put(root, runtime, "# Runtime\n\nKeep ochrepatch observable.\n\n## Limits\n\nNone.\n");
-  await put(root, code, "export function tick(): number {\n  return 1;\n}\n");
-  await applyKnowledgeMigrationPlan(
-    await createKnowledgeMigrationPlan({ repositoryRoot: root }),
-    new Date("2026-12-01T00:00:00Z"),
-    () => undefined,
-  );
-  await put(root, "docs/specifications/derived.md", "# Derived\n\nOchrepatch unregistered.\n");
-  if (options.git === true) await commit(root, "test: first");
-  return root;
-}
-
-const queries = ["ochrepatch", "runtime observable", "knowledge index", "clock tick"];
-
-async function answers(root: string, preparationCache: "reuse" | "disabled") {
-  const index = await RepositoryKnowledgeQueryIndex.prepare({
-    repositoryRoot: root,
-    preparationCache,
-  });
-  return queries.map((query) => index.query({ query, limit: 50 }));
-}
-
-/**
- * Prepares with reuse and reports how many times it scanned the repository, beside the answers a
- * preparation without any cache gives. The answers name the snapshot and the impact report.
- */
-async function prepared(root: string) {
-  return { ...(await reused(root)), expected: await answers(root, "disabled") };
-}
-
-/** The answers of one preparation with reuse, and how many times it scanned the repository. */
-async function reused(root: string) {
-  const scan = vi.spyOn(scanner, "scanRepositoryKnowledgeFingerprinted");
-  scan.mockClear();
-  const results = await answers(root, "reuse");
-  const scans = scan.mock.calls.length;
-  scan.mockRestore();
-  return { results, scans };
-}
+afterEach(removeRepositories);
 
 /** Each freshness the answers give the generated index, once; it alone cites no unit. */
 function indexFreshness({ results }: Awaited<ReturnType<typeof reused>>) {
@@ -158,29 +81,6 @@ async function leftReadings(root: string): Promise<string[]> {
   return [...(stored?.entries ?? [])].map(([key]) => key.split("\0")[0]!);
 }
 
-/** The stored scan index beside the one a scan of the repository as it is now makes. */
-async function indexes(root: string) {
-  const scan = await scanner.scanRepositoryKnowledge({
-    repositoryRoot: root,
-    projectId,
-    policy: await loadRepositoryKnowledgePolicy(root),
-    generatedPaths: await generatedKnowledgePaths(root),
-  });
-  const index = KeptScanIndex.of(scan)!;
-  const plain = (projection: KeyedPreparationProjection | null) => ({
-    snapshotId: KeptScanIndex.restored(projection, scan.snapshotId)?.snapshotId,
-    header: projection?.header,
-    entries: [...(projection?.entries ?? [])]
-      .sort(([left], [right]) => (left < right ? -1 : 1))
-      // A stored column comes back as another typed array over the same bytes.
-      .map(([key, group]) => [key, deserialize(serialize(group))]),
-  });
-  return {
-    stored: plain(await new PreparationCacheStore(root, () => Date.now()).read("scan-index")),
-    scanned: plain(index.projection()),
-  };
-}
-
 /** Sets the policy's text budget to what the repository holds now and `spare` bytes more. */
 async function budget(root: string, spare: number) {
   const policy = resolve(root, ".lervo/knowledge/policy.yaml");
@@ -195,11 +95,6 @@ async function budget(root: string, spare: number) {
     .filter(({ status, contentHash }) => status === "included" && contentHash !== null)
     .reduce((total, { byteCount }) => total + byteCount, 0);
   await writeFile(policy, text.replace(/maxTotalBytes: \d+/u, `maxTotalBytes: ${held + spare}`));
-}
-
-async function edit(root: string, path: string, change: (text: string) => string) {
-  const file = resolve(root, path);
-  await writeFile(file, change(await readFile(file, "utf8")));
 }
 
 describe("patched corpus (ADR-0990)", () => {
@@ -364,8 +259,7 @@ describe("patched corpus (ADR-0990)", () => {
     await prepared(root);
     const file = resolve(root, runtime);
     await appendFile(file, "\nOchrepatch racy.\n");
-    const { ctimeNs } = await stat(file, { bigint: true });
-    vi.setSystemTime(Number(ctimeNs / 1_000_000n) + 1_999);
+    await atLastChangeOf(root, runtime);
     const racy = await prepared(root);
     expect(racy.scans).toBe(0);
     expect(racy.results).toEqual(racy.expected);
@@ -389,19 +283,6 @@ describe("patched corpus (ADR-0990)", () => {
   });
 
   it.each([
-    {
-      change: "a new file",
-      apply: (root: string) => put(root, "docs/specifications/new.md", "# New\n\nOchrepatch.\n"),
-    },
-    {
-      change: "a removed file",
-      apply: (root: string) => rm(resolve(root, runtime)),
-    },
-    {
-      change: "a renamed file",
-      apply: (root: string) =>
-        rename(resolve(root, runtime), resolve(root, "docs/specifications/engine.md")),
-    },
     {
       change: "a file that grew past the policy's byte limit",
       apply: (root: string) => put(root, runtime, `# Runtime\n\n${"ochrepatch ".repeat(100_000)}`),
@@ -543,8 +424,7 @@ describe("patched corpus (ADR-0990)", () => {
     await answers(root, "reuse");
     const file = resolve(root, runtime);
     await appendFile(file, "\nOchrepatch racy.\n");
-    const { ctimeNs } = await stat(file, { bigint: true });
-    vi.setSystemTime(Number(ctimeNs / 1_000_000n) + 1_999);
+    await atLastChangeOf(root, runtime);
     expect(await stoppedAfter(root, 1)).toEqual([runtime]);
     expect(await leftReadings(root)).toEqual([]);
   });

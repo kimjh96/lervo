@@ -9,6 +9,7 @@ import type {
   EventDraftV29,
   EventDraftV31,
   EventDraftV34,
+  EventDraftV35,
 } from "@lervo/event-contract";
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import { sha256 } from "@lervo/repository-knowledge";
@@ -25,7 +26,8 @@ export type StoreDraft =
   | EventDraftV24
   | EventDraftV29
   | EventDraftV31
-  | EventDraftV34;
+  | EventDraftV34
+  | EventDraftV35;
 
 /** An event a write records in the same transaction as the version it publishes. */
 export interface KnowledgeVersionEvent {
@@ -37,6 +39,8 @@ export interface KnowledgeVersionEvent {
    * for a declined proposal; the payload with its time by default, so a repeat is a new event.
    */
   identity?: unknown;
+  /** The schema an event with a later schema's fields names; the store's own by default. */
+  schemaVersion?: StoreDraft["schemaVersion"];
 }
 
 /**
@@ -104,8 +108,11 @@ export function recordMissingKnowledgeVersionEvent(
   now: Date,
 ): string {
   requireWritable(storage);
-  return appendKnowledgeStoreEvent(storage, event.type, {
-    ...event.payload,
-    occurredAt: now.toISOString(),
-  });
+  return appendKnowledgeStoreEvent(
+    storage,
+    event.type,
+    { ...event.payload, occurredAt: now.toISOString() },
+    undefined,
+    event.schemaVersion,
+  );
 }

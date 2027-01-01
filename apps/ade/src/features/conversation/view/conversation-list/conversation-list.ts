@@ -17,6 +17,7 @@ import type { ReadersPlace } from "../../model/waiting-lines";
 import { distanceScroll } from "./distance-scroll";
 import { useDockRoom } from "./dock-room";
 import { useEndInView } from "./end-in-view";
+import { endRest } from "./end-rest";
 import { judgeHeight } from "./first-height";
 import { measureMounted, measureNow, useDrawnInFrame } from "./growth-in-frame";
 import { useKeyScroll } from "./key-scroll";
@@ -115,6 +116,8 @@ interface ListView {
   measureWaiting: (node: HTMLElement | null) => void;
   /** Whether the view stands at the conversation's live end. */
   live: boolean;
+  /** How far down the whole list lies, less than a pixel, so that it ends on a whole one (`endRest`). */
+  endRest: number;
   /** Whether and how the list shows, and what marks its scroller until then (`usePlacement`). */
   placed: Placed;
   arrival: ReturnType<typeof usePlacement>["arrival"];
@@ -211,6 +214,8 @@ export function useConversationList<W extends ShownWindow>(input: ListInput<W>):
   );
   const follow = useJump(virtualizer, reader, window.hasLater, tellsAtEnd);
   const keyed = useKeyScroll(virtualizer);
+  const [restOf] = useState(endRest);
+  const rest = restOf(virtualizer.getTotalSize(), height, live);
   const settled = useEndInView({
     scroller,
     virtualizer,
@@ -220,6 +225,7 @@ export function useConversationList<W extends ShownWindow>(input: ListInput<W>):
     whole: !landing.waits,
     rows: shown,
     endRoom,
+    rest,
     onAtEnd: tellsAtEnd,
   });
   const mounted = virtualizer.getVirtualItems();
@@ -260,6 +266,7 @@ export function useConversationList<W extends ShownWindow>(input: ListInput<W>):
       start !== undefined && lies(index) === "flow" && start >= (virtualizer.scrollOffset ?? 0),
     marks: (index) => rooms.marks(index + behind),
     live,
+    endRest: rest,
     ...placement,
     follow,
     showItem: (itemId) => {

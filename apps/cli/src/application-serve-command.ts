@@ -1,4 +1,8 @@
 import { rememberRepositorySnapshotCaches } from "@lervo/orchestrator";
+import {
+  defaultRepositoryRegistryPath,
+  listRegisteredRepositories,
+} from "@lervo/repository-registry";
 
 import { cliCommandCatalog } from "./cli-command-catalog.js";
 import { CommandFailure } from "./command-error-output.js";
@@ -145,6 +149,7 @@ export async function serveCoreLinkOverStandardStreams(): Promise<number> {
     },
     commands,
     report,
+    () => listRegisteredRepositories(defaultRepositoryRegistryPath()),
   );
   const server = new CoreLinkServer(handlers, (line) => {
     process.stdout.write(`${line}\n`);

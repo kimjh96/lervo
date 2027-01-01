@@ -7,6 +7,7 @@ import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import { sha256, type KnowledgeItemKind } from "@lervo/repository-knowledge";
 
 import {
+  DOCUMENT_PROPOSAL_EVENT,
   documentProposalDeclined,
   documentProposalEventId,
   documentProposalItemId,
@@ -15,6 +16,7 @@ import {
   type DocumentProposalKind,
   type StoredDocumentProposal,
 } from "./knowledge-store-document-proposal.js";
+import { endDocumentProposal } from "./knowledge-proposal-end.js";
 import { encodeKnowledgePath, knowledgePathItemId } from "./knowledge-store-item-paths.js";
 import type { KnowledgeVersionEvent } from "./knowledge-store.js";
 import {
@@ -56,7 +58,6 @@ export async function planHarvestGroup(input: {
   existing: ReadonlyMap<string, StoredDocumentProposal>;
   /** The proposal items the view's base applied, with the content hash it read. */
   baseProposals: ReadonlyMap<string, string>;
-  superseded: (path: string, baseHash: string | null) => StoredDocumentProposal[];
   stored: (itemId: string) => boolean;
   /** The bytes freshness applied to each path in the view, by content hash. */
   freshnessApplied: ReadonlyMap<string, string>;
@@ -99,10 +100,6 @@ export async function planHarvestGroup(input: {
     const previous = input.existing.get(itemId);
     // The store must still hold what the view's base applied; anything else is another writer's.
     plan.expected.set(itemId, input.baseProposals.get(itemId) ?? null);
-    for (const stale of input.superseded(path, baseHash)) {
-      plan.expected.set(stale.itemId, stale.itemContentHash);
-      plan.changes.push({ itemId: stale.itemId, kind: "document_proposal", contentHash: null });
-    }
     const kind: DocumentProposalKind = normalization
       ? "normalization"
       : contentHash !== null && input.freshnessApplied.get(path) === contentHash
@@ -111,9 +108,14 @@ export async function planHarvestGroup(input: {
     // Convergence returned the document to its committed bytes, or a session declined these
     // bytes for this base: nothing is proposed any more. The view keeps what was declined, so
     // without the second check each harvest stored the proposal again (pli_e5069900).
-    if (contentHash === baseHash || documentProposalDeclined(input.storage, itemId, contentHash)) {
-      if (previous !== undefined)
-        plan.changes.push({ itemId, kind: "document_proposal", contentHash: null });
+    const returned = contentHash === baseHash;
+    if (returned || documentProposalDeclined(input.storage, itemId, contentHash)) {
+      if (previous !== undefined) {
+        const reason = returned ? "returned" : "declined_before";
+        const end = endDocumentProposal(input.storage, previous, reason);
+        plan.changes.push(end.change);
+        plan.events.push(...end.events);
+      }
       continue;
     }
     const proposal: DocumentProposal = {
@@ -132,7 +134,7 @@ export async function planHarvestGroup(input: {
     plan.contents.set(sha256(encoded), encoded);
     plan.changes.push({ itemId, kind: "document_proposal", contentHash: sha256(encoded) });
     plan.events.push({
-      type: "knowledge.proposal.recorded",
+      type: DOCUMENT_PROPOSAL_EVENT,
       payload: {
         projectId: input.storage.manifest.projectId,
         proposalId: documentProposalEventId(itemId),

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_eb611836d3f6eec00305e3e6"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Knowledge queries no longer prepare the whole repository after a file is added, removed, or renamed."

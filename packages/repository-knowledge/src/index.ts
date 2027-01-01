@@ -365,6 +365,7 @@ export {
   type ReverseHeaderDeclaration,
   type ReverseHeaderPlan,
 } from "./document-reverse-headers.js";
+export { headerRelationsHeld } from "./document-header-links.js";
 export * from "./decision-comparison-contract.js";
 export { DECISION_COMPARISON_STATE_PATH } from "./decision-comparison-database.js";
 export * from "./decision-comparison-notice.js";
@@ -534,6 +535,7 @@ export {
   takenActionsLine,
   writtenFilesLine,
 } from "./knowledge-delivery-lines.js";
+export { deliverLeftOutRules } from "./knowledge-left-out-rules.js";
 export * from "./knowledge-repository-rule-set.js";
 export * from "./knowledge-every-reply-rules.js";
 export * from "./knowledge-rule-conflict.js";
@@ -584,6 +586,7 @@ export {
   type OwnerRuleJudgmentErrorSample,
 } from "./owner-rule-turn-judgment-error.js";
 export * from "./owner-rule-turn-check.js";
+export { TURN_CHECK_WHY_CHARACTERS } from "./owner-rule-turn-check-work.js";
 export * from "./turn-promise-check.js";
 export * from "./turn-promise-older-work.js";
 export * from "./turn-promise-requirement.js";
@@ -632,6 +635,7 @@ export { wentUp } from "./work-record-asker.js";
 export * from "./work-record-moves.js";
 export * from "./work-record-drop.js";
 export * from "./work-record-names.js";
+export { approvedAsOtherWork } from "./work-record-other-work.js";
 export { originUnknown } from "./work-record-origin.js";
 export * from "./work-record-next.js";
 export * from "./work-record-pushed.js";

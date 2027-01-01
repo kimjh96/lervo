@@ -21,6 +21,7 @@ import {
   sessionsOf,
   visibleStatus,
 } from "./decisions";
+import { endKnownWaits, withKnownWaits } from "./known-waits";
 import { coalescedReload } from "./reloading";
 import { useWorkspaceStore } from "./store";
 import type { Workspace } from "./types";
@@ -75,7 +76,7 @@ export async function reloadWorkspaces(
     throw failure;
   }
   const store = useWorkspaceStore.getState();
-  const next = workspaces.workspaces;
+  const next = withKnownWaits(workspaces.workspaces, store.workspaces);
   const arrived = arrivals(store.painted ? store.workspaces : null, next);
   cache?.save({ workspaces: next.map(withoutWaits), repositories: repositories.repositories });
   useWorkspaceStore.setState({
@@ -106,7 +107,10 @@ export async function reloadWorkspaces(
 const withoutWaits = (workspace: Workspace): Workspace =>
   workspace.sessions === undefined
     ? workspace
-    : { ...workspace, sessions: workspace.sessions.map(({ waits: _over, ...rest }) => rest) };
+    : {
+        ...workspace,
+        sessions: workspace.sessions.map(({ waits: _over, waitsUnread: _asked, ...rest }) => rest),
+      };
 
 /**
  * Keeps the workspace store current. On each connection it loads the lists and watches every
@@ -140,7 +144,9 @@ export function bindWorkspaces(input: {
     if (listsChangedIn(message, "workspaces")) reload();
     status(message, { ...input, reload });
   });
+  const stopEnding = endKnownWaits();
   return () => {
+    stopEnding();
     unsubscribeState();
     unsubscribeMessages();
   };

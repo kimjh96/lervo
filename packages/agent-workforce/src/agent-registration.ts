@@ -4,6 +4,7 @@ import {
   type ModelTier,
   type WorkforceProvider,
   type WorkforceEventRecorder,
+  type WorkforceEventRecording,
   type WorkforceAgent,
 } from "./types.js";
 import { registry } from "./agent-registry.js";
@@ -18,7 +19,8 @@ import {
   validAgentDisplayName,
   withAgentDisplayIdentity,
 } from "./agent-display-identity.js";
-import { transition, retryConcurrent } from "./workforce-state-io.js";
+import { changeAgentRegistry } from "./agent-registry-change.js";
+import { retryConcurrent } from "./workforce-state-io.js";
 import { roleModel } from "./agent-model.js";
 
 export async function registerAgentOnce(input: {
@@ -34,6 +36,7 @@ export async function registerAgentOnce(input: {
   origin?: AgentOrigin;
   now?: Date;
   recordEvent?: WorkforceEventRecorder;
+  eventRecording?: WorkforceEventRecording;
 }): Promise<WorkforceAgent> {
   const now = input.now ?? new Date();
   const current = await registry(input.repositoryRoot);
@@ -131,18 +134,14 @@ export async function registerAgentOnce(input: {
     createdAt,
     updatedAt: createdAt,
   };
-  const next = {
-    ...current.value,
-    agents: [...current.value.agents, agent].sort((a, b) => inOneOrder(a.agentId, b.agentId)),
-  };
-  return transition({
-    path: current.path,
-    lockPath: current.lockPath,
+  const agents = [...current.value.agents, agent].sort((a, b) => inOneOrder(a.agentId, b.agentId));
+  return changeAgentRegistry({
+    current,
+    agents,
     now,
-    content: `${JSON.stringify(next, null, 2)}\n`,
     result: structuredClone(agent),
-    ...(input.recordEvent === undefined ? {} : { recordEvent: input.recordEvent }),
-    expectedBefore: current.source,
+    recordEvent: input.recordEvent,
+    eventRecording: input.eventRecording,
     event: {
       type: "agent.registered",
       occurredAt: createdAt,
@@ -189,6 +188,7 @@ export function registerAgent(input: {
   origin?: AgentOrigin;
   now?: Date;
   recordEvent?: WorkforceEventRecorder;
+  eventRecording?: WorkforceEventRecording;
 }): Promise<WorkforceAgent> {
   return retryConcurrent(() => registerAgentOnce(input));
 }

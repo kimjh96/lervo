@@ -40,6 +40,10 @@ const TRIES_MS = 7_000;
 const SLACK_MS = 1_500;
 /** How long a scene is read after its last answer: past every arrival. */
 const REST_MS = 700;
+/** How much later than the one before it each stylesheet asked for after the page's own arrives. */
+const LATE_STYLE_MS = 100;
+/** Past the last of them, so the scene also reads the notice with its style. */
+const STYLES_READ_MS = 5_000;
 /** Tab presses that pass every control of the first run, twice over. */
 const TABS = 12;
 /** The width the folded sidebar's own transparent edge keeps. */
@@ -219,6 +223,17 @@ const SCENES = {
       assert.ok(came >= TRIES_MS && came < TRIES_MS + SLACK_MS, `the failure came at ${came} ms`);
     },
   },
+  "a notice stands in its own style from its first frame while other stylesheets still come": {
+    kept: {},
+    versions: UPDATED,
+    lateStyles: true,
+    readMs: STYLES_READ_MS,
+    answers: {
+      "workspace.list": { atMs: LATE_MS, result: { workspaces: [], commands: COMMANDS } },
+      "repository.list": { atMs: LATE_MS, result: { repositories: [] } },
+    },
+    holds: (seen) => footerKept(seen, ...FOOTER),
+  },
   "a late first run shows its welcome in the middle while the sidebar closes": {
     kept: {},
     versions: UPDATED,
@@ -262,6 +277,21 @@ const SCENES = {
   },
 };
 
+/**
+ * Holds each stylesheet the page asks for once it has loaded, one after another. WebKit applies
+ * none of those that came while one is still on its way, and paints without them. One asked for
+ * earlier would hold the page's load, which the reading waits for.
+ */
+const holdLateStyles = async (page) => {
+  let loaded = false;
+  let held = 0;
+  page.once("load", () => (loaded = true));
+  await page.route("**/*.css", async (route) => {
+    if (loaded) await new Promise((done) => setTimeout(done, (held += 1) * LATE_STYLE_MS));
+    await route.continue();
+  });
+};
+
 const only = process.argv[2] === undefined ? null : new RegExp(process.argv[2], "u");
 const directory = mkdtempSync(join(tmpdir(), "lervo-launch-"));
 let failed = 0;
@@ -287,6 +317,7 @@ try {
         },
         { kept: scene.kept, answers: scene.answers, versions: scene.versions },
       );
+      if (scene.lateStyles) await holdLateStyles(page);
       await openServed(page, site);
       const last = Math.max(...Object.values(scene.answers).map(({ atMs }) => atMs));
       const seen = await read(page, scene.readMs ?? last + REST_MS);
