@@ -17,6 +17,7 @@ import {
 } from "./lib/ci-proof-choice-report.mjs";
 import { makeProofChoice } from "./lib/ci-proof-choice-run.mjs";
 import { gitIn, proofGit } from "./lib/ci-proof-git.mjs";
+import { workspaceBuilders } from "./lib/ci-proof-build.mjs";
 import { workspaceEntries } from "./lib/ci-proof-modules.mjs";
 import { runtimeOf } from "./lib/ci-proof-run-ledgers.mjs";
 import { packProofSet } from "./lib/ci-proof-set.mjs";
@@ -56,6 +57,7 @@ const { sets, choice, carried } = await makeProofChoice({
   tested,
   runtime: runtimeOf(await readCiTestLedgerStart(root, {})),
   entries: workspaceEntries(await readVitestAliases(root), root),
+  builders: workspaceBuilders(root),
   files,
   readSets: (places) =>
     readProofSets({

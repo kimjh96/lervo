@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { WHOLE_REASON } from "../lib/ci-landed-push.mjs";
 import { withoutProven } from "../lib/ci-proof-admission.mjs";
 
 const UNITS = { testSelection: "affected", testUnits: ["packages/one"], testSelectionReason: "u" };
@@ -12,7 +13,6 @@ const CHANGE = {
 };
 const selects = (over = {}, selection = UNITS) =>
   withoutProven(selection, { ...CHANGE, ...over }).testSelection;
-const whole = (forced) => ({ status: "whole", reason: "r", forced });
 
 describe("which runs test only what has no proof (ADR-1211, decision 5)", () => {
   it("is a pull request and a landing once the variable is on, and keeps the units to compare", () => {
@@ -22,16 +22,19 @@ describe("which runs test only what has no proof (ADR-1211, decision 5)", () => 
       expect(selects({ proofs })).toBe("affected");
   });
 
-  it("is a push to main only when nothing asks it for every test", () => {
+  it("is a push to main only when no landing had its tree", () => {
     const push = { eventName: "push", headRef: undefined };
     const full = {
       testSelection: "full",
       testUnits: [],
       testSelectionReason: "not_a_pull_request",
     };
-    expect(selects({ ...push, landedPush: whole(false) }, full)).toBe("unproven");
-    for (const landedPush of [whole(true), null])
-      expect(selects({ ...push, landedPush }, full)).toBe("full");
+    const { notLanded, ...others } = WHOLE_REASON;
+    const pushed = (reason) => selects({ ...push, landedPush: { status: "whole", reason } }, full);
+    expect(pushed(notLanded)).toBe("unproven");
+    for (const reason of Object.values(others))
+      expect([reason, pushed(reason)]).toEqual([reason, "full"]);
+    expect(selects({ ...push, landedPush: null }, full)).toBe("full");
   });
 
   it("is never a release candidate, a probe, or the daily run", () => {

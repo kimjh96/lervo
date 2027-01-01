@@ -10,7 +10,7 @@ import { compareTrees } from "./ci-proof-trees.mjs";
  * The comparison of an origin's tree with `tree`, made once for each origin. It throws when it cannot
  * be, and then again for each of the origin's files without asking Git or GitHub another time.
  */
-export function originComparisons({ root, git, tree, runtime, entries }) {
+export function originComparisons({ root, git, tree, runtime, entries, builders }) {
   const trees = new Map();
   const made = new Map();
   function treesSince(origin) {
@@ -27,6 +27,7 @@ export function originComparisons({ root, git, tree, runtime, entries }) {
       trees: treesSince(origin),
       outputs: origin.outputs,
       entries,
+      builders,
     });
     const environmentChanged = environmentChange(origin.runtime, runtime);
     return { endedBy: (proof) => endedBy({ ...proof, environmentChanged }) };
@@ -72,13 +73,14 @@ export async function makeProofChoice({
   tested,
   runtime,
   entries,
+  builders,
   files,
   readSets,
   readRed,
 }) {
   const red = readRed();
   const sets = red === null ? [] : await readSets(proofPlaces({ git, branch, head, tested }));
-  const compare = originComparisons({ root, git, tree: tested.tree, runtime, entries });
+  const compare = originComparisons({ root, git, tree: tested.tree, runtime, entries, builders });
   const choice = chooseByProofs({ files, sets, failedOnMain: red ?? [], compare });
   return { sets, choice, carried: red === null ? null : carriedFrom(sets, choice) };
 }

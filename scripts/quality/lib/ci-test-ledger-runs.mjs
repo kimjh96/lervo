@@ -33,15 +33,16 @@ export async function readCiTestLedgers(directory) {
 }
 
 /**
- * Whether `ledgers` say how every test file of their run ended: each shard left one, and none was cut
- * off. Without that, a file that failed may have no name.
+ * Whether `ledgers` say how every test file of their run ended: each shard left one, none was cut off,
+ * and none failed for something that no file's result says. Without that, a file that failed may have
+ * no name.
  */
 export function namesEveryResult(ledgers) {
   const shards = new Set(ledgers.map(({ run }) => run.shard.index));
   return (
     ledgers.length > 0 &&
     shards.size === ledgers[0].run.shard.count &&
-    ledgers.every(({ partial }) => !partial)
+    ledgers.every(({ partial, unnamedFailure }) => !partial && !unnamedFailure)
   );
 }
 

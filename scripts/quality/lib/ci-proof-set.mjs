@@ -65,7 +65,8 @@ export function createProofSet({ ledgers, functions, head, run, carried }) {
 
 /**
  * What the shards of one run say themselves. A pass without its functions is no proof, and a ledger
- * that was cut off or lost its path lists names too little for one.
+ * that was cut off or lost its path lists names too little for one. In a shard that failed for something
+ * without a file, any of the passes may be the cause.
  */
 function ownSet({ ledgers, functions, head }) {
   const origins = [];
@@ -73,7 +74,7 @@ function ownSet({ ledgers, functions, head }) {
   for (const ledger of ledgers) {
     const run = Number(ledger.run.id);
     for (const { file, result } of ledger.files) if (result === "failed") failed.set(file, run);
-    if (ledger.partial || ledger.reduced) continue;
+    if (ledger.partial || ledger.reduced || ledger.unnamedFailure) continue;
     const { outputs, proofs } = readProofs(ledger, functions);
     const { revision, tree, parents } = ledger.run;
     origins.push({

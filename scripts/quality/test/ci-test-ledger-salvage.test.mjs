@@ -68,6 +68,24 @@ describe("salvage", () => {
     expect(await salvageCiTestLedger({ root, directory })).toEqual({ status: "not_needed" });
   });
 
+  it.each([
+    ["passed", true, "marked", true],
+    ["failed", true, "not_needed", undefined],
+    ["passed", false, "not_needed", undefined],
+  ])(
+    "marks a written ledger whose only file %s, with the tests' step failed: %s",
+    async (outcome, testsFailed, status, unnamedFailure) => {
+      await mkdir(resolve(directory, "ledger"), { recursive: true });
+      const written = { paths: ["a"], files: [result("a.test.ts", outcome)] };
+      await writeFile(
+        resolve(directory, "ledger/ledger-shard-2-of-4.json"),
+        JSON.stringify(written),
+      );
+      expect(await salvageCiTestLedger({ root, directory, testsFailed })).toEqual({ status });
+      expect(await ledger()).toEqual({ ...written, unnamedFailure });
+    },
+  );
+
   it("writes a partial ledger whose every file carries the shard's G and time", async () => {
     await start();
     await writeFile(

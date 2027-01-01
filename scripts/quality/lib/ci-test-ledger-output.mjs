@@ -156,7 +156,8 @@ function reduce(ledger) {
  * Writes `ledger/ledger-shard-<i>-of-<n>.json` under `directory` and returns its summary line.
  * `partial` marks a ledger salvaged from a shard that ended before its run did; it holds only the
  * files that finished, and no reader reuses a result from it. `changes` compares the shard's trees;
- * a salvaged shard has none.
+ * a salvaged shard has none. `unnamedFailure` marks one whose shard failed for something that no file's
+ * result says, so none of its passes is sure.
  */
 export async function writeCiTestLedger({
   root,
@@ -167,6 +168,7 @@ export async function writeCiTestLedger({
   shard,
   changes = null,
   partial = false,
+  unnamedFailure = false,
 }) {
   const ledger = createCiTestLedger({
     results,
@@ -179,6 +181,7 @@ export async function writeCiTestLedger({
     run: readCiTestRun(root, shard),
   });
   if (partial) ledger.partial = true;
+  if (unnamedFailure) ledger.unnamedFailure = true;
   let text = JSON.stringify(ledger);
   if (Buffer.byteLength(text) > maximumLedgerBytes) text = JSON.stringify(reduce(ledger));
   const output = resolve(directory, "ledger");

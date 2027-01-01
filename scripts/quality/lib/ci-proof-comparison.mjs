@@ -1,4 +1,5 @@
 import dependencyKeys from "./ci-test-input-paths.cjs";
+import { buildChange } from "./ci-proof-build.mjs";
 import { ModuleComparison, countsByFunctions } from "./ci-proof-modules.mjs";
 import { CI_TEST_UNCACHEABLE } from "./ci-test-ledger.mjs";
 
@@ -12,6 +13,7 @@ const { linkedDependencyName, storedDependencyId } = dependencyKeys;
 export const PROOF_ENDED_BY = Object.freeze([
   "setup_changed",
   "environment_changed",
+  "build_changed",
   "test_file_changed",
   "function_changed",
   "function_unknown",
@@ -72,12 +74,20 @@ const builtFromUnnamed = (path, outputs) => outputs.get(path)?.length === 0;
 /**
  * Compares every proof of one tree with another. `trees`: from `compareTrees`. `outputs`: the
  * ledger's built files with their sources. `entries`: the source file of each workspace import.
+ * `builders`: from `workspaceBuilders`, what makes built files.
  */
-export function createProofComparison({ trees, outputs, entries }) {
+export function createProofComparison({ trees, outputs, entries, builders }) {
   const comparison = new ModuleComparison({ trees, entries });
   const setup = trees.changed.find((path) => SETUP.test(path)) ?? null;
-  return { endedBy: (proof) => causesOf(proof, { trees, outputs, comparison, setup }) };
+  const build = buildChange(trees, builders);
+  return { endedBy: (proof) => causesOf(proof, { trees, outputs, comparison, setup, build }) };
 }
+
+/** Whether the test used a built file, or something unseen that may be one. */
+const usesBuild = (proof, outputs) =>
+  [...proof.inputs, ...proof.trees, ...proof.listings.map(([path]) => path)].some((path) =>
+    outputs.has(path),
+  ) || proof.uncacheableReasons.some((reason) => UNSEEN.has(reason));
 
 /**
  * `proof`: `{ file, modules, inputs, read, listings, trees, absent, dependencies, uncacheableReasons,
@@ -85,13 +95,14 @@ export function createProofComparison({ trees, outputs, entries }) {
  * it ran there, or is `null` when nothing was recorded. Returns `[{ reason, detail }]`, one for each
  * kind of change; none means the proof holds.
  */
-function causesOf(proof, { trees, outputs, comparison, setup }) {
+function causesOf(proof, { trees, outputs, comparison, setup, build }) {
   const causes = new Map();
   const end = (reason, detail) => {
     if (!causes.has(reason)) causes.set(reason, detail);
   };
   if (setup !== null) end("setup_changed", setup);
   if (proof.environmentChanged) end("environment_changed", proof.environmentChanged);
+  if (build !== null && usesBuild(proof, outputs)) end("build_changed", build);
   if (trees.isChanged(proof.file)) end("test_file_changed", proof.file);
 
   const read = new Set(proof.read);

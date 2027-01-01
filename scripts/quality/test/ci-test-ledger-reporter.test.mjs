@@ -95,12 +95,53 @@ export default { root: ${JSON.stringify(root)}, cacheDir: ${JSON.stringify(resol
   },
 );
 
+it(
+  "marks the ledger of a run that failed although every test passed",
+  { timeout: NESTED_VITEST_TIMEOUT_MS },
+  async () => {
+    const scratch = await mkdtemp(resolve(tmpdir(), "lervo-ci-ledger-unnamed-"));
+    try {
+      const test = resolve(scratch, "rejected.test.mjs");
+      await writeFile(
+        test,
+        `import { expect, it } from "vitest";
+it("passes and leaves a rejected promise", () => {
+  void Promise.reject(new Error("late"));
+  expect(1).toBe(1);
+});
+`,
+      );
+      const configuration = resolve(scratch, "vitest.config.mjs");
+      const library = new URL("../lib/ci-test-ledger-configuration.mjs", import.meta.url).href;
+      await writeFile(
+        configuration,
+        `import { ciTestLedgerConfiguration } from ${JSON.stringify(library)};
+export default { root: ${JSON.stringify(root)}, cacheDir: ${JSON.stringify(resolve(scratch, "cache"))}, server: { fs: { strict: false } }, resolve: { alias: { vitest: ${JSON.stringify(resolve(root, "node_modules/vitest"))} } }, test: { dir: ${JSON.stringify(scratch)}, include: ["**/rejected.test.mjs"], ...ciTestLedgerConfiguration() } };
+`,
+      );
+      const run = spawnSync(
+        process.execPath,
+        [resolve(root, "node_modules/vitest/vitest.mjs"), "run", "--config", configuration],
+        { cwd: scratch, env: shardEnvironment(resolve(scratch, "ledger")), encoding: "utf8" },
+      );
+      expect(run.status, `${run.stdout}\n${run.stderr}`).toBe(1);
+      const ledger = JSON.parse(
+        await readFile(resolve(scratch, "ledger/ledger/ledger-shard-1-of-1.json"), "utf8"),
+      );
+      expect(ledger.files.map(({ result }) => result)).toEqual(["passed"]);
+      expect(ledger.unnamedFailure).toBe(true);
+    } finally {
+      await rm(scratch, { recursive: true, force: true });
+    }
+  },
+);
+
 it("never fails the run when the ledger cannot be written", async () => {
   const write = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
   try {
     const reporter = new CiTestLedgerReporter({ directory: "/dev/null/lervo-ci-test-ledger" });
     reporter.onInit({ config: { root, setupFiles: [], globalSetup: [] } });
-    await expect(reporter.onTestRunEnd([])).resolves.toBeUndefined();
+    await expect(reporter.onTestRunEnd([], [], "passed")).resolves.toBeUndefined();
     expect(write).toHaveBeenCalledWith(expect.stringMatching(/^CI test ledger not written: /u));
   } finally {
     write.mockRestore();

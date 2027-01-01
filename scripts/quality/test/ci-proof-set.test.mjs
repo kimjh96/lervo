@@ -106,11 +106,14 @@ describe("the proof set a run leaves (ADR-1211)", () => {
     expect([...origins[0].proofs.keys()]).toEqual([A]);
   });
 
-  it.each([["partial"], ["reduced"]])("takes only the failures of a %s ledger", (kind) => {
-    const { origins, failed } = setOf(ledger({ [kind]: true }, { [A]: "failed", [B]: "passed" }));
-    expect(origins).toEqual([]);
-    expect([...failed.keys()]).toEqual([A]);
-  });
+  it.each([["partial"], ["reduced"], ["unnamedFailure"]])(
+    "takes only the failures of a %s ledger",
+    (kind) => {
+      const { origins, failed } = setOf(ledger({ [kind]: true }, { [A]: "failed", [B]: "passed" }));
+      expect(origins).toEqual([]);
+      expect([...failed.keys()]).toEqual([A]);
+    },
+  );
 
   it("refuses a set of another contract, and one that hands Git something else than an object", async () => {
     const { gzipSync } = await import("node:zlib");
@@ -160,6 +163,11 @@ describe("the older proofs that a set carries on (ADR-1211, decision 1)", () => 
     ["no choice was made", null, [whole()]],
     ["a shard left no ledger", older(), [ledger()]],
     ["a shard was cut off", older(), [whole(), ledger({ run: ONE_SHARD, partial: true })]],
+    [
+      "a shard failed for no file",
+      older(),
+      [whole(), ledger({ run: ONE_SHARD, unnamedFailure: true })],
+    ],
     ["no shard left a ledger", older(), []],
   ])("lets no pass from before the run count when %s", async (_, carried, ledgers) => {
     const set = carrying(carried, ...ledgers);

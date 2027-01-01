@@ -43,19 +43,20 @@ The ledger gains two fields for each file. `failures` holds, for at most 32 fail
 
 `scripts/quality/lib/ci-proof-comparison.mjs` compares a passed file's record with another tree. Each difference has a reason; no reason means that the proof holds.
 
-| Reason                                             | The other tree                                                                                                     |
-| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `setup_changed`                                    | Changes the workflow, the test setup, a `tsconfig`, or the recorder. This ends every proof.                        |
-| `environment_changed`                              | Ran with another Node, pnpm, Git, or system image                                                                  |
-| `test_file_changed`                                | Changes the test file                                                                                              |
-| `function_changed`, `load_changed`                 | Changes the text of a function that ran, or of code that a loaded module runs on load                              |
-| `function_unknown`                                 | Changes a module in which V8 named a function that its source does not show                                        |
-| `export_changed`, `import_gone`                    | Changes where an imported name comes from, or no longer has the module                                             |
-| `new_module_runs`, `module_gone`                   | Loads a module that does something when it loads, or lacks one that was loaded                                     |
-| `input_changed`, `listing_changed`, `tree_changed` | Changes a file that was read, a directory that was listed, or a tree that was copied                               |
-| `absent_path_appeared`                             | Has a path that the test looked for and did not find                                                               |
-| `dependency_changed`, `manifest_changed`           | Has another version of a package the test used, or a manifest that resolves its modules differently                |
-| `unseen_input`                                     | Changes a package that the test used, and the ledger says that an input stayed unseen. For Git, any change counts. |
+| Reason                                             | The other tree                                                                                                                      |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `setup_changed`                                    | Changes the workflow, the test setup, a `tsconfig`, or the recorder. This ends every proof.                                         |
+| `environment_changed`                              | Ran with another Node, pnpm, Git, or system image                                                                                   |
+| `build_changed`                                    | Changes a script, compiler, or bundler that the `build` scripts of the workspace run. This ends every proof that used a built file. |
+| `test_file_changed`                                | Changes the test file                                                                                                               |
+| `function_changed`, `load_changed`                 | Changes the text of a function that ran, or of code that a loaded module runs on load                                               |
+| `function_unknown`                                 | Changes a module in which V8 named a function that its source does not show                                                         |
+| `export_changed`, `import_gone`                    | Changes where an imported name comes from, or no longer has the module                                                              |
+| `new_module_runs`, `module_gone`                   | Loads a module that does something when it loads, or lacks one that was loaded                                                      |
+| `input_changed`, `listing_changed`, `tree_changed` | Changes a file that was read, a directory that was listed, or a tree that was copied                                                |
+| `absent_path_appeared`                             | Has a path that the test looked for and did not find                                                                                |
+| `dependency_changed`, `manifest_changed`           | Has another version of a package the test used, or a manifest that resolves its modules differently                                 |
+| `unseen_input`                                     | Changes a package that the test used, and the ledger says that an input stayed unseen. For Git, any change counts.                  |
 
 Functions are told apart in the text that esbuild hands Vitest, without types and comments. A function without a name belongs to the named one around it.
 

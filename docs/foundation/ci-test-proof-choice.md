@@ -15,7 +15,7 @@ The repository variable `LERVO_CI_TEST_PROOFS` is the switch:
 
 ## Which runs it decides for
 
-With `on`, `scripts/quality/lib/ci-proof-admission.mjs` gives the plan of a pull request, of a landing, and of a push to `main` that verifies itself only for its own change the `testSelection` `unproven`. All other runs keep their selection and run as before: a push to `main` that has to run every test, a release candidate's pull request and its own check, a probe of the main guard, the daily run, and a change to what records, compares, or chooses. So does a run that does not know what changed, or that stands on a red `main` whose failure no file stands for.
+With `on`, `scripts/quality/lib/ci-proof-admission.mjs` gives the plan of a pull request, of a landing, and of a push to `main` whose tree no landing had the `testSelection` `unproven`. All other runs keep their selection and run as before: a push to `main` that has to run every test, a release candidate's pull request and its own check, a probe of the main guard, the daily run, and a change to what records, compares, or chooses. So does a run that does not know what changed, or that stands on a red `main` whose failure no file stands for.
 
 An `unproven` run has these differences:
 
@@ -34,9 +34,9 @@ After a run that recorded functions, the job `Keep the proofs of this run` publi
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `origins`    | One for each shard: its run, commit, tree, parents, tools, and built files with their sources, and every recorded pass with what the test file used. The older proofs that hold for the tree are here too, each with the run and the tree that passed it. At most 64, those with the most proofs |
 | `failed`     | Each test file that failed in the run or in one whose set it read, with the newest such run                                                                                                                                                                                                      |
-| `countsFrom` | The run from which passes count. It is the run itself when no choice was made or a shard left no whole ledger, because some failures may then have no name                                                                                                                                       |
+| `countsFrom` | The run from which passes count. It is the run itself when no choice was made, a shard left no whole ledger, or a shard failed for something outside every test file, because some failures may then have no name                                                                                |
 
-It holds repository paths, function names, package names, and commit names. It holds no text of a test, no output, and no value of an environment variable. A pass without a function record is left out. So is every pass of a shard whose ledger was cut off or had to drop its path lists, because such a ledger names too little.
+It holds repository paths, function names, package names, and commit names. It holds no text of a test, no output, and no value of an environment variable. A pass without a function record is left out. So is every pass of a shard whose ledger was cut off or had to drop its path lists, because such a ledger names too little. The same holds for a shard that failed without a failed file, such as by a promise that was rejected after its test had passed: its ledger has `unnamedFailure`, and any of its tests may be the cause. The reporter sets it from Vitest's own result, and the step after the tests sets it when they failed and the ledger names no failed file.
 
 ## The choice
 
@@ -58,7 +58,7 @@ The job publishes `lervo-ci-proof-choice` for 14 days. Its `carried.json.gz` is 
 
 ## A miss
 
-When tests failed, the job `Compare failed tests with their proofs` reads the run's ledgers and publishes `lervo-ci-proof-misses` for 30 days, contract `lervo-ci-proof-misses-v1`, also when it found none. A failed file that the choice called proven is a miss. In an `unproven` run a proven file does not run, so once the choice decides only a run of every test can show one. The report holds each with the run whose pass was its proof. `complete` is `false`, with the warning `ci_proof_misses_unknown`, when a shard left no whole ledger or no failed file has a name. Such a run counts as unknown, not as one without a miss. An unsteady test can be one too. A person decides that, as on the [shadow's page](ci-test-function-shadow.md).
+When tests failed, the job `Compare failed tests with their proofs` reads the run's ledgers and publishes `lervo-ci-proof-misses` for 30 days, contract `lervo-ci-proof-misses-v1`, also when it found none. A failed file that the choice called proven is a miss. In an `unproven` run a proven file does not run, so once the choice decides only a run of every test can show one. The report holds each with the run whose pass was its proof. `complete` is `false`, with the warning `ci_proof_misses_unknown`, when a shard left no whole ledger, a shard failed for something outside every test file, or no failed file has a name. Such a run counts as unknown, not as one without a miss. An unsteady test can be one too. A person decides that, as on the [shadow's page](ci-test-function-shadow.md).
 
 ## When it cannot say
 
@@ -77,6 +77,7 @@ A set that does not read, or a GitHub call that fails, ends the choice: the run 
 - `scripts/quality/lib/ci-proof-places.mjs`: where a pass has to stand. The shadow asks the same function.
 - `scripts/quality/lib/ci-proof-set.mjs` and `ci-proof-sources.mjs`: a set's contents, and finding the newest.
 - `scripts/quality/lib/ci-proof-choice.mjs`: the choice, without Git or GitHub. `ci-proof-choice-run.mjs` brings it the trees, and `scripts/quality/lib/ci-proof-choice-report.mjs` words the result.
+- `scripts/quality/lib/ci-proof-build.mjs`: what makes the built files, for the comparison.
 - `scripts/quality/lib/ci-proof-admission.mjs`: which runs it decides for, and which record.
 - `scripts/quality/lib/ci-base-change-takeover.mjs`: whether a cancelled run had failed by itself. It passes over the jobs that only report.
-- Tests: `scripts/quality/test/ci-proof-admission.test.mjs`, `scripts/quality/test/ci-test-shards.test.mjs`, `scripts/quality/test/ci-proof-set.test.mjs`, `ci-proof-choice.test.mjs`, and `code-quality-workflow.test.mjs`.
+- Tests: `scripts/quality/test/ci-proof-admission.test.mjs`, `scripts/quality/test/ci-test-shards.test.mjs`, `scripts/quality/test/ci-proof-set.test.mjs`, `ci-proof-choice.test.mjs`, `ci-proof-build.test.mjs`, and `code-quality-workflow.test.mjs`.

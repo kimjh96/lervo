@@ -14,6 +14,8 @@ import { gitIn, proofGit } from "../lib/ci-proof-git.mjs";
 import { failedBelow } from "../lib/main-red-marker.mjs";
 import { createProofRepository } from "./fixtures/ci-proof-repository.mjs";
 
+const NO_BUILDERS = { files: new Set(), packages: [] };
+
 const A = "packages/one/test/a.test.ts";
 const B = "packages/one/test/b.test.ts";
 
@@ -130,6 +132,7 @@ describe("the choice for a tree that is checked out (ADR-1211)", () => {
       tested,
       runtime,
       entries: new Map(),
+      builders: NO_BUILDERS,
       files: [A, B, LATER],
       readRed,
       readSets: async (asked) => {

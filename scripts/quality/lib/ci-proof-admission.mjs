@@ -1,5 +1,6 @@
 // Which runs test only the files without a proof, and which run everything they always did (ADR-1211,
 // decision 5).
+import { WHOLE_REASON } from "./ci-landed-push.mjs";
 import { RELEASE_CANDIDATE_BRANCHES } from "./ci-release-metadata.mjs";
 import { judgesTests } from "./ci-test-selection.mjs";
 
@@ -15,14 +16,15 @@ const NOT_KNOWN = new Set(["workspace_unreadable", "main_red_unreadable", "main_
 /** Whether a run of `eventName` may take proofs at all. `headRef`: the pull request's own branch. */
 const mayTakeProofs = ({ eventName, headRef, landedPush }) =>
   eventName === "push"
-    ? landedPush?.status === "whole" && !landedPush.forced
+    ? landedPush?.reason === WHOLE_REASON.notLanded
     : eventName === "pull_request" && !RELEASE_CANDIDATE_BRANCHES.includes(headRef);
 
 /**
  * `selection`, or one that the choice by proofs takes the place of. It keeps the units that it would
  * have run, which the report of the choice compares. `proofs` is the repository variable's value,
  * `paths` are the changed paths or `null`, and `landedPush` is `readLandedPush`'s answer for a push to
- * `main`: a forced one runs every test, because only that clears a red `main`.
+ * `main`. Only one whose tree no landing had takes proofs. A forced one runs every test, because only
+ * that clears a red `main`, and without an answer of GitHub nobody knows whether it would be forced.
  */
 export function withoutProven(selection, { proofs, eventName, headRef, landedPush, paths }) {
   const taken =
