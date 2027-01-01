@@ -5,6 +5,7 @@ export const PULL_REQUEST_TEMPLATE = ".github/PULL_REQUEST_TEMPLATE.md";
 /** The ADE review item that asks for the ADE jobs of the pull request itself. */
 const ADE_CHECKS_ITEM = "A13";
 const MEMBERS = /<!-- lervo-landing: (\[.*?\]) -->/u;
+const JOINED_ON = /<!-- lervo-landing-main: ([0-9a-f]{40}) -->/u;
 const REVIEWED_ALONE = "N/A: each joined pull request answers this for its own change.";
 
 /**
@@ -26,6 +27,9 @@ export function landingMembers(body) {
     return null;
   }
 }
+
+/** The commit of `main` that a landing's heads were joined on, or null when its body names none. */
+export const landingMain = (body) => JOINED_ON.exec(body ?? "")?.[1] ?? null;
 
 export function landingTitle(members) {
   return members.length === 1
@@ -82,5 +86,5 @@ export function landingBody({ template, members, leftOut, main }) {
     )
     .trim();
   const carried = members.map(({ number, head, review }) => ({ number, head, review }));
-  return `${filled}\n\n<!-- lervo-landing: ${JSON.stringify(carried)} -->\n`;
+  return `${filled}\n\n<!-- lervo-landing: ${JSON.stringify(carried)} -->\n<!-- lervo-landing-main: ${main} -->\n`;
 }

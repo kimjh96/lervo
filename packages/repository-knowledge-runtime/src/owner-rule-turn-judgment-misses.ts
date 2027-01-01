@@ -6,6 +6,8 @@ import { constants } from "node:fs";
 import { lstat, mkdir, open, rename } from "node:fs/promises";
 import { resolve } from "node:path";
 
+import { inOneOrder } from "@lervo/name-order-contract";
+
 import {
   readTurnJudgmentStateFile,
   TURN_JUDGMENT_STATE_ROOT,
@@ -81,5 +83,5 @@ export async function readUnrecordedTurnJudgments(
       }
     }
   }
-  return notes.sort((left, right) => left.at.localeCompare(right.at));
+  return notes.sort((left, right) => inOneOrder(left.at, right.at));
 }

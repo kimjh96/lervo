@@ -87,7 +87,6 @@ describe("document drift attention", () => {
         head: null,
         unrevisedInputs: { digest: `sha256:${"b".repeat(64)}` },
       },
-      supplementalSources: [],
     };
     const advisories = documentDriftAttentionIssues(argoDriftLint(10), 4);
     expect(advisories.map((item) => item.code)).toEqual([
@@ -97,7 +96,10 @@ describe("document drift attention", () => {
       "document_stale",
       "document_drift_attention_truncated",
     ]);
-    await writeTerminalKnowledgeLifecycleCache({ ...coordinates, issues: [], advisories });
+    await writeTerminalKnowledgeLifecycleCache({
+      ...coordinates,
+      ...{ issues: [], advisories },
+    });
     await expect(readTerminalKnowledgeLifecycleGates(coordinates)).resolves.toEqual([]);
     await expect(readTerminalKnowledgeLifecycleCacheEntry(coordinates)).resolves.toEqual({
       issues: [],

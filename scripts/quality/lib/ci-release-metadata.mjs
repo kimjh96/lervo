@@ -9,6 +9,11 @@ const revisionPattern = /^[a-f0-9]{40}$/u;
 // The fallback candidate branch and the commit that release preparation adds to a pull request
 // (`scripts/release/lib/release-preparation-commit.sh`) name a prepared release head.
 const releaseCandidateBranch = "lervo/release-cli";
+/** The branches on which a CLI and an ADE release candidate are prepared and verified. */
+export const RELEASE_CANDIDATE_BRANCHES = Object.freeze([
+  releaseCandidateBranch,
+  "lervo/release-ade",
+]);
 /** The subject of the commit that prepares each component's release. */
 export const RELEASE_PREPARATION_SUBJECTS = Object.freeze({
   cli: "chore(cli): prepare release",

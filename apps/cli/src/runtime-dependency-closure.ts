@@ -3,6 +3,8 @@ import { readFile, readdir, realpath, stat } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 
+import { inOneOrder } from "@lervo/name-order-contract";
+
 import { failNodeFleetApply } from "./node-fleet-apply-contract.js";
 
 interface RuntimeDependencyFile {
@@ -83,7 +85,7 @@ export async function describeRuntimeDependencies(
     const collect = async (relativeDirectory: string): Promise<void> => {
       const directory = resolve(source, relativeDirectory);
       const children = (await readdir(directory, { withFileTypes: true })).sort((a, b) =>
-        a.name.localeCompare(b.name, "en"),
+        inOneOrder(a.name, b.name),
       );
       for (const child of children) {
         if (child.name === "node_modules") continue;

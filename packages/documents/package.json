@@ -12,10 +12,11 @@
     }
   },
   "scripts": {
-    "build": "tsc --project tsconfig.json && node ../../scripts/distribution/mark-build-output.mjs ."
+    "build": "node ../../scripts/distribution/compile.mjs --project tsconfig.json && node ../../scripts/distribution/mark-build-output.mjs ."
   },
   "dependencies": {
     "@lervo/filesystem-durability": "workspace:*",
+    "@lervo/name-order-contract": "workspace:*",
     "@lervo/project": "workspace:*",
     "@lervo/schemas": "workspace:*",
     "mdast-util-from-markdown": "^2.0.3",

@@ -13,8 +13,10 @@ import { RoomMembers } from "../../model/room-members";
 import { roomPause } from "../../model/room-pause";
 import { routeTurn } from "../../model/room-routing";
 import { useRoomStore } from "../../model/room-store";
+import type { ConversationSource } from "../../model/source";
 import { openWithNames } from "../../model/speaker-names";
 import { useConversationStore } from "../../model/store";
+import { timelineReads } from "../../model/timeline-pages";
 import { useMemberRows } from "../window-rows";
 
 /**
@@ -24,12 +26,14 @@ import { useMemberRows } from "../window-rows";
  * Without a core that holds rooms, it does nothing.
  */
 export function useRoom(input: {
+  /** The lead's session, whose history the timeline reads with the joined agents'. */
+  source: ConversationSource;
   host: SessionHost;
   commands: ApplicationCommands;
   workspaceId: string | null;
   sessionId: string | null;
 }) {
-  const { host, commands, workspaceId, sessionId } = input;
+  const { source, host, commands, workspaceId, sessionId } = input;
   const coreRooms = useWorkspaceStore(
     (store) => store.advertisedCommands?.includes("room.route") === true,
   );
@@ -58,6 +62,8 @@ export function useRoom(input: {
     .map((session) => `${session.agentId}=${session.sessionId}`)
     .join(",");
   const room = useRef<RoomMembers | null>(null);
+  const reads = useMemo(() => timelineReads(source), [source]);
+  useLayoutEffect(() => reads.readWith(() => room.current), [reads]);
   const follows = useAskHostKnows("follows");
   const pagesNameSequence = useAskHostKnows("pageSequence");
   const joinTakesImages = useAskHostKnows("joinImages");
@@ -112,6 +118,7 @@ export function useRoom(input: {
   );
 
   return {
+    reads,
     mentionables,
     pause,
     /** The core's code when the conversation's last turn could not be routed, else null. */

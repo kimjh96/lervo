@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_9da8087c2af45e8d2eff1f4d"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "An answer of several lines that an agent writes again after a held turn no longer shows a second time; it folds behind the quiet line."

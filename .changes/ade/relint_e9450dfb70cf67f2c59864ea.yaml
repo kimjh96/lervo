@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_e9450dfb70cf67f2c59864ea"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Your sent message no longer moves up, or disappears while you read above the end, when another agent's line reached the conversation first."

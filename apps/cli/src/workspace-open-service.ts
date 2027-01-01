@@ -17,16 +17,13 @@ import {
   listedTime,
   type HostedLaunchRecord,
 } from "./hosted-launch-records.js";
+import { settleLaunchSettings } from "./hosted-launch-settings.js";
 import { launchPreparedEvent, type HostedSessionEventOutcome } from "./hosted-session-events.js";
 import { sessionNames } from "./hosted-session-environment.js";
 import { launchContinues, planSessionLaunch } from "./hosted-session-rotation.js";
 import { prepareLaunchWithSessionPrompt } from "./hosted-session-prompt.js";
-import {
-  hostedSessionHooks,
-  settingsFileDigest,
-  writeLaunchSettings,
-} from "./hosted-session-settings.js";
-import { hostedTerminalHooks, writtenTerminalHooks } from "./hosted-terminal-hooks.js";
+import { hostedSessionHooks } from "./hosted-session-settings.js";
+import { hostedTerminalHooks } from "./hosted-terminal-hooks.js";
 import {
   hostedTranscriptRemovalsPath,
   transcriptRemovalJournal,
@@ -159,10 +156,8 @@ export async function openWorkspace(
   // `lervo workspace open` names no running session, so the processes say whether it runs. When they
   // cannot be read, the file stays: a start from it is due for another at once, a wrong file never.
   const runs = () => processNamesSession(sessionId).catch(() => true);
-  if (launch.settingsFile !== null) await writeLaunchSettings(launch.settingsFile, runs);
+  const settings = await settleLaunchSettings({ launch, terminal, runs, earlier: previous });
   await writeSessionPrompt();
-  const written =
-    terminal === undefined ? undefined : writtenTerminalHooks(terminal, launch.settingsFile);
   // What continues a session, or what it continues, is that session's own and never copied.
   const {
     terminalHooks: _previousTerminal,
@@ -173,13 +168,12 @@ export async function openWorkspace(
   } = previous;
   const record: HostedLaunchRecord = {
     ...kept,
-    ...(written === undefined ? {} : { terminalHooks: written }),
+    ...settings,
     sessionId,
     ...(plan.continues === undefined ? {} : { continues: plan.continues }),
     ...(plan.context === undefined ? {} : { context: plan.context }),
     conversationMode: mode,
     argumentDigest: launchArgumentDigest(launch),
-    settingsDigest: launch.settingsFile === null ? null : settingsFileDigest(launch.settingsFile),
     preparedAt: new Date().toISOString(),
     // Opening is no activity: the conversation keeps its place in the list.
     listedAt: listedTime(previous),

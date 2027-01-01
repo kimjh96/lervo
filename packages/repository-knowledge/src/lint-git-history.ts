@@ -1,8 +1,8 @@
 import { withAuthorHistoryReuse } from "./document-author-history.js";
-import {
-  gitDocumentStalenessPort,
-  type DocumentStalenessGitPort,
-} from "./document-staleness-git.js";
+import { gitDocumentStalenessPort } from "./document-staleness-git.js";
+import { rememberedFirstParentChanges } from "./first-parent-changes.js";
+import { KeptStalenessJudgments, type JudgedStalenessGit } from "./kept-staleness-judgments.js";
+import { queryPreparationBuild } from "./preparation-build.js";
 import { PreparationCacheStore } from "./preparation-cache-shards.js";
 import { StoredAuthorHistory } from "./stored-author-history.js";
 import { settlingStoppedPreparation } from "./stopped-preparation.js";
@@ -12,15 +12,16 @@ import { wholeHistoryStamp } from "./whole-history-stamp.js";
 
 /**
  * Runs one lint with the Git histories earlier lints kept, and keeps what this one read
- * (ADR-1058): who changed each document, and each document's latest change. Both are answers
- * about commits, so an edit that is not committed reads neither again.
+ * (ADR-1058): who changed each document, each document's latest change, and whether each was stale
+ * by them (ADR-1175). All are answers about commits, so an edit that is not committed asks again
+ * only about the documents it changed, and a commit only about what its files are tied to.
  *
  * Kept histories are neither used nor written where a commit's name does not decide its history.
  * When that could have changed while the lint read, what it read is not written, and it is named.
  */
 export async function withKeptGitHistory<T>(
   root: string,
-  run: (stalenessGit: DocumentStalenessGitPort) => Promise<T>,
+  run: (stalenessGit: JudgedStalenessGit) => Promise<T>,
 ): Promise<{ value: T; unstoredHistories: UnstoredPreparationCache[] }> {
   const git = gitDocumentStalenessPort(root);
   const before = await wholeHistoryStamp(root);
@@ -29,16 +30,23 @@ export async function withKeptGitHistory<T>(
     return { value, unstoredHistories: [] };
   }
   const store = new PreparationCacheStore(root, Date.now);
-  const authors = new StoredAuthorHistory(root, await store.read("author-histories"));
+  const changesSince = rememberedFirstParentChanges(root);
+  const authors = new StoredAuthorHistory(root, await store.read("author-histories"), changesSince);
   const revisions = storedDocumentRevisions({
-    root,
+    changesSince,
     git,
     stored: await store.read("document-revisions"),
   });
-  const value = await withAuthorHistoryReuse(() => run(revisions.git), authors);
+  const judgments = new KeptStalenessJudgments(
+    await store.read("staleness-judgments"),
+    await queryPreparationBuild(),
+    changesSince,
+  );
+  const value = await withAuthorHistoryReuse(() => run({ ...revisions.git, judgments }), authors);
   const learned = [
     ["author-histories", authors.snapshot()],
     ["document-revisions", revisions.snapshot()],
+    ["staleness-judgments", judgments.snapshot()],
   ] as const;
   if ((await wholeHistoryStamp(root)) === before)
     return {

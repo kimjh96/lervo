@@ -2,6 +2,8 @@ import { randomBytes } from "node:crypto";
 import { lstat, mkdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, resolve } from "node:path";
 
+import { inOneOrder } from "@lervo/name-order-contract";
+
 import { defaultRepositoryRegistryPath, RepositoryRegistryError } from "./registry.js";
 import { shellWord } from "./shell-word.js";
 
@@ -138,9 +140,7 @@ async function writeHolds(path: string, holds: readonly RepositoryHold[]): Promi
   const file: RepositoryHoldFile = {
     schemaVersion: 1,
     kind: "lervo_repository_holds",
-    holds: [...holds].sort((left, right) =>
-      left.repositoryRoot.localeCompare(right.repositoryRoot),
-    ),
+    holds: [...holds].sort((left, right) => inOneOrder(left.repositoryRoot, right.repositoryRoot)),
   };
   try {
     await writeFile(temporary, `${JSON.stringify(file, null, 2)}\n`, { mode: 0o600, flag: "wx" });

@@ -8,6 +8,8 @@ import { mainReach, sharedInput } from "./ci-main-reach.mjs";
 export const REQUIRED_CHECK = "CI verification (lervo-ci-v1)";
 /** The branch whose merges the required check guards. */
 export const MAIN_BRANCH = "main";
+/** That branch as GitHub names it in `GITHUB_REF`. */
+export const MAIN_REF = `refs/heads/${MAIN_BRANCH}`;
 /** The output title that marks a check run as a hold this workflow opened. */
 export const MAIN_MOVED_HOLD_TITLE = "Verification on current main";
 

@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-27
 Amends: [ADR-0725](../continuous-integration/0725-test-what-a-pull-request-affects-guard-main-and-merge-a-release-only-up-to-date.md), decision 2; [Code quality and commit CI](../../../../foundation/code-quality-and-commit-ci.md), "The main guard"
+Amended by: [ADR-1192](../merge-admission/1192-start-what-follows-a-merge-from-one-place-and-judge-main-by-a-dispatched-check-too.md) (decision 1)
 Related: [ADR-0741](../continuous-integration/0741-run-main-checks-within-the-runner-cap.md), decision 3, `pli_68faea9a`
 
 ## Context

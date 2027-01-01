@@ -67,7 +67,21 @@ In `lervo`, `axli`, `flemo`, `shiflo`, and `argo`, all 3,533 places stand on a l
 
 The notices of a day take about half as many characters again. The target for the whole hook is 200 ms at p95.
 
-**Not shown.** Whether agents open more. One whole UTC day on an installed release is counted the same way as the windows above. The count to compare is by file, because it does not depend on how many documents a line names: of the files changed in a context and named by a document, one of those documents was open before the edit for 92 of 309 (30%) on 2026-12-28, and for 87 of 204 (43%) in the 9 hours of 2026-12-29.
+**After a day of use: no rise shown.** Release 0.111.6 holds this change. Its first day, 2026-12-30 from 11:20 to 2026-12-31 11:15 UTC, was counted the same way as the windows before it: of the files changed in a context and named by a document, how many had one of those documents open before the edit. The count is by file, because it does not depend on how many documents a line names. The ranges are drawn by session.
+
+| Window (UTC)                    | Files | One document open before the edit | 95%       |
+| ------------------------------- | ----- | --------------------------------- | --------- |
+| 2026-12-28                      | 309   | 92 (30%)                          | 16 to 44% |
+| 2026-12-29, 14:20 to 23:30      | 204   | 87 (43%)                          | 27 to 56% |
+| 2026-12-29 23:30 to 12-30 11:17 | 262   | 53 (20%)                          | 12 to 28% |
+| The first day of 0.111.6        | 526   | 178 (34%)                         | 22 to 47% |
+
+- The ranges overlap, so it cannot be said that agents open more. When an edit was made is known only from its commit for 48 of the 526 files.
+- The product's own count of `lervo` turns rose from 58 of 193 documents (30%, 2 turns unknown) in the last 13 hours before to 94 of 203 (46%, 17 unknown). The same release changed what that count judges ([ADR-1132](1132-judge-a-turn-by-the-documents-that-name-the-file-it-changed.md)). Counted the new way, two days from before the change go from 26% to 50% and from 24% to 46%, so the rise looks like the count's and not the reading's.
+- Cost: 1,970 notices with 1,275,977 characters that day, 648 for one notice, against 429 before. Their tokens were not measured. The whole pre-tool hook took 293 ms at p50 and 955 ms at p95 before, 229 and 990 ms after; the notice's part of it was not told apart.
+- The count calls a document "not opened" also where the words in the notice were all the agent needed. Whether edits made without opening it break what it says is not known.
+
+The notice is not changed a third time on these numbers (`pli_9a939b36`).
 
 ## Rejected alternatives
 

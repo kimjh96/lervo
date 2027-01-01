@@ -4,12 +4,13 @@
 // The checkout's bytes are never written.
 import { writerEventSchemaVersion } from "@lervo/event-contract";
 import { recordAgedDocumentProposals } from "./knowledge-proposal-lifecycle.js";
+import { reviewAndRecordOvertakenProposals } from "./knowledge-proposal-review-record.js";
 import { realpath, rm } from "node:fs/promises";
 import { dirname } from "node:path";
 
 import { resolveProjectPaths } from "@lervo/project";
 import type { KnowledgeStoreStorage, ProjectStorage } from "@lervo/project-storage";
-import type { KnowledgeConvergenceStatus } from "@lervo/repository-knowledge";
+import { withProcessCostScope, type KnowledgeConvergenceStatus } from "@lervo/repository-knowledge";
 
 import { loadConvergenceDelegation } from "./delegation.js";
 import { materializationTransactionState } from "./materialization-transaction.js";
@@ -83,9 +84,11 @@ export async function runConvergenceInKnowledgeStoreView(
       storage: knowledge,
       now,
     });
+    // What the base branch overtook ends or goes on before the view moves, so the move takes both.
     // Move the view to what the store now holds within this turn, so the next harvest compares
     // with the proposals as stored, and a raced group is derived again on the other writer's.
-    if (result.status === "stored")
+    const review = await reviewAndRecordOvertakenProposals(view.location, knowledge, now());
+    if (result.status === "stored" || review.ended + review.carried > 0)
       await syncKnowledgeStoreView(storage.paths.repositoryRoot, knowledge);
     // A proposal left unapplied for 7 days is recorded `aged` once. Attention reads the age from
     // the store itself, so an event this turn could not record is recorded on a later one.
@@ -111,8 +114,8 @@ export async function syncedKnowledgeStoreView(
   )
     return null;
   const root = storage.paths.repositoryRoot;
-  const location = await withKnowledgeStoreAt(root, (knowledge) =>
-    syncedLocation(storage, knowledge, now),
+  const location = await withProcessCostScope("view_sync", () =>
+    withKnowledgeStoreAt(root, (knowledge) => syncedLocation(storage, knowledge, now)),
   );
   return { location, storage: knowledgeStoreViewStorage(storage, location) };
 }
@@ -137,7 +140,9 @@ async function syncedLocation(
         { location: existing, storage: knowledgeStoreViewStorage(storage, existing) },
         now(),
       );
-    await harvestKnowledgeStoreView({ location: existing, storage: knowledge, now });
+    await withProcessCostScope("harvest", () =>
+      harvestKnowledgeStoreView({ location: existing, storage: knowledge, now }),
+    );
   }
   return syncKnowledgeStoreView(root, knowledge);
 }

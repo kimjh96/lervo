@@ -15,6 +15,7 @@ import {
 import { BEFORE_MS, type EndLeft, JumpShowings } from "../../model/jump-shown";
 import { PageScrollRun } from "../../model/page-scroll";
 import { type ViewFrame, ViewMoves } from "../../model/view-moves";
+import { DrawTime } from "./draw-time";
 import { END_PX } from "./live-end";
 import { turnOfKey } from "./turn-of-key";
 import { rowOf } from "../../model/row-names";
@@ -104,6 +105,13 @@ class ViewWatch {
   private turnedDownAt = -Infinity;
   private place = new Place();
   private spare = new Place();
+  /**
+   * When the frame to be read and the one last read began, and when that one was read. Scripts that
+   * hold a frame make it paint late, and the next one begin late: the wait before a frame is the
+   * longer of the two, from one beginning to the next or from one reading to the next.
+   */
+  private beganAt = 0;
+  private readBeganAt = 0;
   private readAt = 0;
   private movedAt = 0;
   private openedAt = 0;
@@ -111,7 +119,11 @@ class ViewWatch {
   private written = 0;
   private rowsBefore = 0;
   private rowsAfter = 0;
+  /** What the draws took since the last read. */
+  private readonly draws = new DrawTime();
   private items: readonly ConversationItem[] = [];
+  /** Whether the list's first rows came and no frame since has laid them out. */
+  private landing = false;
   private input: { readonly kind: LastInput; readonly at: number } = { kind: "none", at: 0 };
 
   constructor(log: ViewMoveLog, scrolls: PageScrollLog) {
@@ -129,6 +141,14 @@ class ViewWatch {
       if (element instanceof Element) this.written += element.scrollTop - before;
     };
 
+  /** Notes that React renders the conversation. */
+  begins(): void {
+    this.draws.begins();
+  }
+
+  /** Notes, as the last of a commit's layout effects, that the draw is in the page. */
+  readonly drawn = (): void => this.draws.ends();
+
   /** Notes which rows came with a commit, before the first row it had and after the last. */
   readonly rowsShown = (items: readonly ConversationItem[]): void => {
     const first = this.items[0] && rowOf(this.items[0]);
@@ -140,6 +160,7 @@ class ViewWatch {
     }
     this.rowsBefore += before;
     this.rowsAfter += items.length - this.items.length - before;
+    if (this.items.length === 0 && items.length > 0) this.landing = true;
     this.items = items;
     this.wake();
   };
@@ -185,21 +206,30 @@ class ViewWatch {
     let asked: ReturnType<typeof setTimeout> | undefined;
     const readPainted = () => {
       asked = undefined;
-      if (!stopped && this.read(scroller, flow)) requestAnimationFrame(afterPaint);
+      if (!stopped && this.read(scroller, flow)) requestAnimationFrame(framed);
     };
-    const afterPaint = () => {
+    const afterPaint = (beganAt = performance.now()) => {
       if (asked !== undefined) return;
+      this.beganAt = beganAt;
       this.frameAt = performance.now();
       asked = setTimeout(readPainted, 0);
+    };
+    // Rows that came before this frame are laid out in it, also where they leave the list's size as
+    // it was, which no observer tells of.
+    const framed = (beganAt: number) => {
+      this.landing = false;
+      afterPaint(beganAt);
     };
     const begin = () => {
       if (this.reading) return false;
       this.reading = true;
-      this.readAt = this.movedAt = performance.now();
+      this.readBeganAt = this.readAt = this.movedAt = performance.now();
+      // Drawn while no frame was read, so it is no part of the first that is.
+      this.draws.reset();
       return true;
     };
     this.wake = () => {
-      if (begin()) requestAnimationFrame(afterPaint);
+      if (begin()) requestAnimationFrame(framed);
     };
     // The browser tells of a scroll or a new size inside the frame that shows it. Waiting for the
     // next frame would miss a move that is taken back there.
@@ -230,7 +260,11 @@ class ViewWatch {
     scroller.addEventListener("wheel", turned, quiet);
     globalThis.addEventListener("keydown", pressed, quiet);
     globalThis.addEventListener("pointerdown", pointed, quiet);
-    const resized = new ResizeObserver(shown);
+    const resized = new ResizeObserver(() => {
+      // Told after a frame's layout and before its paint, so what stands now is what it shows.
+      this.landing = false;
+      shown();
+    });
     resized.observe(scroller);
     resized.observe(flow);
     this.wake();
@@ -257,6 +291,9 @@ class ViewWatch {
     const before = this.place;
     const place = this.spare;
     place.fill(scroller, flow);
+    // Rows that land between a frame and its reading stand where no frame shows them: the dock's
+    // room and the rows' heights are measured in the next one, before it paints (pli_0093e867).
+    if (this.landing) place.clear();
     this.place = place;
     this.spare = before;
     if (before.rows.length > 0) {
@@ -266,7 +303,7 @@ class ViewWatch {
       const frame: ViewFrame = {
         atMs: now,
         clockMs: Date.now(),
-        gapMs: now - this.readAt,
+        gapMs: Math.max(this.beganAt - this.readBeganAt, now - this.readAt),
         shift,
         topBefore: before.top,
         top: place.top,
@@ -291,6 +328,7 @@ class ViewWatch {
     const scroll = this.scroll?.frame({
       at: now,
       paintMs: now - this.frameAt,
+      drawMs: this.draws.ms,
       top: place.top,
       written: this.written,
       list: place.list,
@@ -300,10 +338,15 @@ class ViewWatch {
     });
     this.keepScroll(scroll);
     before.clear();
+    this.readBeganAt = this.beganAt;
     this.readAt = now;
     this.written = this.rowsBefore = this.rowsAfter = 0;
+    this.draws.reset();
     this.reading =
-      now - this.movedAt <= STILL_MS || this.moves.waits || this.scroll?.turning === true;
+      this.landing ||
+      now - this.movedAt <= STILL_MS ||
+      this.moves.waits ||
+      this.scroll?.turning === true;
     return this.reading;
   }
 
@@ -324,18 +367,32 @@ class ViewWatch {
  * Records the moves of the conversation's view that no reader made, and what the page did during each
  * scroll a reader made. `scroller` scrolls and `flow` holds the mounted rows; the list writes its
  * scroll through `writes` and tells each commit's rows to `rowsShown` and each judgment of its end to
- * `judged`, and "Jump to latest" takes `jump` as its ref.
+ * `judged`, and "Jump to latest" takes `jump` as its ref. Called first in the render that draws the
+ * conversation, it times that draw until `useDrawRecorded`.
  */
 export function useViewMoves(
   scroller: RefObject<HTMLElement | null>,
   flow: RefObject<HTMLElement | null>,
-): Pick<ViewWatch, "writes" | "rowsShown" | "judged" | "jump"> {
+): Pick<ViewWatch, "writes" | "rowsShown" | "judged" | "jump" | "drawn"> {
   const log = useViewMoveLog();
   const scrolls = usePageScrollLog();
   const [watch] = useState(() => new ViewWatch(log, scrolls));
+  watch.begins();
   useLayoutEffect(() => {
     if (scroller.current === null || flow.current === null) return;
     return watch.start(scroller.current, flow.current);
   }, [watch, scroller, flow]);
   return watch;
+}
+
+/**
+ * Tells the record of each commit that draws the conversation, with the items `shown`. Called last
+ * in that render, so its layout effects run after every other one and the draw's time holds them.
+ */
+export function useDrawRecorded(
+  { rowsShown, drawn }: Pick<ViewWatch, "rowsShown" | "drawn">,
+  shown: readonly ConversationItem[],
+): void {
+  useLayoutEffect(() => rowsShown(shown), [rowsShown, shown]);
+  useLayoutEffect(drawn);
 }

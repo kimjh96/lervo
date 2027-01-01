@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { expect, it } from "vitest";
 
 import { ghRunner } from "../src/github-cli-runner.js";
+import type { LoginShellFailure } from "../src/provider-cli-detection.js";
 import {
   rememberedToolEnvironment,
   TOOL_ENVIRONMENT_RETRY_MS,
@@ -11,22 +12,34 @@ import {
 } from "../src/tool-environment.js";
 
 const detected =
-  (path: string, failure: "login_shell_failed" | null = null) =>
+  (
+    path: string,
+    failure: LoginShellFailure | null = null,
+    interactiveFailure: LoginShellFailure | null = failure,
+  ) =>
   async () => ({
     paths: { codex: [], claude: [] },
     environment: { HOME: "/home/owner", SHELL: "/bin/zsh", PATH: path },
     failure,
-    interactiveLogin: false,
+    interactiveLogin: interactiveFailure === null,
+    interactiveFailure,
   });
 
 it("uses the login-shell PATH and reports whether the lookup succeeded", async () => {
   expect(await toolEnvironment(detected("/opt/homebrew/bin:/usr/bin"))).toMatchObject({
     environment: { PATH: "/opt/homebrew/bin:/usr/bin" },
     detected: true,
+    incomplete: null,
+  });
+  expect(await toolEnvironment(detected("/usr/bin", null, "login_shell_timed_out"))).toMatchObject({
+    environment: { PATH: "/usr/bin" },
+    detected: true,
+    incomplete: "login_shell_timed_out",
   });
   expect(await toolEnvironment(detected("/ignored", "login_shell_failed"))).toEqual({
     environment: process.env,
     detected: false,
+    incomplete: "login_shell_failed",
   });
 });
 
@@ -50,6 +63,25 @@ it("keeps a found environment and looks again a pause after a failed lookup", as
   clock += 1;
   expect((await environment()).PATH).toBe("/opt/homebrew/bin");
   expect((await environment()).PATH).toBe("/opt/homebrew/bin");
+  expect(calls).toBe(2);
+});
+
+it("asks again after a pause when only the plain login shell answered", async () => {
+  const answers = [detected("/usr/bin", null, "login_shell_timed_out"), detected("/owner/bin")];
+  let calls = 0;
+  let clock = 0;
+  const environment = rememberedToolEnvironment(
+    () => answers[calls++]!(),
+    () => clock,
+  );
+  expect((await environment()).PATH).toBe("/usr/bin");
+  clock += TOOL_ENVIRONMENT_RETRY_MS - 1;
+  expect((await environment()).PATH).toBe("/usr/bin");
+  expect(calls).toBe(1);
+  clock += 1;
+  expect((await environment()).PATH).toBe("/owner/bin");
+  clock += TOOL_ENVIRONMENT_RETRY_MS;
+  expect((await environment()).PATH).toBe("/owner/bin");
   expect(calls).toBe(2);
 });
 

@@ -129,8 +129,10 @@ export async function observeRepositoryDocumentStaleness(
   const assessmentPolicyHash = sha256(
     canonicalJson(await loadRepositoryKnowledgePolicy(input.root)),
   );
+  // A recorded report stands for one text of every document, so an edit of any leaves it behind;
+  // kept judgments answer for each document that did not change, and only a record needs its name.
   const coordinate =
-    head === null
+    head === null || (input.mode === "evaluate" && input.git.judgments !== undefined)
       ? null
       : observationCoordinate({
           coverage: input.coverage,

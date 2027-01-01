@@ -1,3 +1,6 @@
+/** The coverage of a push to `main` that takes the pass of the landing that made it (ADR-1187). */
+export const LANDED_COVERAGE = "landed";
+
 const maximumChangedPaths = 20_000;
 
 /**

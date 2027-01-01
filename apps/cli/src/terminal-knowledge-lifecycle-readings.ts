@@ -6,7 +6,6 @@ import {
   type RepositoryKnowledgeLintOptions,
   type RepositoryKnowledgeScan,
   type RepositorySourceUnitIdentity,
-  type RepositorySupplementalSource,
   type UnstoredPreparationCache,
 } from "@lervo/repository-knowledge";
 
@@ -22,7 +21,6 @@ export type KeepReadings = (unstored: readonly UnstoredPreparationCache[]) => vo
 
 interface InspectionReadings {
   root: string;
-  supplementalSources: RepositorySupplementalSource[];
   /** Absent, the inspection reads every file and keeps nothing. */
   keepReadings?: KeepReadings | undefined;
 }
@@ -37,10 +35,10 @@ interface InspectionScanReading {
 }
 
 export async function inspectionScan(input: InspectionReadings): Promise<InspectionScanReading> {
-  const { root, supplementalSources, keepReadings } = input;
+  const { root, keepReadings } = input;
   if (keepReadings === undefined)
-    return { scan: (await scanConfiguredRepositoryKnowledge(root, { supplementalSources })).scan };
-  const kept = await scanConfiguredKeepingFiles(root, { supplementalSources });
+    return { scan: (await scanConfiguredRepositoryKnowledge(root)).scan };
+  const kept = await scanConfiguredKeepingFiles(root);
   keepReadings(kept.unstoredPreparationCaches);
   const { scan, documentFacts, preparedConcepts, generations } = kept;
   return { scan, documentFacts, preparedConcepts, generations };

@@ -1,3 +1,4 @@
+import { inOneOrder } from "@lervo/name-order-contract";
 import type { ConversationInboundEvent } from "@lervo/schemas";
 
 import { assertConversationInboundEvent } from "./event.js";
@@ -51,9 +52,7 @@ function selectWinner(
     const rightScore = digest(
       `${stableAcrossTurns ? "stable" : event.sourceEventKeyHash}\0${event.target.conversationId}\0${scope}\0${right.participantId}`,
     );
-    return (
-      rightScore.localeCompare(leftScore) || left.participantId.localeCompare(right.participantId)
-    );
+    return inOneOrder(rightScore, leftScore) || inOneOrder(left.participantId, right.participantId);
   })[0]!;
 }
 
@@ -65,7 +64,7 @@ export function resolveConversationTurnOwnership(input: {
   assertCandidates(input.candidates);
   const candidates = [...input.candidates]
     .filter((candidate) => candidate.participantId !== input.event.actor.participantId)
-    .sort((left, right) => left.participantId.localeCompare(right.participantId));
+    .sort((left, right) => inOneOrder(left.participantId, right.participantId));
   if (candidates.length === 0) {
     return { basis: "no_candidates", candidateParticipantIds: [], ownerParticipantIds: [] };
   }

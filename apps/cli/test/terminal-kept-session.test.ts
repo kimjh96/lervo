@@ -66,18 +66,21 @@ describe("the session state one delivery keeps", () => {
       deniedScopes: ["path:a"],
       writtenPaths: ["a.ts"],
       governingToldPaths: ["a.ts"],
+      rulesLeftOut: ["rule_a"],
     });
     await second.add({
       ...second.adjusted,
       delivered: { memory_second: "b" },
       deniedScopes: ["path:b"],
       writtenPaths: ["b.ts"],
+      rulesLeftOut: ["rule_b"],
     });
     const { adjusted } = await readKeptSession(input);
     expect(adjusted.delivered).toEqual({ memory_first: "a", memory_second: "b" });
     expect([...adjusted.deniedScopes].sort()).toEqual(["path:a", "path:b"]);
     expect([...adjusted.writtenPaths!].sort()).toEqual(["a.ts", "b.ts"]);
     expect(adjusted.governingToldPaths).toEqual(["a.ts"]);
+    expect([...adjusted.rulesLeftOut!].sort()).toEqual(["rule_a", "rule_b"]);
   });
 
   it("puts back nothing that a compaction emptied while its hook ran", async () => {

@@ -19,7 +19,7 @@ An earlier attempt, conversation B, had passed unchecked under heavy memory pres
 
 ## Decision
 
-1. **The switch is on.** Every repository whose writer selects schema 16, whose host's hook runtime declares `conversation-workspace-v1`, and that is not Hub-coordinated, coordinates its ADE conversations.
+1. **The switch is on.** A repository coordinates its ADE conversations when its writer selects schema 16, its host's hook runtime declares `conversation-workspace-v1`, and it is not Hub-coordinated.
 2. **The owner can close the gate.** An owner-only regular file `disabled` in the repository's coordination home closes the gate for that repository. A file that others can read or write, or a link, closes nothing. `LERVO_COORDINATION=1` or `0` still decides first, for tests.
 3. **The `enabled` file is no longer read.** Gates that canaries opened stay open, because the default is open.
 4. **Cleanup does not depend on the gate.** As before, retiring a conversation and the upgrade's sweep run whatever the gate says.
@@ -28,4 +28,4 @@ An earlier attempt, conversation B, had passed unchecked under heavy memory pres
 
 - Writes in a conversation's worktree are claimed. On a slow host they may wait for the claim (ADR-0652), and a write another conversation holds is refused with its holder named.
 - A repository below schema 16, such as one under an owner hold at writer 14, stays inactive, as before.
-- Closing the gate is one owner-only file, and removing it reopens the gate. No release or upgrade is needed.
+- Closing the gate takes one owner-only file, and removing it reopens the gate. No release or upgrade is needed.

@@ -31,11 +31,18 @@ export interface SessionRoom extends RoomContext {
   readonly branches: ReadonlyMap<string, string>;
 }
 
+/** Reads the team of the project at a repository root. */
+export type TeamOf = (repositoryRoot: string) => Promise<readonly TeamAgent[]>;
+
 /**
  * The conversation of a session that carries an agent: the project's team and each agent's session
- * there. A session without an agent, or of a project no longer registered, has none.
+ * there. A session without an agent, or of a project no longer registered, has none. A reader of
+ * several conversations at once gives `teamOf`, so it reads each project's team once.
  */
-export async function loadRoomContext(sessionId: string): Promise<SessionRoom | null> {
+export async function loadRoomContext(
+  sessionId: string,
+  teamOf: TeamOf = teamAgents,
+): Promise<SessionRoom | null> {
   const path = hostedLaunchRecordsPath();
   const record = await latestHostedLaunchOfSession(path, sessionId);
   if (record?.agentId === undefined) return null;
@@ -62,7 +69,7 @@ export async function loadRoomContext(sessionId: string): Promise<SessionRoom | 
     provider: record.provider,
     agentId: record.agentId,
     ...(lead?.agentId === undefined ? {} : { leadAgentId: lead.agentId }),
-    team: await teamAgents(repository.repositoryRoot),
+    team: await teamOf(repository.repositoryRoot),
     sessions,
     agentSessions: await roomSessionsByAgent(path, workspaceId),
     continuedSessions: await readContinuedSessions(path),

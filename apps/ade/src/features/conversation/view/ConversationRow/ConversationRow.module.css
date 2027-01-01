@@ -1,3 +1,21 @@
+/* A row's rooms are given to the parts that hold them, the box above the row and what carries
+   `data-row-room`, and never handed down through it. A row that handed one down made WebKit keep the
+   styles of everything it holds each time it was drawn (ADE performance, "Memory"). */
+@property --row-room {
+  syntax: "*";
+  inherits: false;
+}
+
+@property --row-room-after {
+  syntax: "*";
+  inherits: false;
+}
+
+@property --row-speaker-room {
+  syntax: "*";
+  inherits: false;
+}
+
 /* One column that never grows past the row: a code block's long lines scroll inside the block
    instead of widening the conversation past the window (2026-11-28).
 
@@ -12,7 +30,6 @@
    each row as a layer saves"). */
 .row {
   will-change: transform;
-  --row-room: var(--space-28);
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   width: 100%;
@@ -20,6 +37,11 @@
 
 /* The room above a row is a box in it, not the row's padding: a row that opens its space opens from
    nothing, and padding keeps its size at any height (ADE motion, "A message arrives live"). */
+.row::before,
+.row [data-row-room] {
+  --row-room: var(--space-28);
+}
+
 .row::before {
   content: "";
   block-size: var(--row-room);
@@ -44,34 +66,46 @@
 /* An agent's words, another session's message, which is its sender's (pli_2d319229), a question's
    quiet line under the words that ask it (approved mockup "B", pli_bfbc69c6), and a run of tool
    lines sit closer to what comes before them. */
-.row[data-kind="agent_message"],
-.row[data-kind="peer_message"],
-.row[data-kind="question"],
-.row[data-kind="tool_activity"] {
+.row:is(
+    [data-kind="agent_message"],
+    [data-kind="peer_message"],
+    [data-kind="question"],
+    [data-kind="tool_activity"]
+  )::before,
+.row:is(
+    [data-kind="agent_message"],
+    [data-kind="peer_message"],
+    [data-kind="question"],
+    [data-kind="tool_activity"]
+  )
+  [data-row-room] {
   --row-room: var(--space-20);
 }
 
 /* A run of tool lines reads as one block: what follows it keeps the room the run keeps from the
    message before it (2026-11-28, the owner found a message hugging the run above it and the run
    below it far away). */
-.row[data-follows="tool_activity"] {
+.row[data-follows="tool_activity"]::before,
+.row[data-follows="tool_activity"] [data-row-room] {
   --row-room: var(--space-20);
 }
 
 /* Consecutive tool lines read as one run of steps. */
-.row[data-kind="tool_activity"][data-follows="tool_activity"] {
+.row[data-kind="tool_activity"][data-follows="tool_activity"]::before,
+.row[data-kind="tool_activity"][data-follows="tool_activity"] [data-row-room] {
   --row-room: var(--space-4);
 }
 
 /* Words after a held answer that open between two tool lines keep the room under them that anything
    keeps from a run; the line below them holds only a run's, since the closed words show nothing
    (`HeldMessage.module.css`). */
-.row:has(+ .row[data-kind="tool_activity"][data-follows="tool_activity"]) {
+.row:has(+ .row[data-kind="tool_activity"][data-follows="tool_activity"]) [data-row-room] {
   --row-room-after: calc(var(--space-20) - var(--space-4));
 }
 
 /* The conversation's first row has nothing above it to keep room from. */
-.row:not([data-follows]) {
+.row:not([data-follows])::before,
+.row:not([data-follows]) [data-row-room] {
   --row-room: var(--space-14);
 }
 
@@ -93,7 +127,7 @@
    keeps, so every change of speaker reads alike. The room is the speaker line's, so it comes and
    goes with the line when a joined agent's item lands between others (pli_d9d48b16,
    `SpeakerPlace.module.css`). */
-.row[data-kind="tool_activity"][data-follows="tool_activity"] {
+.row[data-kind="tool_activity"][data-follows="tool_activity"] [data-row-room] {
   --row-speaker-room: calc(var(--space-20) - var(--space-4));
 }
 

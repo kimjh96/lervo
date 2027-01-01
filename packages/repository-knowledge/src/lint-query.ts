@@ -20,13 +20,12 @@ import {
   evaluateCurrentRepositoryDocumentLayout,
 } from "./document-layout-enforcement.js";
 import { inspectRepositoryDocumentRewriters } from "./document-rewriter-adapters.js";
-import {
-  gitDocumentStalenessPort,
-  type DocumentStalenessGitPort,
-} from "./document-staleness-git.js";
+import { gitDocumentStalenessPort } from "./document-staleness-git.js";
+import type { JudgedStalenessGit } from "./kept-staleness-judgments.js";
 import { withKeptGitHistory } from "./lint-git-history.js";
 import { lintDocumentDrift, type DocumentStalenessLintMode } from "./document-drift-lint.js";
 import type { LintRelationWeb } from "./document-unconnected-lint.js";
+import type { EvidenceOutsideScan } from "./impact.js";
 import {
   leavesOutRecordedGenerations,
   scanForLint,
@@ -34,6 +33,7 @@ import {
 } from "./lint-scan.js";
 import { normalizationMayRewrite } from "./normalization-protected-paths.js";
 import { loadRepositoryKnowledgePolicy } from "./policy.js";
+import { withProcessCostScope } from "./process-cost-observation.js";
 import { PreparationCacheStore } from "./preparation-cache-shards.js";
 import { settlingStoppedPreparation } from "./stopped-preparation.js";
 import { repositoryKnowledgePublicationSnapshotId } from "./publication-snapshot.js";
@@ -466,13 +466,18 @@ export type RepositoryKnowledgeLintOptions = {
    */
   preparationCache?: LintPreparationCache;
   /** Given by a caller that keeps the Git histories itself, for this lint and its own steps. */
-  stalenessGit?: DocumentStalenessGitPort;
+  stalenessGit?: JudgedStalenessGit;
   /** What was read from each document of `preparedScan`, by a caller that has just taken it. */
   documentFacts?: DocumentTextFactsReader;
   /** The concept registry as the caller just read it; without it the lint reads every file. */
   preparedConcepts?: ConceptRegistryReading | undefined;
   /** Where the relation web comes from; by default a lint that keeps its readings refreshes it. */
   relationWeb?: LintRelationWeb;
+  /**
+   * Verification results and execution events apart from the scan: asked only for a citation the
+   * repository does not hold (ADR-1177). A lint given this needs no `supplementalSources`.
+   */
+  evidence?: EvidenceOutsideScan;
 } & RepositoryKnowledgeScanOptions &
   RepositoryKnowledgePreparedScanOptions<RepositorySourceUnitIdentity>;
 
@@ -512,7 +517,7 @@ export async function lintRepositoryKnowledge(
 async function lintRepositoryOnce(
   root: string,
   options: RepositoryKnowledgeLintOptions,
-  stalenessGit: DocumentStalenessGitPort,
+  stalenessGit: JudgedStalenessGit,
   store?: PreparationCacheStore,
 ): Promise<KnowledgeLintResult> {
   await assertNoKnowledgeMaterializationTransaction({
@@ -552,21 +557,23 @@ async function lintRepositoryOnce(
   await lintRepositoryLayout(root, issues, scan);
   const normalization =
     options.preparedNormalization ??
-    (await inspectConfiguredDocumentNormalization({
-      repositoryRoot: root,
-      ...(options.supplementalSources === undefined
-        ? {}
-        : { supplementalSources: options.supplementalSources }),
-      ...(options.preparedScan !== undefined || (await leavesOutRecordedGenerations(root, scan))
-        ? {
-            preparedScan: scan,
-            ...(options.preparedScan === undefined ? { documentFacts: factsOf } : {}),
-          }
-        : {}),
-      ...(options.allowTransactionPlanId === undefined
-        ? {}
-        : { allowTransactionPlanId: options.allowTransactionPlanId }),
-    }));
+    (await withProcessCostScope("normalization", async () =>
+      inspectConfiguredDocumentNormalization({
+        repositoryRoot: root,
+        ...(options.supplementalSources === undefined
+          ? {}
+          : { supplementalSources: options.supplementalSources }),
+        ...(options.preparedScan !== undefined || (await leavesOutRecordedGenerations(root, scan))
+          ? {
+              preparedScan: scan,
+              ...(options.preparedScan === undefined ? { documentFacts: factsOf } : {}),
+            }
+          : {}),
+        ...(options.allowTransactionPlanId === undefined
+          ? {}
+          : { allowTransactionPlanId: options.allowTransactionPlanId }),
+      }),
+    ));
   const rewrite = await inspectRepositoryDocumentRewriters({
     repositoryRoot: root,
     preparedNormalization: normalization,
@@ -627,13 +634,16 @@ async function lintRepositoryOnce(
   });
   issues.push(...drift.issues);
   const unstored = [...unstoredPreparationCaches, ...drift.unstoredPreparationCaches];
-  const checkedConcepts = await lintStoredKnowledge({
-    root,
-    scan,
-    materialized: currentManifest !== undefined,
-    issues,
-    preparedConcepts: options.preparedConcepts,
-  });
+  const checkedConcepts = await withProcessCostScope("stored_knowledge", () =>
+    lintStoredKnowledge({
+      root,
+      scan,
+      materialized: currentManifest !== undefined,
+      issues,
+      evidence: options.evidence,
+      preparedConcepts: options.preparedConcepts,
+    }),
+  );
   return {
     schemaVersion: 1,
     repositoryRoot: root,

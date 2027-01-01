@@ -21,6 +21,11 @@ export const CENSUS_EXEMPT_EVENT_TYPES: ReadonlySet<string> = new Set([
   "assignment.created",
   "assignment.claimed",
   "assignment.completed",
+  // What one provider call spent and which context it was given (ADR-0459). It is spent whatever the
+  // source holds by then, and no step reads the source from it.
+  "resource.usage.recorded",
+  "context.selected",
+  "document.loaded",
   // Freshness is its own subsystem: it never uses the convergence session and fences itself.
   "document.freshness.cycle.completed",
 ]);
@@ -51,10 +56,19 @@ const EXEMPT_STATE_PATHS: readonly RegExp[] = [
   // ADR-1066: what the same observation read about code names, for the next one to go on from. It is
   // made from committed blobs, rebuilt from Git when it is gone, and grants no effect.
   /^knowledge\/freshness-suspicions\/code-names\.json$/u,
+  // ADR-1173: what the same observation read of each file and derived from it, for the next one to go
+  // on from. Each entry names the bytes or the commit it was read from, a rebuild needs only the
+  // repository, and no fence reads one. ADR-1188: the discovery keeps the same readings, and
+  // `concept-files` with them. The harness test holds them to that.
+  /^knowledge\/indexes\/query-preparation\/(author-histories|concept-files|document-facts|document-revisions|file-reads|kept-scan|kept-scan-witness|source-units|staleness-judgments)(\.cache|\.shards\/[\da-f]{64}\.cache)$/u,
   // ADR-0743: the previous UTC day's owner rule report, and the temporary file it is renamed from.
   // The worker writes it beside convergence once the day has closed, from the turn judgments and
   // the rules in the store, never from a source the session captured, and no effect reads it.
   /^knowledge\/rule-reports\/(\d{4}-\d{2}-\d{2}\.json|\.\d{4}-\d{2}-\d{2}-[\da-f-]{36}\.tmp)$/u,
+  // Answers of the normalization compiler, kept before the candidate's exact fence. Each is named
+  // by the compiler and the exact document it answers for, so an edited document asks under another
+  // name, and a candidate made from a kept answer still passes that fence and its own review.
+  /^knowledge\/normalization-shards\//u,
 ];
 
 function walkFiles(root: string, directory: string, skip: (path: string) => boolean): string[] {
@@ -107,6 +121,8 @@ export const CENSUS_EXEMPT_ARTIFACT_KINDS: ReadonlySet<string> = new Set([
   "private_stage_failure",
   // The failed assignment's own proof, written while a refusal settles.
   "convergence_assignment_failure",
+  // How a provider's counters are read; only the usage record above names it.
+  "resource_accounting_descriptor",
   // A waiting or attention record's dependency; it claims no currency.
   "lifecycle_currency",
 ]);

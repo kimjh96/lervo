@@ -29,10 +29,7 @@ import {
 import { materializationTransactionState } from "./materialization-transaction.js";
 import { inspectConvergenceDebt } from "./status.js";
 import { isUpgradePreemption, upgradePreemptionOf } from "./upgrade-preemption.js";
-import {
-  readMaintenanceObservation,
-  recordMaintenanceObservation,
-} from "./maintenance-observation.js";
+import { readMaintenanceObservation } from "./maintenance-observation.js";
 import { beginMaintenanceTurn } from "./maintenance-schedule.js";
 import type {
   KeptFindings,
@@ -48,8 +45,8 @@ const yielded = (input: KnowledgeWorkerCycleInput) =>
   ({ status: "busy", reason: yieldReasonOf(input) }) as const;
 import { compactConvergenceWorkforce } from "./workforce-retention.js";
 import { compactConvergenceWorkspaces } from "./workspace-retention.js";
-import { withStopCauseStatus } from "./stage-failure-cause.js";
 import { workerCycleBoundaries } from "./worker-cycle-boundaries.js";
+import { recordConvergence } from "./convergence-record.js";
 import { runConvergenceTurn } from "./convergence-turn.js";
 import { observeTerminalSkillsUnlessUpgradeWaits } from "./terminal-skill-observation.js";
 import { runTurnSteps, type TurnEnd } from "./turn-steps.js";
@@ -117,26 +114,6 @@ async function retainConvergenceState(storage: ProjectStorage): Promise<void> {
     repositoryRoot: storage.paths.repositoryRoot,
     events: storage.events,
   });
-}
-
-/**
- * Records what the cycle found of convergence, as soon as it is known: a cycle that gives way or
- * fails in a later step has still looked at the repository. ADR-0562 section 3: the recorded stop
- * names its cause, such as the failed verification command.
- */
-async function recordConvergence(
-  storage: ProjectStorage,
-  owner: ConvergenceOwnerVerdict | null,
-  convergence: KnowledgeConvergenceStatus,
-): Promise<KnowledgeConvergenceStatus> {
-  await recordMaintenanceObservation({
-    root: storage.paths.repositoryRoot,
-    projectId: storage.manifest.projectId,
-    status: await withStopCauseStatus(storage, convergence),
-    owner,
-    source: "worker",
-  });
-  return convergence;
 }
 
 interface KnownConvergence {

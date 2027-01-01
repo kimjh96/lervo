@@ -2,6 +2,7 @@
 // documents"). Under `store` authority Lervo never writes a repository document; a verified change
 // to one is stored as a proposal that the next pull request touching the document applies. Every
 // writer of proposals, freshness and convergence harvest alike, stores this one shape.
+import { inOneOrder } from "@lervo/name-order-contract";
 import {
   canonicalJson,
   knowledgeProposalItemId,
@@ -37,6 +38,9 @@ export interface StoredDocumentProposal extends DocumentProposal {
   itemContentHash: string;
 }
 
+/** The event that records what became of a proposal: stored, offered, applied, declined, or ended. */
+export const DOCUMENT_PROPOSAL_EVENT = "knowledge.proposal.recorded" as const;
+
 /** The store item of the proposal for `path` at `baseHash`; one per document and base. */
 export function documentProposalItemId(path: string, baseHash: string | null): string {
   return knowledgeProposalItemId(`document:${path}\0${baseHash ?? "absent"}`);
@@ -63,9 +67,7 @@ export function documentProposalDeclined(
   contentHash: string | null,
 ): boolean {
   const identity = declinedDocumentProposalIdentity(itemId, contentHash);
-  return (
-    storage.events.get(knowledgeStoreEventId("knowledge.proposal.recorded", identity)) !== null
-  );
+  return storage.events.get(knowledgeStoreEventId(DOCUMENT_PROPOSAL_EVENT, identity)) !== null;
 }
 
 export function encodeDocumentProposal(proposal: DocumentProposal): Uint8Array {
@@ -115,7 +117,7 @@ export async function readDocumentProposals(
     )
       proposals.push({ ...proposal, itemId: item.itemId, itemContentHash: item.contentHash });
   }
-  return proposals.sort((left, right) => left.itemId.localeCompare(right.itemId));
+  return proposals.sort((left, right) => inOneOrder(left.itemId, right.itemId));
 }
 
 /**

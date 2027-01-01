@@ -1,6 +1,7 @@
 import { isIP } from "node:net";
 import { relative, resolve, sep } from "node:path";
 
+import { inOneOrder } from "@lervo/name-order-contract";
 import {
   validateSchema,
   type AdapterCapabilityActivationRequest,
@@ -175,5 +176,5 @@ export function createCapabilityActivationRequests(
       fail("A resolved provider capability activation request is invalid.");
     }
   }
-  return result.sort((left, right) => left.capabilityId.localeCompare(right.capabilityId));
+  return result.sort((left, right) => inOneOrder(left.capabilityId, right.capabilityId));
 }

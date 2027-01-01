@@ -2,6 +2,7 @@
 // repository while an owner rule in force has no machine point checking it, read from each rule's
 // enforcement profile in the store. The owner reads it; it never blocks and asks for no answer.
 import type { OwnerRuleUnenforcedAttentionItemV1 } from "@lervo/application-contract";
+import { inOneOrder } from "@lervo/name-order-contract";
 import {
   knowledgeRuleUncoveredActions,
   knowledgeRuleUnenforced,
@@ -40,7 +41,7 @@ export function ownerRuleUnenforcedItems(
       noMechanism: [],
       uncoveredActions: [],
     })),
-  ].sort((left, right) => left.ruleId.localeCompare(right.ruleId));
+  ].sort((left, right) => inOneOrder(left.ruleId, right.ruleId));
   if (rules.length === 0) return [];
   const counts = new Map<string, number>();
   for (const rule of rules) counts.set(rule.reason, (counts.get(rule.reason) ?? 0) + 1);

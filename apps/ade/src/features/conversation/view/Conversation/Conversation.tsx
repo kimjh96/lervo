@@ -1,5 +1,4 @@
-import { type ReactNode, useContext, useLayoutEffect, useRef, useState } from "react";
-import { Arriving } from "@lervo/ui";
+import { type ReactNode, useRef } from "react";
 
 import styles from "./Conversation.module.css";
 import { Questions } from "../questions-context";
@@ -8,20 +7,19 @@ import type { ReplyOutbox } from "../../model/reply-outbox";
 import { NOTHING_QUEUED, type QueuedSince } from "../../model/turns";
 import { useConversationList } from "../conversation-list";
 import { useJumpToLatest } from "./jump-to-latest";
-import { ListPaces } from "../paced";
-import { listPaces } from "../../model/pacing";
 import { ConversationDock } from "../ConversationDock";
 import { ConversationRow } from "../ConversationRow";
 import { EarlierFailureLine } from "../EarlierFailureLine";
 import { useEarlierPages } from "../earlier-pages";
 import { useBoxHeight } from "./box-height";
 import { useFoldedRows } from "./folded-rows";
+import { KeptForRows } from "../KeptForRows";
 import { ListEnd } from "../ListEnd";
 import { lineOpener, useArrivals } from "./arrivals";
 import { useOutgoing } from "./outgoing";
 import { rowReads } from "../row-reads";
 import { useTimeline } from "../timeline";
-import { useViewMoves } from "../conversation-list";
+import { useDrawRecorded, useViewMoves } from "../conversation-list";
 
 /**
  * The native conversation, virtualized: only items near the viewport mount, in reading order, each
@@ -61,10 +59,11 @@ export function Conversation(props: {
   /** Counts the messages the person sent; each returns the view to the end, where it lands. */
   sends?: number | undefined;
 }) {
-  const opening = props.opening === true;
-  const room = useTimeline(opening, props.outbox);
   const scroller = useRef<HTMLDivElement>(null);
   const flow = useRef<HTMLDivElement>(null);
+  const moves = useViewMoves(scroller, flow);
+  const opening = props.opening === true;
+  const room = useTimeline(opening, props.outbox);
   // A reply sent while the agent worked says it waits until that agent's next item arrives.
   const { window, sentRows, queued, arriving } = useOutgoing(
     props.outbox,
@@ -72,14 +71,11 @@ export function Conversation(props: {
     props.queuedSince ?? NOTHING_QUEUED,
     opening,
   );
-  // A streaming reply's row continues its pace when the list mounts it again.
-  const [paces] = useState(listPaces);
   const arrives = useArrivals(arriving, room.entered);
   const dock = useRef<HTMLDivElement>(null);
   const earlier = useRef<HTMLDivElement>(null);
   const earlierHeight = useBoxHeight(earlier);
   const { over, held, silent } = useFoldedRows(window.items);
-  const { writes, rowsShown, judged, jump: jumpDrawn } = useViewMoves(scroller, flow);
   const list = useConversationList({
     scroller,
     window,
@@ -90,9 +86,9 @@ export function Conversation(props: {
     failureHeight: earlierHeight,
     dock,
     continues: props.continues === true,
-    arriving: useContext(Arriving),
-    writes,
-    judged,
+    opening,
+    writes: moves.writes,
+    judged: moves.judged,
     stands: room.stands,
     onLoadEarlier: () => props.onLoadEarlier(),
     onLoadLater: () => props.onLoadLater(),
@@ -113,12 +109,13 @@ export function Conversation(props: {
   } = list;
   const lineOpens = lineOpener(room.cameWith, arrives, list);
   const flowStart = rows.find(({ index }) => lies(index) === "flow")?.start ?? 0;
+  const flowPlace = { insetBlockStart: flowStart + list.endRest };
   const history = useEarlierPages(shown);
-  useLayoutEffect(() => rowsShown(shown), [rowsShown, shown]);
   const jump = useJumpToLatest(scroller, props.sends ?? 0, props.onJumpToLatest, follow, () =>
     room.letIn(!window.hasLater),
   );
   const questions = useQuestionsView(room, !window.hasLater, room.letIn, list.showItem);
+  useDrawRecorded(moves, shown);
 
   return (
     <Questions value={questions}>
@@ -126,6 +123,7 @@ export function Conversation(props: {
         <div
           ref={scroller}
           className={styles.scroller}
+          {...list.arrival}
           data-live={live ? "true" : undefined}
           role="log"
           aria-live="polite"
@@ -140,8 +138,8 @@ export function Conversation(props: {
                 Rows above, mounted only to be measured, are laid aside (`.row[data-aside]`), and
                 those of the other place the view may stand at, apart (`.row[data-apart]`). They
                 are placed by layout, never by a transform, which kept memory (`.list`). */}
-            <div ref={flow} className={styles.rows} style={{ insetBlockStart: flowStart }}>
-              <ListPaces value={paces}>
+            <div ref={flow} className={styles.rows} style={flowPlace}>
+              <KeptForRows>
                 {rows.map((row) => {
                   const item = window.items[row.index + behind];
                   if (item === undefined) return null;
@@ -151,6 +149,7 @@ export function Conversation(props: {
                   return (
                     <ConversationRow
                       key={row.key}
+                      row={String(row.key)}
                       item={item}
                       at={row.index}
                       lies={at}
@@ -168,16 +167,16 @@ export function Conversation(props: {
                     />
                   );
                 })}
-              </ListPaces>
+              </KeptForRows>
             </div>
-            <ListEnd length={virtualizer.getTotalSize()} />
+            <ListEnd length={virtualizer.getTotalSize() + list.endRest} />
           </div>
         </div>
         <ConversationDock
           ref={dock}
           live={live}
           onJump={jump}
-          jumpRef={jumpDrawn}
+          jumpRef={moves.jump}
           dock={props.dock}
         />
       </div>

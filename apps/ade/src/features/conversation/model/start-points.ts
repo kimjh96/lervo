@@ -4,6 +4,12 @@ import { useRoomStore } from "./room-store";
 import { useConversationStore } from "./store";
 import type { ConversationWindow } from "./window";
 
+/** When the newest item the open conversation holds was said, in any of its sessions. */
+export function newestShownAt(): number | undefined {
+  const lanes = Object.values(useRoomStore.getState().members).map(({ window }) => window);
+  return newestAt([useConversationStore.getState().window, ...lanes]);
+}
+
 /** When the newest item of `windows` was said, or undefined when they hold none. */
 function newestAt(windows: readonly ConversationWindow[]): number | undefined {
   const times = windows.flatMap(({ items }) => items.map(({ createdAtMs }) => createdAtMs));
@@ -21,9 +27,7 @@ export class StartPoints {
 
   /** Takes what the conversation shows now as what `sessionIds`, which join it, go on from. */
   join(sessionIds: readonly string[]): void {
-    const { members } = useRoomStore.getState();
-    const lanes = Object.values(members).map(({ window }) => window);
-    const point = newestAt([useConversationStore.getState().window, ...lanes]);
+    const point = newestShownAt();
     if (point !== undefined) for (const sessionId of sessionIds) this.points.set(sessionId, point);
   }
 

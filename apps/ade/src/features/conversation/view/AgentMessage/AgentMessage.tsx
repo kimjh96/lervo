@@ -30,7 +30,7 @@ export function AgentMessage({
   // A message after an answer a hook held stands behind that answer's line (`heldWords`).
   if (held !== undefined)
     return (
-      <HeldMessage first={held.line === item.itemId} line={held.line} count={held.count}>
+      <HeldMessage first={held.line === item.itemId} line={held.row} count={held.count}>
         {words}
       </HeldMessage>
     );

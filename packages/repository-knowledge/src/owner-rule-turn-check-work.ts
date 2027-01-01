@@ -1,3 +1,5 @@
+import { inOneOrder } from "@lervo/name-order-contract";
+
 import type { OwnerRuleTurnEvidence } from "./owner-rule-turn-judgment-contract.js";
 
 // Which of an agent's open records a judgment of a turn or a check of it reads. An agent can hold
@@ -7,6 +9,8 @@ type OpenWork = OwnerRuleTurnEvidence["openWork"];
 
 /** The most recently changed records that are read, beside those the words name. */
 export const TURN_CHECK_RECORDS = 40;
+/** The longest reason a check gives, and the longest kept with the break it confirmed. */
+export const TURN_CHECK_WHY_CHARACTERS = 300;
 /** How much of a record's ID, from its start, words give at least when they name the record. */
 const NAMED_ID_CHARACTERS = 12;
 
@@ -17,7 +21,7 @@ const namedIn =
 
 /** The record changed last comes first. */
 export function newestFirst(records: OpenWork): OpenWork {
-  return records.toSorted((a, b) => (b.changedAt ?? "").localeCompare(a.changedAt ?? ""));
+  return records.toSorted((a, b) => inOneOrder(b.changedAt ?? "", a.changedAt ?? ""));
 }
 
 /** Of `records`, those changed last, newest first, then the older ones that `words` name. */

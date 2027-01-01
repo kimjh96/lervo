@@ -34,18 +34,23 @@ beforeEach(async () => {
   directory = await mkdtemp(resolve(tmpdir(), "lervo-checkout-bundle-"));
   root = resolve(directory, "repository");
   await copyPrepared("checkout-bundle", root, prepareRepository);
+  await generateKnowledge(root);
 }, WHOLE_REFRESH_MS);
 afterEach(async () => {
   await rm(directory, { recursive: true, force: true });
 });
 
-/** A repository whose generated knowledge is there and current. */
+/** An initialized repository, which has no generated knowledge yet. */
 async function prepareRepository(repository: string): Promise<void> {
   execFileSync("git", ["init", "--quiet", repository]);
   await mkdir(resolve(repository, "docs"));
   await writeFile(resolve(repository, ".gitignore"), "/docs/knowledge/\n");
   await writeFile(resolve(repository, SOURCE), "# Guide\n\nThe first rule.\n");
   await run(repository, "init");
+}
+
+/** Made in each test's own copy: applying keeps a backup, and that names the folder it is of. */
+async function generateKnowledge(repository: string): Promise<void> {
   const { planId } = JSON.parse(await run(repository, "knowledge", "refresh", "--json")) as {
     planId: string;
   };

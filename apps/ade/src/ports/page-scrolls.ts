@@ -13,6 +13,8 @@ export interface PageFrame {
   readonly atMs: number;
   /** From the frame's first script until it had painted. */
   readonly paintMs: number;
+  /** What drawing the conversation took since the frame before was read, its layout reads included. */
+  readonly drawMs: number;
   /** The scroll place, how much of its change the list wrote, and the list's height. */
   readonly top: number;
   readonly written: number;

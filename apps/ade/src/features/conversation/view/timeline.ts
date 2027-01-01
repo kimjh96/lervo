@@ -7,6 +7,7 @@ import { mentionJudgments } from "../model/mention-judgments";
 import { DrawnLines } from "../model/drawn-lines";
 import { KeptPlaces } from "../model/kept-places";
 import { NOTHING_SENT } from "../model/outbox-state";
+import { passedReplies } from "../model/outgoing-rows";
 import type { ReplyOutbox } from "../model/reply-outbox";
 import { type LaneItems, namedChanges, recordedSender, roomView } from "../model/room";
 import { useRoomStore } from "../model/room-store";
@@ -46,12 +47,20 @@ export function useTimeline(opening: boolean, outbox: ReplyOutbox | undefined) {
   const [waiting] = useState(() => new WaitingLines());
   const [places] = useState(() => new KeptPlaces());
   const { replies, rows } = useStore(outbox?.store ?? NOTHING_SENT);
+  const passed = useMemo(
+    () => passedReplies(replies, [{ window: lead }, ...members]),
+    [replies, lead, members],
+  );
+  const inReach = useMemo(
+    () => (passed.length === 0 ? replies : replies.filter((reply) => !passed.includes(reply))),
+    [replies, passed],
+  );
   const [admitted, admit] = useReducer((times: number) => times + 1, 0);
   const view = useMemo(() => {
     places.takes({
-      replies,
+      replies: inReach,
       rows,
-      shows: !opening && !lead.hasLater,
+      shows: !opening,
       cameLive,
     });
     const view = roomView(
@@ -71,7 +80,7 @@ export function useTimeline(opening: boolean, outbox: ReplyOutbox | undefined) {
     return { ...view, judgments };
     // Worked out again for `admitted`: `waiting` then knows of another place.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [opening, lead, leadAgentId, members, named, drawn, waiting, places, replies, rows, admitted]);
+  }, [opening, lead, leadAgentId, members, named, drawn, waiting, places, inReach, rows, admitted]);
   useLateLineRecord(waiting, view.lanes);
   const changes = useMemo(() => namedChanges(view, listed), [view, listed]);
   const stands = useCallback(
@@ -86,5 +95,8 @@ export function useTimeline(opening: boolean, outbox: ReplyOutbox | undefined) {
     },
     [waiting],
   );
-  return useMemo(() => ({ ...view, changes, stands, letIn }), [view, changes, stands, letIn]);
+  return useMemo(
+    () => ({ ...view, inReach, changes, stands, letIn }),
+    [view, inReach, changes, stands, letIn],
+  );
 }

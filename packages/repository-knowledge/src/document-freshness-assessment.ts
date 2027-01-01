@@ -244,14 +244,26 @@ export function documentFreshnessCandidateNeedsRegeneration(
   );
 }
 
-/** Exact semantic settlement never suppresses a missing reference or incomplete dependency set. */
-export function documentFreshnessAssessmentMatches(input: {
+/** How long a review answers for a document whose files stay as they were. */
+const ASSESSMENT_LIFETIME_MILLISECONDS = 365 * 86_400_000;
+
+/** When time alone ends what a review answered. */
+export function documentFreshnessAssessmentEndsAt({
+  assessedAt,
+}: Pick<DocumentFreshnessAssessmentV1, "assessedAt">): Date {
+  return new Date(Date.parse(assessedAt) + ASSESSMENT_LIFETIME_MILLISECONDS);
+}
+
+/**
+ * Whether the answer speaks of these bytes, under this policy, at this time, and of every connected
+ * path. It says nothing yet of what those paths hold: `documentFreshnessDependencyObjectsMatch`
+ * does. Exact semantic settlement never suppresses a missing reference or incomplete dependency set.
+ */
+export function documentFreshnessAssessmentCovers(input: {
   assessment: DocumentFreshnessAssessmentV1;
   documentHash: string;
   policyHash: string;
   connectedPaths: readonly string[];
-  objects: ReadonlyMap<string, string | null>;
-  revision: string;
   now: Date;
 }): boolean {
   const a = input.assessment;
@@ -267,8 +279,7 @@ export function documentFreshnessAssessmentMatches(input: {
     a.reviewerIdentity.length > 0 &&
     bound.size <= MAXIMUM_FRESHNESS_DEPENDENCY_PATHS &&
     Date.parse(a.assessedAt) <= input.now.getTime() &&
-    input.now.getTime() - Date.parse(a.assessedAt) < 365 * 86_400_000 &&
-    input.connectedPaths.every((path) => bound.has(path)) &&
-    documentFreshnessDependencyObjectsMatch(a.dependency, input.objects, input.revision)
+    input.now < documentFreshnessAssessmentEndsAt(a) &&
+    input.connectedPaths.every((path) => bound.has(path))
   );
 }

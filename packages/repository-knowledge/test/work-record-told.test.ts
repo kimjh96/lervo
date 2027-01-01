@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { stillToTell, toldCallEvents, type WorkToldCall } from "../src/work-record-told.js";
+import {
+  bringsNewResult,
+  stillToTell,
+  toldCallEvents,
+  type WorkToldCall,
+} from "../src/work-record-told.js";
 import { endToldCalls, type WorkTurnEnding } from "../src/work-record-turns.js";
 import { haru, juno, Room, yuna } from "./work-record-fixture.js";
 
@@ -71,12 +76,64 @@ describe("a call told to a running turn (ADR-0700, pli_e6d6146a)", () => {
     room.end(yuna, root, { told: [told], ending: { kind: "stopped" } });
     expect(room.ledger.called.get(side) ?? 0).toBeLessThan(told.revision);
   });
+});
 
-  it("is not recorded when it names the record the turn is for, which was called for it", () => {
-    const { room, side, told } = resultWhileRunning();
-    const before = room.ledger.called.get(side) ?? 0;
-    room.end(yuna, side, { told: [told], ending: { kind: "failed" } });
-    expect(room.ledger.called.get(side) ?? 0).toBe(before);
+/**
+ * Haru's turn is for work of Yuna's while Juno's review of it comes back with a problem
+ * (pli_7c7f2b7e). `told` is the call it makes, as the running turn is told it.
+ */
+function reviewWhileRunning() {
+  const room = new Room();
+  const work = room.given(yuna, haru, null);
+  room.calls();
+  const step = room.given(haru, juno, work);
+  room.end(haru, work);
+  room.calls();
+  expect(bringsNewResult(room.ledger, work)).toBe(false);
+  expect(room.done(juno, step, X).ok).toBe(true);
+  const [call] = room.pending();
+  expect(call).toMatchObject({ itemId: work, agent: haru });
+  const told: WorkToldCall = {
+    itemId: work,
+    revision: call!.revision,
+    toldAt,
+    shown: room.shown(work),
+  };
+  return { room, work, step, told };
+}
+
+describe("a result under the record the running turn is for (pli_7c7f2b7e)", () => {
+  it("is new to the turn until a call shows it", () => {
+    const { room, work } = reviewWhileRunning();
+    expect(bringsNewResult(room.ledger, work)).toBe(true);
+    room.calls();
+    expect(bringsNewResult(room.ledger, work)).toBe(false);
+    expect(bringsNewResult(room.ledger, "pli_000000000000000000000fff")).toBe(false);
+  });
+
+  it("is taken at the end of the turn that was told it, and the record is judged by rule 2", () => {
+    const { room, work, step, told } = reviewWhileRunning();
+    expect(told.shown).toMatchObject([{ itemId: step }]);
+    room.end(haru, work, { shown: [], told: [told] });
+    expect(room.ledger.called.get(work)).toBe(told.revision);
+    expect(room.record(step).state).toBe("done");
+    expect(room.record(work)).toMatchObject({ state: "open", again: true, urgent: false });
+  });
+
+  it("stays open and is called with when the turn was not told it, or failed", () => {
+    for (const end of ["untold", "failed"] as const) {
+      const { room, work, step, told } = reviewWhileRunning();
+      const failed = { told: [told], ending: { kind: "failed" } } as const;
+      room.end(haru, work, { shown: [], ...(end === "failed" ? failed : {}) });
+      expect(room.record(step).state, end).toBe("open");
+      expect(room.calls(), end).toEqual([`haru:${work}`]);
+    }
+  });
+
+  it("is not recorded as called after a turn its owner stopped", () => {
+    const { room, work, told } = reviewWhileRunning();
+    room.end(haru, work, { told: [told], ending: { kind: "stopped" } });
+    expect(room.ledger.called.get(work) ?? 0).toBeLessThan(told.revision);
   });
 });
 

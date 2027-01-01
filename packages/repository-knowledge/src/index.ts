@@ -124,7 +124,11 @@ export {
   splitPartNames,
   type DocumentNormalizationSplit,
 } from "./document-normalization-split.js";
-export * from "./document-format-ownership.js";
+export {
+  isDocumentFormatOwnershipSource,
+  DOCUMENT_FORMAT_OWNERSHIP_ROOTS,
+  documentFormatOwnedPaths,
+} from "./document-format-ownership.js";
 export { documentNormalizationRecordsForSources } from "./document-normalization-record-retirement.js";
 export type { DocumentToolOwnershipEvidence } from "./document-tool-ownership.js";
 export { LERVO_KNOWLEDGE_COMMIT_EMAIL } from "./document-author-history.js";
@@ -204,6 +208,7 @@ export {
   RecentExecutionEventProjection,
 } from "./recent-execution-event-source.js";
 export * from "./git-revision-source.js";
+export { EvidenceWhenCited } from "./evidence-when-cited.js";
 export * from "./impact.js";
 export * from "./incremental-reconciliation.js";
 export * from "./instruction-bootstrap.js";
@@ -232,6 +237,8 @@ export {
 export * from "./knowledge-build-state.js";
 export * from "./lint-query.js";
 export { withKeptGitHistory } from "./lint-git-history.js";
+export { recordedJudgmentsDigest } from "./recorded-judgments.js";
+export { generatedKnowledgeDigest } from "./generated-knowledge-stamps.js";
 export { unrevisedScanInputsDigest } from "./unrevised-scan-inputs.js";
 export type { LintPreparationCache } from "./lint-scan.js";
 export {
@@ -249,10 +256,8 @@ export {
   documentDriftAttentionIssues,
   type DocumentDriftAttentionIssue,
 } from "./document-drift-attention.js";
-export type {
-  DocumentStalenessFinding,
-  DocumentStalenessReport,
-} from "./document-staleness-evaluation.js";
+export type { DocumentStalenessFinding } from "./document-staleness-judgment.js";
+export type { DocumentStalenessReport } from "./document-staleness-evaluation.js";
 export {
   documentStalenessStatePath,
   readRecordedDocumentStalenessReport,
@@ -350,6 +355,7 @@ export {
   type ReverseHeaderDeclaration,
   type ReverseHeaderPlan,
 } from "./document-reverse-headers.js";
+export { headerRelationsHeld } from "./document-header-links.js";
 export * from "./decision-comparison-contract.js";
 export { DECISION_COMPARISON_STATE_PATH } from "./decision-comparison-database.js";
 export * from "./decision-comparison-notice.js";
@@ -519,6 +525,7 @@ export {
   takenActionsLine,
   writtenFilesLine,
 } from "./knowledge-delivery-lines.js";
+export { deliverLeftOutRules } from "./knowledge-left-out-rules.js";
 export * from "./knowledge-repository-rule-set.js";
 export * from "./knowledge-every-reply-rules.js";
 export * from "./knowledge-rule-conflict.js";
@@ -569,6 +576,7 @@ export {
   type OwnerRuleJudgmentErrorSample,
 } from "./owner-rule-turn-judgment-error.js";
 export * from "./owner-rule-turn-check.js";
+export { TURN_CHECK_WHY_CHARACTERS } from "./owner-rule-turn-check-work.js";
 export * from "./turn-promise-check.js";
 export * from "./turn-promise-older-work.js";
 export * from "./turn-promise-requirement.js";
@@ -617,6 +625,7 @@ export { wentUp } from "./work-record-asker.js";
 export * from "./work-record-moves.js";
 export * from "./work-record-drop.js";
 export * from "./work-record-names.js";
+export { approvedAsOtherWork } from "./work-record-other-work.js";
 export { originUnknown } from "./work-record-origin.js";
 export * from "./work-record-next.js";
 export * from "./work-record-pushed.js";

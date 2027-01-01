@@ -5,6 +5,11 @@
 import { readFile } from "node:fs/promises";
 import { relative } from "node:path";
 
+import {
+  handedDownInScript,
+  handedDownViolations,
+  ownProperties,
+} from "./handed-down-properties.mjs";
 import { CATALOG, INTERFACE_SOURCES, interfaceFiles } from "./interface-sources.mjs";
 import { outranks, specificity, splitOutside, topLevel } from "./selectors.mjs";
 import { readTokens } from "./token-file.mjs";
@@ -330,17 +335,24 @@ export async function checkSettings(root) {
   const instant = instantDurations(tokens);
   const directories = [...INTERFACE_SOURCES, CATALOG];
   const violations = [];
-  for await (const path of interfaceFiles(root, /\.css$/u, directories)) {
-    const css = await readFile(path, "utf8");
-    const file = relative(root, path);
+  const sheets = new Map();
+  for await (const path of interfaceFiles(root, /\.css$/u, directories))
+    sheets.set(relative(root, path), await readFile(path, "utf8"));
+  const own = ownProperties([...sheets.values()]);
+  for (const [file, css] of sheets) {
     violations.push(
+      ...handedDownViolations(css, file, own),
       ...transparencyViolations(css, file),
       ...motionSettingViolations(css, file, instant),
     );
   }
-  for await (const path of interfaceFiles(root, /\.tsx?$/u, directories))
+  for await (const path of interfaceFiles(root, /\.tsx?$/u, directories)) {
+    const source = await readFile(path, "utf8");
+    const file = relative(root, path);
     violations.push(
-      ...scriptViolations(await readFile(path, "utf8"), relative(root, path), instant),
+      ...scriptViolations(source, file, instant),
+      ...handedDownInScript(source, file, own),
     );
+  }
   return violations;
 }

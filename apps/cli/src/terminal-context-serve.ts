@@ -1,7 +1,6 @@
 // The hook runtime's `context-server` mode: the host's context server process. It runs the same
 // verified runtime the launcher would load, so a served hook and an in-process one run the same code
 // by construction.
-import { spawn } from "node:child_process";
 import { writeSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { availableParallelism, loadavg } from "node:os";
@@ -17,6 +16,7 @@ import {
   TERMINAL_CONTEXT_SOCKET_NAME,
   type TerminalContextKind,
 } from "./terminal-context-request.js";
+import { startTerminalContextProcess } from "./terminal-context-process.js";
 import { startTerminalContextServer } from "./terminal-context-server.js";
 import {
   TerminalContextRunBlocked,
@@ -31,7 +31,6 @@ import {
 import {
   startTerminalContextLanes,
   TERMINAL_CONTEXT_LANE_COUNT,
-  TERMINAL_CONTEXT_LANE_FLAG,
 } from "./terminal-context-lanes.js";
 import { terminalContextExitLine } from "./terminal-context-exit-line.js";
 import { TERMINAL_CONTEXT_SERVER_LANE } from "./terminal-context-holding.js";
@@ -137,6 +136,14 @@ function exitAfterOverrun(
 }
 
 /**
+ * Whether the process that started this one is gone, as its channel tells. A process started without
+ * a channel, as by hand, has no parent to follow.
+ */
+function orphaned(): boolean {
+  return process.send !== undefined && !process.connected;
+}
+
+/**
  * Stops at the first SIGTERM, SIGINT, or disconnect of the process's parent. A service manager
  * signals a whole process group and the follower signals again, so every later signal must leave
  * the first one's finish running, never cut the hook short.
@@ -150,8 +157,10 @@ function onStopRequest(stop: () => void): void {
   };
   process.on("SIGTERM", once);
   process.on("SIGINT", once);
-  // A server whose parent died must not outlive it and serve beside the next one.
-  if (process.send !== undefined) process.once("disconnect", once);
+  // A server whose parent died must not outlive it and serve beside the next one. The parent can
+  // die before this listens, and `disconnect` is told only once.
+  process.once("disconnect", once);
+  if (orphaned()) once();
 }
 
 /**
@@ -210,13 +219,7 @@ export async function serveTerminalContext(entry: string): Promise<void> {
   const warmth = terminalContextWarmth({ busy: () => busy() });
   const lanes = startTerminalContextLanes({
     start: (lane) =>
-      spawn(process.execPath, [entry, "context-server", TERMINAL_CONTEXT_LANE_FLAG, String(lane)], {
-        cwd: store,
-        env: ownEnvironment,
-        // A crash's trace reaches the host's log; a lane never writes a request there. The channel
-        // carries requests and their connections, and lets a lane exit when this server dies.
-        stdio: ["ignore", "ignore", "inherit", "ipc"],
-      }),
+      startTerminalContextProcess({ entry, lane }, { store, environment: ownEnvironment }),
     onMessage: (lane, message) => {
       if (message.type === "served") stats.outcome("served", { ...message, lane });
       else if (message.type === "timed")
@@ -236,6 +239,7 @@ export async function serveTerminalContext(entry: string): Promise<void> {
   });
   const server = startTerminalContextServer({
     socketPath: TERMINAL_CONTEXT_SOCKET_NAME,
+    orphaned,
     runtimeHash: hash,
     environment: process.env,
     lanes,

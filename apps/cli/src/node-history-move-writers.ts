@@ -5,6 +5,7 @@
  */
 
 import { processStart } from "./host-process-start.js";
+import { TERMINAL_CONTEXT_SERVER_MODE } from "./terminal-context-request.js";
 
 export interface HostProcess {
   pid: number;
@@ -91,7 +92,7 @@ function optionCandidates(rest: string, option: string): string[] {
 function kindOf(entry: string, rest: string): Pick<ClassifiedWriter, "kind" | "scope"> {
   const command = rest.trimStart();
   if (entry.endsWith("/runtime-v2.mjs"))
-    return command.startsWith("context-server")
+    return command.startsWith(TERMINAL_CONTEXT_SERVER_MODE)
       ? { kind: "terminal_context_server", scope: { kind: "host" } }
       : { kind: "terminal_hook", scope: { kind: "cwd" } };
   if (entry.endsWith("/node-runtime.js")) {

@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-29
+Amended by: [ADR-1181](../../store/delivery-evidence/1181-end-an-overtaken-document-proposal-with-a-recorded-reason-and-carry-what-still-merges.md) (each withdrawn proposal records why it ended)
 Related: [ADR-1029](1029-never-normalize-a-document-the-store-harvest-refuses.md), [ADR-0912](../../repository/entrypoints/0912-rebind-the-instruction-bridge-in-the-change-that-rewrites-its-entrypoint.md)
 
 ## Context

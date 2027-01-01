@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-09
 Amends: [ADR-0577](0577-keep-the-upgrade-exclusion-through-event-loop-stalls.md) (the follower's launchd process type)
+Amended by: [ADR-1157](../execution/providers/resource-limits/1157-schedule-the-hook-answering-processes-as-an-application-on-macos.md) (the server and its lanes run above the follower)
 Related: [resident context socket](../../specifications/execution/stage-observation-and-performance/compact-terminal-context/resident-context-socket.md), [ADR-0734](../execution/providers/hooks/0734-drain-abandoned-work-up-to-the-run-limit.md) (the run limit), [context server sample](../../evidence/operations/context-server-sample-2026-12-08.md), pli_c65a9dd1
 
 ## Context

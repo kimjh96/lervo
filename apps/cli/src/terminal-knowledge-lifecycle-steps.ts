@@ -14,7 +14,6 @@ import {
   RepositoryKnowledgeError,
   type RecordedGenerations,
   type RepositoryKnowledgeLintOptions,
-  type RepositorySupplementalSource,
 } from "@lervo/repository-knowledge";
 
 import { documentRouteDeferralAdvisories } from "./document-route-deferral-attention.js";
@@ -70,7 +69,6 @@ function sharedScan(scan: InspectionScan | undefined) {
  */
 export async function inspectStructuralLifecycle(input: {
   root: string;
-  supplementalSources: RepositorySupplementalSource[];
   preparedScan: InspectionScan | undefined;
   documentFacts: RepositoryKnowledgeLintOptions["documentFacts"];
   /** The concept registry, read once for every step that asks it. */
@@ -86,7 +84,6 @@ export async function inspectStructuralLifecycle(input: {
   try {
     const instructionBootstrap = await createKnowledgeInstructionBootstrapPlan({
       repositoryRoot: input.root,
-      supplementalSources: input.supplementalSources,
       ...sharedScan(input.preparedScan),
     });
     instructionBootstrapStatus = instructionBootstrap.status;
@@ -111,7 +108,6 @@ export async function inspectStructuralLifecycle(input: {
     try {
       layout = await createRepositoryLayoutMigrationPlan({
         repositoryRoot: input.root,
-        supplementalSources: input.supplementalSources,
         ...prepared,
         preparedConcepts: input.preparedConcepts,
         generatedPaths: input.generations?.paths,
@@ -146,7 +142,6 @@ export async function inspectStructuralLifecycle(input: {
     try {
       const structural = await inspectStructuralKnowledge({
         repositoryRoot: input.root,
-        supplementalSources: input.supplementalSources,
         ...prepared,
         preparedConcepts: input.preparedConcepts,
         generations: input.generations,
@@ -175,7 +170,6 @@ export async function inspectStructuralLifecycle(input: {
       const bridge = await createKnowledgeInstructionBridgePlan({
         repositoryRoot: input.root,
         provider: "claude",
-        supplementalSources: input.supplementalSources,
         ...prepared,
         preparedConcepts: input.preparedConcepts,
         derivations,
@@ -199,19 +193,23 @@ export async function inspectStructuralLifecycle(input: {
   return { issues, advisories };
 }
 
-/** What the lint and the document normalization find. */
+/**
+ * What the lint and the document normalization find. The lint gets no execution evidence: whether a
+ * cited event is still held is a warning, and this takes only the errors, the coverage, and the
+ * document drift of a lint (ADR-1177). `holdsUntil` is when a review date changes that drift.
+ */
 export async function inspectValidationLifecycle(input: {
   root: string;
-  supplementalSources: RepositorySupplementalSource[];
   preparedScan: InspectionScan | undefined;
   stalenessGit: RepositoryKnowledgeLintOptions["stalenessGit"];
   documentFacts: RepositoryKnowledgeLintOptions["documentFacts"];
   /** The concept registry, read once for every step that asks it. */
   preparedConcepts?: RepositoryKnowledgeLintOptions["preparedConcepts"];
   keepReadings: KeepReadings | undefined;
-}): Promise<TerminalKnowledgeLifecycleCacheEntry> {
+}): Promise<TerminalKnowledgeLifecycleCacheEntry & { holdsUntil: string | null }> {
   const lintIssues: LifecycleIssue[] = [];
   let advisories: LifecycleIssue[] = [];
+  let holdsUntil: string | null = null;
   let normalization: Awaited<ReturnType<typeof inspectConfiguredDocumentNormalization>> | undefined;
   let normalizationError: unknown;
   const documentFacts =
@@ -219,7 +217,6 @@ export async function inspectValidationLifecycle(input: {
   try {
     normalization = await inspectConfiguredDocumentNormalization({
       repositoryRoot: input.root,
-      supplementalSources: input.supplementalSources,
       ...sharedScan(input.preparedScan),
       ...documentFacts,
     });
@@ -229,7 +226,6 @@ export async function inspectValidationLifecycle(input: {
 
   try {
     const lint = await lintRepositoryKnowledge(input.root, {
-      supplementalSources: input.supplementalSources,
       ...sharedScan(input.preparedScan),
       ...(normalization === undefined ? {} : { preparedNormalization: normalization }),
       ...(input.stalenessGit === undefined ? {} : { stalenessGit: input.stalenessGit }),
@@ -240,6 +236,7 @@ export async function inspectValidationLifecycle(input: {
     input.keepReadings?.(lint.unstoredPreparationCaches ?? []);
     // Drift warnings are agent-owned attention, never lifecycle gates (ADR-0464).
     advisories = documentDriftAttentionIssues(lint, TERMINAL_DRIFT_ATTENTION_ITEMS);
+    holdsUntil = lint.documentStaleness?.nextReviewDueAt ?? null;
     if (lint.coverage !== "complete" || !lint.valid) {
       lintIssues.push({
         code: "repository_knowledge_lint_failed",
@@ -293,5 +290,5 @@ export async function inspectValidationLifecycle(input: {
       }),
     );
   }
-  return { issues: lintIssues, advisories };
+  return { issues: lintIssues, advisories, holdsUntil };
 }

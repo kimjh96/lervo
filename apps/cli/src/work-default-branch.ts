@@ -103,10 +103,21 @@ export async function heldByDefaultBranch(
   at: RefAnswersAt | null,
 ): Promise<boolean | null> {
   if (!COMMIT_ID.test(commit)) return null;
+  return askDefaultBranch(commit, at, (tip) => within(root, commit, tip));
+}
+
+/**
+ * What the refs of the default branch answer to `ask`, a question named `key` about the tip each
+ * names: the rule and the keeping of {@link heldByDefaultBranch}.
+ */
+export async function askDefaultBranch(
+  key: string,
+  at: RefAnswersAt | null,
+  ask: (tip: string) => Promise<boolean | null>,
+): Promise<boolean | null> {
   const answers: (boolean | null)[] = [];
   for (const ref of DEFAULT_BRANCH_REFS) {
-    const answer =
-      at === null ? await within(root, commit, ref) : await answerAt(at, root, commit, ref);
+    const answer = at === null ? await ask(ref) : await answerAt(at, key, ref, ask);
     if (answer === true) return true;
     answers.push(answer);
   }
@@ -114,20 +125,20 @@ export async function heldByDefaultBranch(
 }
 
 /**
- * Git's answer for the commit at the tip the ref named when it was read, kept or asked. A ref that
+ * Git's answer to the question at the tip the ref named when it was read, kept or asked. A ref that
  * was not there gets no answer, as `merge-base` exits 128 for it, without asking.
  */
 async function answerAt(
   at: RefAnswersAt,
-  root: string,
-  commit: string,
+  key: string,
   ref: string,
+  ask: (tip: string) => Promise<boolean | null>,
 ): Promise<boolean | null> {
-  const known = at.known(ref, commit);
+  const known = at.known(ref, key);
   if (known !== undefined) return known;
   const tip = at.tip(ref);
   if (tip === undefined) return null;
-  const answer = await within(root, commit, tip);
-  at.keep(ref, commit, answer);
+  const answer = await ask(tip);
+  at.keep(ref, key, answer);
   return answer;
 }

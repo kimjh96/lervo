@@ -5,6 +5,7 @@ import { randomBytes } from "node:crypto";
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
+import { inOneOrder } from "@lervo/name-order-contract";
 import type { CheckoutRange } from "@lervo/repository-knowledge-runtime";
 
 import { gitMarkerPath, markerGone } from "./git-directory-markers.js";
@@ -109,7 +110,7 @@ export async function unfinishedStatusChecks(
         }
       }),
   );
-  checks.sort((one, other) => one.at.localeCompare(other.at));
-  unreadable.sort((one, other) => one.path.localeCompare(other.path));
+  checks.sort((one, other) => inOneOrder(one.at, other.at));
+  unreadable.sort((one, other) => inOneOrder(one.path, other.path));
   return { checks, unreadable };
 }

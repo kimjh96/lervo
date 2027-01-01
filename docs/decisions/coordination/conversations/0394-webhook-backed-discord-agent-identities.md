@@ -2,6 +2,7 @@
 
 - Status: `superseded`
 - Decision date: 2026-09-09
+- Amends: [ADR-0049](0049-durable-conversation-deployment.md) (automation depth of an exactly reviewed peer agent without outbound correlation)
 
 Partially superseded by [ADR-0560](../../foundation/0560-remove-unused-subsystems-to-harden-the-core.md): the executive adapter part is removed. Lervo no longer ships the Discord executive adapter or its `agent.deployment.prepare` effect. Webhook-backed identities and the Node runtime's automatic webhook preparation after a product-owner hire stay.
 

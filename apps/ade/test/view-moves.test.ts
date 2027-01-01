@@ -109,6 +109,7 @@ describe("the conversation view's moves no reader made", () => {
     ["the next frame", { atMs: 666, shift: -40, gapMs: 666 }],
     ["the next frame, past the longest move", { atMs: 1400, shift: -40, gapMs: 1400 }],
     ["a frame after one that stood", { atMs: 16 }, { atMs: 300, shift: -40, gapMs: 284 }],
+    ["a frame its own scripts held", { atMs: 16 }, { atMs: 316, shift: -40, gapMs: 16 }],
     ["a frame after a late one that stood", { atMs: 300, gapMs: 300 }, { atMs: 316, shift: -40 }],
   ])("keeps a move whole when a late frame parts it: %s", (_, ...later) => {
     const moves = movesOf({ atMs: 0, shift: 40 }, ...later);

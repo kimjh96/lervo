@@ -1,4 +1,5 @@
 name: Main guard
+run-name: "Main guard${{ (github.event.workflow_run.id || inputs.run_id) && format(' after run {0} attempt {1}', github.event.workflow_run.id || inputs.run_id, github.event.workflow_run.run_attempt || inputs.run_attempt) || '' }}"
 
 # ADR-0725, decision 2: after each Code quality push run on main, rerun a first failure once, mark a
 # second one red in refs/lervo/main-red with its failing test files, open a revert of the merge
@@ -16,9 +17,14 @@ on:
   workflow_dispatch:
     inputs:
       run_id:
-        description: Code quality push run on main, or the search's probe run, to guard once it ends
+        description: Code quality check of main, or the search's probe run, to guard once it ends
         type: string
         required: true
+      # Only names the run, so the landing step finds the guard of an attempt (ADR-1192).
+      run_attempt:
+        description: Attempt of that run
+        type: string
+        required: false
   # A probe's own commit may lack the job that wakes the guard, so the schedule continues a pending
   # search; without the marker it ends after one ls-remote, and with one but no search it exits.
   schedule:
@@ -48,7 +54,7 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' ||
       github.event_name == 'schedule' ||
-      (github.event.workflow_run.event == 'push' &&
+      ((github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch') &&
        github.event.workflow_run.head_branch == 'main' &&
        github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest

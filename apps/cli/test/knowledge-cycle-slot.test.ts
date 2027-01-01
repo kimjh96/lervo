@@ -2,6 +2,7 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 import { acquireFullCycleAdmission } from "@lervo/repository-knowledge-runtime";
 import { afterEach, describe, expect, it } from "vitest";
@@ -10,6 +11,7 @@ import {
   knowledgeCycleSlotAttentionItems,
   knowledgeCycleSlotSummary,
   readKnowledgeCycleSlot,
+  type KnowledgeCycleSlot,
 } from "../src/knowledge-cycle-slot.js";
 
 const directories: string[] = [];
@@ -17,7 +19,7 @@ afterEach(async () => {
   await Promise.all(directories.splice(0).map((path) => rm(path, { recursive: true })));
 });
 
-const held = {
+const held: Extract<KnowledgeCycleSlot, { status: "held" }> = {
   status: "held",
   repository: "holder",
   registryUnreadable: null,
@@ -27,7 +29,8 @@ const held = {
   waiting: 7,
   waitingSince: "2026-12-25T00:38:00.000Z",
   pastBound: false,
-} as const;
+  silent: [],
+};
 
 describe("the knowledge cycle slot (ADR-0960)", () => {
   it("names the holder from the registry, and says with its code when the registry does not read", async () => {
@@ -85,6 +88,45 @@ describe("the knowledge cycle slot (ADR-0960)", () => {
     } finally {
       await admission.release();
     }
+  });
+
+  it("names a free slot nobody takes and the process that does not ask for it (ADR-1179)", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "lervo-cycle-slot-"));
+    directories.push(directory);
+    const registryPath = join(directory, "repositories.json");
+    const leave = new AbortController();
+    const holder = await acquireFullCycleAdmission({
+      repositoryRoot: "/repo/holder",
+      signal: leave.signal,
+      directory,
+    });
+    const waiting = new Promise<void>((settle) => {
+      void acquireFullCycleAdmission({
+        repositoryRoot: "/repo/waiter",
+        signal: leave.signal,
+        directory,
+        onWait: settle,
+      }).catch(() => undefined);
+    });
+    await waiting;
+    const later = new Date(Date.now() + 3 * 60_000);
+    const freeSince = Date.now() + 1;
+    // The slot comes free without a word to the waiter, as when no wake gets to it.
+    const database = new DatabaseSync(join(directory, "full-cycle-admission.sqlite"));
+    database.exec("DELETE FROM holder");
+    database.prepare("INSERT INTO slot_free VALUES(1,?)").run(freeSince);
+    database.close();
+    const slot = await readKnowledgeCycleSlot(later, { directory, registryPath });
+    expect(slot).toMatchObject({
+      status: "untaken",
+      registryUnreadable: null,
+      freeSince: new Date(freeSince).toISOString(),
+      waiting: 1,
+      silent: [{ repository: null, pid: process.pid }],
+    });
+    expect(knowledgeCycleSlotAttentionItems(slot)).toEqual([]);
+    leave.abort();
+    await holder.release();
   });
 
   it("adds an item only while something waits", () => {

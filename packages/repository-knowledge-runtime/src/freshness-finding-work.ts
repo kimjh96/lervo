@@ -355,5 +355,6 @@ export async function processFreshnessFindings(input: {
     /** Questions given up in this cycle; the next one may ask a smaller one (ADR-1125). */
     givenUp: evidenceGivenUpSince(state.evidenceRecovery, recovery),
     standbyTaken: slots.standbyTaken(),
+    taken: slots.taken(),
   };
 }

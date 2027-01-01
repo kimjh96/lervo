@@ -127,6 +127,29 @@ export async function committedFiles(
   return new Map(listing.map((entry, index) => [entry.path, contents[index]!]));
 }
 
+/**
+ * Which of `paths` a commit that `ref` took since `since` changed. It follows first parents, so a
+ * merge counts at the time it landed, however old the commits it brought are.
+ */
+export async function pathsChangedSince(
+  root: string,
+  ref: string,
+  since: Date,
+  paths: readonly string[],
+): Promise<Set<string>> {
+  if (paths.length === 0) return new Set();
+  const log = await viewGit(
+    root,
+    [
+      ...["log", "--first-parent", "-m", "-z", "--name-only", "--no-renames", "--format="],
+      ...[`--since=${since.toISOString()}`, ref, "--"],
+      ...paths.map((path) => `:(literal)${path}`),
+    ],
+    "history",
+  );
+  return new Set(log.toString("utf8").split("\0").filter(Boolean));
+}
+
 /** Whether a Markdown file of `commit` holds one of `names`, as plain text. */
 export async function committedMention(
   root: string,

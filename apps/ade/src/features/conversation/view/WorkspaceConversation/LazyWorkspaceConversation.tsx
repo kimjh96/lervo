@@ -1,4 +1,5 @@
 import type { ComponentProps } from "react";
+import { useViewWait } from "@lervo/ui";
 
 import { ChunkFailure, useViewChunk, viewChunk } from "../../../../chunks";
 import { withMessages } from "../../../../i18n/catalog";
@@ -26,6 +27,7 @@ export function preloadConversation(): void {
  */
 export function WorkspaceConversation(props: ComponentProps<typeof Conversation>) {
   const state = useViewChunk(chunk);
+  useViewWait(state.kind === "waiting");
   if (state.kind === "failed")
     return <ChunkFailure code={state.code} size="meta" place="content" />;
   if (state.kind === "waiting") return null;

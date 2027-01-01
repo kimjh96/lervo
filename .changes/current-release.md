@@ -1,15 +1,14 @@
-<!-- lervo-release package="@lervo/cli" version="0.111.9" schema="1" -->
+<!-- lervo-release package="@lervo/cli" version="0.111.12" schema="1" -->
 
 ## What's changed
 
-- After an edit, lervo knowledge lint, lervo terminal status, a declaration, and the resident read only the files that changed, and no longer build every source and unit of the repository again
-- Ask a stale-document question that needs too many requests in smaller ones, each finished within its document's turns, so one large document no longer takes most of the daily token budget for weeks
-- Find who reached a checkout first while a prompt renames the notes, and say with a code when the check of committed text could not go on
-- Knowledge of one repository gets the same snapshot ID from processes that run in different locales.
-- Lervo commands keep Git's answer about a checkout for the next command, so each one starts one or two Git processes less while the checkout's Git files are unchanged.
-- Lervo no longer collects work records to learn skills from practice; skills people write, their observed use, rules, and lessons stay, and owner-turn assessments read fewer tokens.
-- Lervo no longer reads each agent turn again to record what followed a lesson. Nothing read those records, and the checks they held were always wrong. Records that a store already holds stay readable.
-- Let an agent record the result of its own work after that work went one step up because its turns ended without a result, and say so in its list of work.
-- Redact a password or token in a failed check's output also when it stands behind another name, as in "Error: password=...", or its name is in quotes.
-- Start a session that takes over past the transcript bound with the context of the one it continues, and say with a code why when it cannot.
-- The session host contract that the CLI carries names the code of a page of a conversation that cannot be answered once, for the ADE to use. What the CLI does and answers stays the same.
+- After a commit, a lint judges again only the documents that the commit touched something of, and not every document.
+- Build the command line with the native compiler of TypeScript 7; the shipped JavaScript has the same bytes as before.
+- Checking knowledge no longer judges reviewed documents again when nothing they rest on has changed.
+- End an overtaken document fix with a recorded reason, carry what still merges to the newer text, and say in the freshness status which fixes are on the base branch
+- Give a linked worktree of the same files the revision of its repository, so its attention shows the recorded knowledge lifecycle as current
+- Keep an owner's instruction with the agent it was said to when the words mention another agent, instead of making it a rule for everyone
+- Keep looking for files a command may have written when a commit runs beside it
+- Keep the limits of the checks at a turn's end in the one table of hook limits; what each limit is stays the same
+- Stop no Git command for the time Lervo was too busy to read it, and say why a check of agent memory could not read the repository
+- The launch record of a conversation that already runs names the settings and hooks it started with, and the check whether many conversations run on outdated settings no longer parses each settings file again for every hook.

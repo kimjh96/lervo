@@ -29,6 +29,6 @@ Each write works in a folder of its own, `.lervo/state/knowledge/apply-<pid>-<ra
 - The next plan reads these records beside the manifests (`packages/repository-knowledge/src/recorded-generations.ts`). It replaces or deletes the bytes they name, so it ends the work even when the manifest was already swapped, was missing, or the documents changed again. Bytes that no record names are a person's, as before.
 - After a write succeeds, it deletes the folders whose process has ended. It keeps one that holds bytes its record does not name, because that can be the only place of someone's save. `keptStructuralWriteFolders` lists those, and the resident's log names each one's path at every look (ADR-1139). Delete the folder once you took what you need.
 - A folder without the record belongs to a write that swapped nothing, so it is deleted too. A record that cannot be read grants nothing, and its folder stays.
-- Folders named `apply-<random>` come from CLI 0.111.6 and earlier. They have no record, so nothing deletes them.
+- Folders named `apply-<random>` come from CLI 0.111.7 and earlier. They have no record, so nothing deletes them, and no line in the resident's log names them. Look for them by hand, and delete one once you took what you need.
 
 `packages/repository-knowledge/test/structural-write-person-save.test.ts`, `packages/repository-knowledge/test/guarded-file-swap.test.ts`, `packages/repository-knowledge/test/file-placement-faults.test.ts`, and `packages/repository-knowledge/test/unfinished-structural-writes.test.ts` cover these cases.
