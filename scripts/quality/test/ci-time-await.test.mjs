@@ -16,6 +16,8 @@ const finding = (id) => ({
   causes: [],
 });
 
+/** When each wait begins, so that no hour of it is the clock's own zero. */
+const BEGAN_MS = Date.parse("2027-01-01T00:00:00.000Z");
 /** Waits by a clock of its own. `read(hour)` is what GitHub answers then. */
 function wait({ read, after = 0, hours = 22 }) {
   let time = 0;
@@ -23,14 +25,14 @@ function wait({ read, after = 0, hours = 22 }) {
     read: async () => read(time / HOUR_MS),
     after,
     hours,
-    now: () => time,
+    now: () => BEGAN_MS + time,
     sleep: async (ms) => {
       time += ms;
     },
   }).then((answer) => ({ ...answer, hour: time / HOUR_MS }));
 }
 const swept = (hour, findings = []) => ({
-  sweptAt: new Date(hour * HOUR_MS).toISOString(),
+  sweptAt: new Date(BEGAN_MS + hour * HOUR_MS).toISOString(),
   findings,
   lastFinding: findings.at(-1)?.id ?? 0,
 });
@@ -48,10 +50,17 @@ describe("waiting for the time watch (ADR-1224)", () => {
   });
 
   it("ends apart when the hours passed and when the watch itself is silent", async () => {
-    expect(await wait({ read: (hour) => swept(hour) })).toMatchObject({ exit: 3, hour: 22 });
+    const calm = await wait({ read: (hour) => swept(hour), after: 6 });
+    expect(calm).toMatchObject({ exit: 3, hour: 22 });
+    expect(calm.text).toBe(
+      "Nothing new grew after finding 6. The last sweep ended 2027-01-01T22:00:00.000Z. Wait again with --after 6.",
+    );
     const silent = await wait({ read: () => swept(2) });
     expect(silent).toMatchObject({ exit: 2, hour: 15 });
-    expect(silent.text).toContain("ci_time_watch_silent");
+    expect(silent.text).toContain(
+      "ci_time_watch_silent: the last sweep of the time watch that could be read ended 2027-01-01T02:00:00.000Z",
+    );
+    expect(silent.text).toContain(`Open the runs of ${TIME_WATCH_WORKFLOW}.`);
     expect(await wait({ read: () => null })).toMatchObject({ exit: 2, hour: 13 });
   });
 
@@ -67,7 +76,9 @@ describe("waiting for the time watch (ADR-1224)", () => {
     // A short wait that read nothing knows nothing, so it does not say that nothing grew.
     const short = await wait({ read: failing(Infinity), hours: 2 });
     expect(short).toMatchObject({ exit: 2, hour: 2 });
-    expect(short.text).toContain("no sweep of the time watch could be read");
+    expect(short.text).toContain(
+      "no sweep of the time watch could be read since 2027-01-01T00:00:00.000Z",
+    );
   });
 });
 

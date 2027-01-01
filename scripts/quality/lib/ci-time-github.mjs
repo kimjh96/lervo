@@ -22,8 +22,8 @@ import { isLandingBranch } from "./landing-queue.mjs";
 /** The hourly requests a sweep leaves to the checks and the releases (ADR-0718). */
 const REQUESTS_LEFT = 400;
 
-async function mayAsk() {
-  const budget = await readCoreBudget(githubApi());
+async function leavesRequests(readBudget) {
+  const budget = await readBudget();
   return budget !== null && budget.remaining > REQUESTS_LEFT;
 }
 
@@ -57,6 +57,7 @@ export async function timeWatchPorts({
   now,
   request = readCiTestHistoryApi,
   download = downloadCiTestHistoryArtifacts,
+  readBudget = () => readCoreBudget(githubApi()),
 }) {
   const ended = await listEndedRuns({ repository, since: now - JOBS_WINDOW_MS, now, request });
   const ask = gitIn(root);
@@ -76,6 +77,6 @@ export async function timeWatchPorts({
     ),
     readJobs: async (runId) => (await request(ciTestRunJobsPath({ repository, runId }))).jobs,
     git: { ask, fetched: proofGit({ git: ask }).fetched },
-    mayAsk,
+    mayAsk: () => leavesRequests(readBudget),
   };
 }

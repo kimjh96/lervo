@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { gitIn } from "../lib/ci-proof-git.mjs";
-import { causesOfJob, mergedBetween } from "../lib/ci-time-causes.mjs";
+import { causesOfJob, causesOfSuite, mergedBetween } from "../lib/ci-time-causes.mjs";
 import { sweepTimes } from "../lib/ci-time-sweep.mjs";
 import { timeReport } from "../lib/ci-time-text.mjs";
 
@@ -85,7 +85,9 @@ const sweep = (last, { inputs = () => [], jobs = [], left = Infinity, gone = [] 
 
 describe("the time watch (ADR-1224)", () => {
   it("names the pull request that made one test slow, and no other", async () => {
-    for (let run = 0; run < 12; run += 1) runOnMain();
+    for (let run = 0; run < 3; run += 1) runOnMain();
+    await merge(6, "ada/long-before", ["src/first.ts"]);
+    for (let run = 3; run < 12; run += 1) runOnMain();
     await merge(7, "ada/quick", ["src/other.ts"]);
     await merge(8, "ada/waits-in-a-test", [SLOW]);
     for (let run = 0; run < 4; run += 1) runOnMain({ [SLOW]: 31_000 });
@@ -99,9 +101,12 @@ describe("the time watch (ADR-1224)", () => {
         subject: SLOW,
         beforeMs: 10_000,
         afterMs: 31_000,
+        from: history[11].revision,
+        to: history[12].revision,
         causes: [{ number: 8, branch: "ada/waits-in-a-test", why: "changed the test" }],
       },
     ]);
+    expect(state.sweptAt).toBe(new Date(16 * 6 * HOUR_MS).toISOString());
     const report = timeReport(state, 0);
     expect(report).toContain(`Test file ${SLOW} takes 31.0 s, up from 10.0 s.`);
     expect(report).toContain(
@@ -120,7 +125,10 @@ describe("the time watch (ADR-1224)", () => {
     await merge(7, "ada/docs", ["docs/page.md"]);
     await merge(8, "ada/slow-source", ["src/slow.ts"]);
     for (let run = 0; run < 4; run += 1) runOnMain({ [SLOW]: 31_000 });
-    const read = await sweep(null, { inputs: () => [SLOW, "src/slow.ts"] });
+    await merge(9, "ada/after-it-was-slow", ["src/later.ts"]);
+    const read = await sweep(null, {
+      inputs: (file) => (file === SLOW ? [SLOW, "src/slow.ts"] : []),
+    });
     expect(read.findings[0].causes).toMatchObject([{ number: 8, why: "changed a file it reads" }]);
     const unread = await sweep(null);
     expect(unread.findings[0].causes.map(({ number, why }) => [number, why])).toEqual([
@@ -141,10 +149,28 @@ describe("the time watch (ADR-1224)", () => {
     }
     const { findings } = await sweep(null);
     expect(findings.map(({ kind }) => kind)).toEqual(["suite"]);
-    const [{ causes, unnamedMs }] = findings;
+    const [{ causes, unnamedMs, beforeMs, afterMs, from, to }] = findings;
+    expect(afterMs / beforeMs).toBeGreaterThanOrEqual(1.1);
+    const order = [from, to].map((commit) =>
+      history.findIndex(({ revision }) => revision === commit),
+    );
+    expect(order[0]).toBeGreaterThanOrEqual(0);
+    expect(order[1]).toBeGreaterThan(order[0]);
     expect(causes[0]).toMatchObject({ grownMs: 12_000, why: "its test files take longer" });
     expect(causes[0].branch).toMatch(/^bo\//u);
     expect(unnamedMs).toBe(0);
+  });
+
+  it("adds up each pull request's files, largest first, and leaves out what got shorter", () => {
+    const by = (number, ...paths) => ({ number, branch: `b${number}`, title: "", paths });
+    const merged = [by(3, "a"), by(2, "b", "c", "a"), by(1, "d")];
+    const before = { a: 1, b: 1, d: 9, e: 1 };
+    const { causes, unnamedMs } = causesOfSuite(merged, before, { a: 3, b: 4, c: 5, d: 2, e: 7 });
+    expect(causes.map(({ number, grownMs }) => [number, grownMs])).toEqual([
+      [2, 8],
+      [3, 2],
+    ]);
+    expect(unnamedMs).toBe(6);
   });
 
   it("does not blame a branch for what it took over from main", async () => {
@@ -183,6 +209,8 @@ describe("the time watch (ADR-1224)", () => {
         subject: "ESLint and Prettier",
         beforeMs: 300_000,
         afterMs: 420_000,
+        from: jobs[18].revision,
+        to: jobs[21].revision,
         causes: [{ number: 8 }],
       },
     ]);
@@ -212,7 +240,9 @@ describe("the time watch (ADR-1224)", () => {
   });
 
   it("names a slow new test and a slower pace of every test, each with what brought it", async () => {
-    for (let run = 0; run < 12; run += 1) runOnMain();
+    for (let run = 0; run < 3; run += 1) runOnMain();
+    await merge(6, "ada/long-before", ["src/first.ts"]);
+    for (let run = 3; run < 12; run += 1) runOnMain();
     await merge(7, "ada/new-test", ["test/new.test.ts"]);
     await merge(8, "ada/tools", ["pnpm-lock.yaml"]);
     await merge(9, "ada/page", ["src/page.ts"]);
@@ -277,7 +307,8 @@ describe("the time watch (ADR-1224)", () => {
       git: { ask: git, fetched: () => true },
       mayAsk: async () => true,
     });
-    expect(late).toMatchObject({ findings: [], lastFinding: 4, jobsRead: {}, notes: [] });
+    expect(late).toMatchObject({ findings: [], lastFinding: 4, notes: [] });
+    expect(late.jobsRead).toEqual({});
   });
 
   it("keeps a run's jobs for the next sweep when GitHub's hour is spent", async () => {
@@ -289,12 +320,21 @@ describe("the time watch (ADR-1224)", () => {
     expect((await sweep(part, { jobs })).samples).toHaveLength(2);
   });
 
+  it("reads a run whose jobs all took stored results once, and learns no time of it", async () => {
+    runOnMain();
+    const jobs = [{ id: 1, tookMs: 1_000, revision: history[0].revision }];
+    const state = await sweep(null, { jobs });
+    expect(state.samples).toEqual([]);
+    expect(Object.keys(state.jobsRead)).toEqual(["1"]);
+  });
+
   it("names a job of the app only with changes the app's jobs read", async () => {
     await merge(7, "ada/core", ["packages/core/src/a.ts"]);
     await merge(8, "ada/app", ["apps/ade/src/a.ts"]);
     const merged = mergedBetween(git, git(["rev-parse", "HEAD~2"]), "HEAD");
     const numbers = (causes) => causes.map(({ number }) => number);
     expect(numbers(causesOfJob(merged, "ADE checks"))).toEqual([8]);
+    expect(causesOfJob(merged, "ADE checks")[0].why).toMatch(/^changed what the job runs/u);
     expect(causesOfJob(merged, "ESLint and Prettier")).toMatchObject([
       { number: 8, why: "came in where its time changed most" },
       { number: 7 },

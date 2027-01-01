@@ -4,6 +4,7 @@ import { addSample, jobSample, jobSteps, runnerWait } from "../lib/ci-time-jobs.
 import {
   addRun,
   paceStep,
+  quantile,
   slowNewFiles,
   slowedFiles,
   suiteStep,
@@ -47,6 +48,11 @@ describe("a test file that takes longer (ADR-1224)", () => {
     expect(slowedFiles(wholeRuns(16, (id) => (id >= 13 ? 15_000 : undefined))).slowed).toEqual([]);
     const spikes = wholeRuns(16, (id, file) => (file === SLOW && id >= 14 ? 80_000 : undefined));
     expect(slowedFiles(spikes).slowed).toEqual([]);
+  });
+
+  it("stays held while it is still slower, though under the limit, and no other is held with it", () => {
+    const slight = (id, file) => (id >= 13 && [SLOW, FILES[1]].includes(file) ? 12_000 : undefined);
+    expect(slowedFiles(wholeRuns(16, slight), [SLOW])).toEqual({ slowed: [], held: [SLOW] });
   });
 
   it("is named again when it got well and slowed again", () => {
@@ -106,6 +112,14 @@ describe("a slow new test file", () => {
     expect(slowNewFiles(wholeRuns(10))).toEqual([]);
     // In the watch's first runs every file is new.
     expect(slowNewFiles(wholeRuns(6, () => 40_000))).toEqual([]);
+    const since = (first, last, count) =>
+      wholeRuns(
+        count,
+        (_, file) => (file === "test/new.test.ts" ? 40_000 : undefined),
+        (id) => (id >= first && id <= last ? [...FILES, "test/new.test.ts"] : FILES),
+      );
+    expect(slowNewFiles(since(5, 6, 6))).toEqual([]);
+    expect(slowNewFiles(since(9, 9, 10))).toEqual([]);
   });
 });
 
@@ -131,6 +145,17 @@ describe("the whole suite", () => {
       [74.5, 82.5],
     ]);
     expect(Object.keys(usualTimes(growing(30)))).toHaveLength(90);
+  });
+
+  it("is compared with the least it was, also when it got shorter", () => {
+    const level = { value: 900_000, revision: "c0", at: "2027-01-01T00:00:00.000Z" };
+    const { level: next, step } = suiteStep(wholeRuns(16), level);
+    expect([next.value, next.revision, step]).toEqual([600_000, "c16", null]);
+  });
+
+  it("takes as usual what three of four times stay under, in any order", () => {
+    expect(quantile([9, 1, 5, 7], 0.75)).toBe(9);
+    expect(quantile([1, 9, 7, 5, 3], 0.5)).toBe(5);
   });
 
   it("says apart that every file takes longer", () => {
@@ -178,6 +203,7 @@ describe("the jobs of landings", () => {
     const jobs = [
       job("Tests (shard 1/2)", { took: 9, waited: 2 }),
       job("Tests (shard 2/2)", { took: 12, waited: 4 }),
+      job("Tests (again)", { took: 10, waited: 3 }),
       job("ADE checks", { took: 0.1 }),
       job("ESLint and Prettier", { took: 30, conclusion: "failure" }),
     ];
@@ -195,6 +221,15 @@ describe("the jobs of landings", () => {
       { family: "Lint", beforeMs: 6 * minute, afterMs: 8 * minute, from: "c21", to: "c24" },
     ]);
     expect(jobSteps(slower, levels).steps).toEqual([]);
+  });
+
+  it("are placed at the change itself, though the times after it swing", () => {
+    const swinging = samples(40, (id) => [
+      job("Lint", { took: id > 15 ? 8 + (id % 2) * 0.5 : 6 + (id % 2) * 0.5 }),
+    ]);
+    expect(jobSteps(swinging, { Lint: 6 * minute }).steps).toMatchObject([
+      { from: "c14", to: "c17" },
+    ]);
   });
 
   it("start from the least they took, and need twenty times of their own", () => {
@@ -223,7 +258,9 @@ describe("the jobs of landings", () => {
     expect(runnerWait(waited(59))).toEqual({ waiting: false, waitMs: null, began: false });
     expect(runnerWait(waited(60))).toMatchObject({ waiting: true, began: true });
     expect(runnerWait(waited(60), true)).toMatchObject({ waiting: true, began: false });
-    const over = samples(110, (id) => [job("Lint", { took: 6, waited: id > 50 ? 1 : 9 })]);
-    expect(runnerWait(over, true)).toEqual({ waiting: false, waitMs: minute, began: false });
+    const over = samples(120, (id) => [job("Lint", { took: 6, waited: id > 60 ? 1 : 9 })]);
+    const calm = { waiting: false, waitMs: minute, began: false };
+    expect(runnerWait(over, true)).toEqual(calm);
+    expect(runnerWait(over, false)).toEqual(calm);
   });
 });

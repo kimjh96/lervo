@@ -38,13 +38,15 @@ describe("the runs the time watch reads (ADR-1224)", () => {
     conclusion,
     head_repository: { full_name: "o/r" },
   });
-  const ports = ({ shards = [1, 2], expired = false } = {}) =>
+  const ports = ({ shards = [1, 2], expired = false, budget = null } = {}) =>
     timeWatchPorts({
       root: process.cwd(),
       repository: "o/r",
       work,
       now: NOW,
+      readBudget: async () => budget,
       request: async (path) => {
+        expect(path).toContain("repos/o/r/");
         if (path.includes(`name=${WHOLE_MAIN_ARTIFACT}`))
           return { artifacts: [{ name: WHOLE_MAIN_ARTIFACT, workflow_run: { id: 9, ...main } }] };
         if (path.includes("/runs/9/artifacts"))
@@ -66,7 +68,8 @@ describe("the runs the time watch reads (ADR-1224)", () => {
           };
         throw new Error(`unexpected: ${path}`);
       },
-      download: async ({ names, directory }) => {
+      download: async ({ repository, runId, names, directory }) => {
+        expect([repository, runId]).toEqual(["o/r", 9]);
         for (const name of names) {
           const shard = Number(name.at(-1));
           await mkdir(join(directory, name), { recursive: true });
@@ -94,6 +97,21 @@ describe("the runs the time watch reads (ADR-1224)", () => {
     expect(await readdir(work)).toEqual([]);
   });
 
+  it("are asked for only while the checks and the releases keep their requests", async () => {
+    const asks = async (budget) => (await ports({ budget })).mayAsk();
+    expect(await asks({ remaining: 401 })).toBe(true);
+    expect(await asks({ remaining: 400 })).toBe(false);
+    // A budget that could not be read is unknown, so nothing is asked.
+    expect(await asks(null)).toBe(false);
+  });
+
+  it("have their commits asked of the repository's Git", async () => {
+    const { git } = await ports();
+    const head = git.ask(["rev-parse", "HEAD"]);
+    expect(head).toMatch(/^[a-f0-9]{40}$/u);
+    expect(git.fetched(head)).toBe(true);
+  });
+
   it("are left out when a shard's times are gone", async () => {
     expect(await (await ports({ shards: [1] })).readWholeRun(9)).toBeNull();
     expect(await (await ports({ expired: true })).readWholeRun(9)).toBeNull();
@@ -112,10 +130,12 @@ describe("the state between two sweeps", () => {
       repository: "o/r",
       directory: join(work, "last"),
       request: async (path) => {
+        expect(path).toContain("repos/o/r/");
         expect(path).toContain(`name=${TIME_WATCH_ARTIFACT}&`);
         return { artifacts };
       },
-      download: async ({ runId, names, directory }) => {
+      download: async ({ repository, runId, names, directory }) => {
+        expect(repository).toBe("o/r");
         asked.push(runId, ...names);
         await writeStateFile(directory, { ...emptyTimeState(), lastFinding: runId, ...left });
       },
