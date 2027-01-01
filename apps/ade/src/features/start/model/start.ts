@@ -168,16 +168,15 @@ export async function startWork(
     returnedHold: null,
   });
   let result: Awaited<ReturnType<typeof commands.run<"workspace.start">>>;
-  let lead: string | undefined;
+  let lead: string | null = null;
+  const routes = useWorkspaceStore.getState().advertisedCommands?.includes("room.route") === true;
   try {
     // The first message then draws its images from the cache, under the session host's names. Work
     // without images asks the core at once, without waiting a turn.
     if (images.length > 0) await remember(images);
-    const routes = useWorkspaceStore.getState().advertisedCommands?.includes("room.route") === true;
     const chosen = draft.participants ?? [];
     // Which agents the first turn mentions is the core's to say, and only once the work exists.
-    if (chosen.length > 0 && routes && !goesToLead(instruction))
-      keepJoiningImages(images, joinTakesImages);
+    if (routes && !goesToLead(instruction)) keepJoiningImages(images, joinTakesImages);
     // Only a hire waits; work with chosen agents asks the core at once.
     const { participants, hireFailure } = chosen.includes(HIRE_PRODUCT_OWNER)
       ? await withHiredOwner(commands, draft.repository, chosen)
@@ -186,7 +185,7 @@ export async function startWork(
       useStartStore.setState((store) => ({
         pending: store.pending === null ? null : { ...store.pending, hireFailure },
       }));
-    if (routes) lead = participants[0];
+    lead = participants[0] ?? null;
     // The session host takes the images out and sends them with the first message.
     result = await commands.run("workspace.start", {
       instruction,
@@ -219,9 +218,10 @@ export async function startWork(
           ? null
           : { ...store.pending, workspaceId, baseNotice, coordinationFailure },
     }));
-  // The first turn reaches the agents it mentions, as every turn of the owner's does. From here on
-  // the work exists, so nothing returns to the start screen, where sending would start it twice.
-  if (lead !== undefined)
+  // The first turn reaches the agents it mentions, as every turn of the owner's does, also when no
+  // agent leads the work, such as after a hire the core refused. From here on the work exists, so
+  // nothing returns to the start screen, where sending would start it twice.
+  if (routes)
     await giveFirstTurn({
       commands,
       drafts,
