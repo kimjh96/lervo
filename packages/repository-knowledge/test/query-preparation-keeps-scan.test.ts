@@ -11,6 +11,7 @@ import {
   createKnowledgeMigrationPlan,
   RepositoryKnowledgeQueryIndex,
 } from "../src/index.js";
+import { REPOSITORY_KNOWLEDGE_POLICY_PATH } from "../src/policy.js";
 import { extractUnitsWithOutcome } from "../src/repository-source-units.js";
 import { readObservedSourceText, readRepositoryFile } from "../src/scanner-file-source.js";
 
@@ -86,7 +87,8 @@ function extractedPaths() {
 
 /**
  * Completes one query, then changes the named specifications and adds one, as the next query sees
- * them. The added file makes that query scan: files that were only edited are patched (ADR-0990).
+ * them. The remark in the policy makes that query scan: where only files were edited (ADR-0990) or
+ * came and went (ADR-1185), the kept corpus is patched.
  */
 async function changedAfterCompleteQuery(root: string, names: string[]) {
   await RepositoryKnowledgeQueryIndex.prepare({ repositoryRoot: root });
@@ -94,6 +96,7 @@ async function changedAfterCompleteQuery(root: string, names: string[]) {
     await appendFile(resolve(root, `docs/specifications/${name}.md`), `\nChanged ${name}.\n`);
   }
   await writeFile(resolve(root, "docs/specifications/added.md"), "# added\n\nNew cobaltkeep.\n");
+  await appendFile(resolve(root, REPOSITORY_KNOWLEDGE_POLICY_PATH), "# A remark.\n");
   nextQuery();
   return [...names, "added"].map((name) => `docs/specifications/${name}.md`);
 }
@@ -208,6 +211,8 @@ it("keeps the extractions a scan stopped while extracting did not reach after a 
   await expect(RepositoryKnowledgeQueryIndex.prepare({ repositoryRoot: root })).rejects.toThrow(
     "The first extraction fails.",
   );
+  // A scan reads every file before it extracts one; a patch takes them one at a time.
+  expect(pathsOf(readRepositoryFile).sort()).toEqual([...changed].sort());
   vi.mocked(extractUnitsWithOutcome).mockImplementation(originals.extractUnitsWithOutcome);
   nextQuery();
   await RepositoryKnowledgeQueryIndex.prepare({ repositoryRoot: root });
