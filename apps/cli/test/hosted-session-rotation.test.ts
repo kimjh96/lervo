@@ -222,7 +222,7 @@ describe("a launch past the transcript bound (ADR-0821)", () => {
     });
     expect(removed).toEqual([]);
     expect(await readHeldEffects(repositoryRoot)).toMatchObject([
-      { effect: "provider_transcript_removal", reasonCode: "removal_failed" },
+      { effect: "provider_transcript_removal", reasonCode: "session_processes_unread" },
     ]);
     expect(await plan(adapter, "new", launch)).toMatchObject({ continues: undefined });
     expect(removed).toEqual(["old"]);

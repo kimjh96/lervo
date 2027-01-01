@@ -14,7 +14,7 @@ export function landingBranches({ api, repository, git }) {
       const merge = await post("merges", { base: branch, head, commit_message: message });
       return { outcome: merge === null ? "contained" : "joined" };
     } catch (error) {
-      if (!refusedWith(error, 409)) throw error;
+      if (!refusedWith(error, 409) || error.workflowText) throw error;
       return { outcome: await mergeWithGit({ git, api, repository, branch, head, message }) };
     }
   };
@@ -40,13 +40,16 @@ export function landingBranches({ api, repository, git }) {
 
     /**
      * Merges `head` into `branch`. The `outcome` is `joined`, `contained` when it is already there,
-     * `conflicts`, `changed` when GitHub did not keep Git's merge as it is, or `refused` with GitHub's HTTP `status`: GitHub refused this head twice while it
-     * still answered for the branch, so neither the branch nor the login's limits are the reason.
+     * `conflicts`, `changed` when GitHub did not keep Git's merge as it is, `workflow_text` when the
+     * login may not write the merged text of a workflow file, or `refused` with GitHub's HTTP
+     * `status`: GitHub refused this head twice while it still answered for the branch, so neither the
+     * branch nor the login's limits are the reason.
      */
     async join(branch, head, message) {
       try {
         return await mergeInto(branch, head, message);
       } catch (error) {
+        if (error.workflowText) return { outcome: "workflow_text" };
         if (!refusedCall(error)) throw error;
       }
       await api(at(`git/ref/heads/${branch}`));

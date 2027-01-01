@@ -3,6 +3,7 @@ import { once } from "node:events";
 import {
   access,
   appendFile,
+  cp,
   mkdir,
   readFile,
   rm,
@@ -113,6 +114,35 @@ it("clears only marked output, in Lervo's worktrees and those made inside them",
     expect(await stands(...kept), kept.join("/")).toBe(true);
   const own = await git(first.worktree, "rev-parse", "--absolute-git-dir");
   expect(await stands(own, "lervo-cleared-output")).toBe(false);
+}, 60_000);
+
+it("touches nothing outside registered worktrees, also in a copy that names one as its own", async () => {
+  const { repository, first } = fixture;
+  await output(resolve(first.worktree, "out-marked"), true);
+  const elsewhere = resolve(repository, "../elsewhere");
+  const clone = resolve(elsewhere, "clone");
+  const copy = resolve(elsewhere, "copy");
+  await mkdir(elsewhere);
+  await git(repository, "clone", "-q", repository, clone);
+  await appendFile(resolve(clone, ".git/info/exclude"), "/out*/\n");
+  await output(resolve(clone, "out-marked"), true);
+  await writeFile(resolve(clone, "note.txt"), "only here");
+  // Its `.git` file leads to the Git directory of the worktree it was copied from.
+  await cp(first.worktree, copy, { recursive: true });
+  await writeFile(resolve(copy, "note.txt"), "only here");
+  await output(resolve(elsewhere, "target"), true);
+
+  expect(await boundHostRestingOutput(ALL)).toMatchObject({ cleared: 1, unread: 0, failed: 0 });
+
+  expect(await stands(first.worktree, "out-marked")).toBe(false);
+  for (const kept of [
+    "clone/note.txt",
+    "clone/out-marked/built",
+    "copy/note.txt",
+    "copy/out-marked/built",
+    "target/built",
+  ])
+    expect(await stands(elsewhere, kept), kept).toBe(true);
 }, 60_000);
 
 it("clears built output of a place a process works in, and leaves what was installed there", async () => {

@@ -174,8 +174,14 @@ it("r5: records Buffer paths and marks paths it cannot read as text", async () =
   const readsBuffer = await recordProgram(`const fs = require("node:fs");
 fs.readFileSync(Buffer.from("README.md"));
 fs.readFileSync(fs.openSync("package.json", "r"));
+fs.existsSync("vitest.config.ts");
 fs.existsSync(Buffer.from("scripts/quality/absent-buffer-probe"));`);
-  expect(readsBuffer.inputs).toEqual(expect.arrayContaining(["README.md", "package.json"]));
+  expect(readsBuffer.inputs).toEqual(
+    expect.arrayContaining(["README.md", "package.json", "vitest.config.ts"]),
+  );
+  // ADR-1183, step 3: seeing that a file is there is not reading it.
+  expect(readsBuffer.reads).toEqual(expect.arrayContaining(["README.md", "package.json"]));
+  expect(readsBuffer.reads).not.toContain("vitest.config.ts");
   expect(readsBuffer.absent).toContain("scripts/quality/absent-buffer-probe");
   expect(readsBuffer.notes).not.toContain("unobserved_path");
   const unreadable = await recordProgram(`const fs = require("node:fs");

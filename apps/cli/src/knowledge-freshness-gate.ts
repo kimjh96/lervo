@@ -277,13 +277,14 @@ export async function freshnessContextBeforeCommit(input: {
   now: Date;
 }): Promise<string | null> {
   if (!input.calls.some((call) => call.kind === "action" && call.action === "commit")) return null;
-  if (await lervoCommitHookInstalled(input.workingDirectory)) return null;
   const deadline = performance.now() + TERMINAL_HOOK_LIMITS.commitFreshness;
-  return withinTerminalDeadline(deadline, "commit_freshness", () =>
-    freshnessNoticeAtCommit({
-      ...input,
-      scope: "working_tree",
-      until: deadline - PROVIDER_HOOK_RECORD_MS,
-    }),
+  return withinTerminalDeadline(deadline, "commit_freshness", async () =>
+    (await lervoCommitHookInstalled(input.workingDirectory))
+      ? null
+      : freshnessNoticeAtCommit({
+          ...input,
+          scope: "working_tree",
+          until: deadline - PROVIDER_HOOK_RECORD_MS,
+        }),
   ).catch(() => documentFreshnessUncheckedNotice("this commit", "deadline_exceeded"));
 }

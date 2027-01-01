@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-29
 Amends: [ADR-1047](1047-land-passed-pull-requests-together-through-one-verified-landing.md), decision 3 (the order) and decision 6 (whom the limit of a failed landing holds back); [ADR-1083](1083-join-with-git-a-head-that-github-alone-calls-a-conflict.md), decision 3 (what happens when no head joined)
+Amended by: [ADR-1193](1193-let-one-run-on-main-land-what-passed.md) (the command ends once the last three steps failed)
 Related: [ADR-1080](1080-run-every-landing-on-mains-own-code-and-let-a-wrongly-split-landing-stand-again.md), `pli_0d530c14e03cff98ff0f2627`, `pli_c7213aa76d3843610cf736cc`
 
 ## Context

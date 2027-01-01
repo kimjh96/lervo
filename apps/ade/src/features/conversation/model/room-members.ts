@@ -315,8 +315,8 @@ export class RoomMembers {
    * Counts an attach the session host refused as none, so the session is attached once it runs.
    * Whether to attach it now, since it was reported to run after the attach left (`ran` says
    * whether it has run since before that): that report found the lane still reading, or the
-   * refusal not heard. A session said to run already is not asked for again until the next report,
-   * so a session host that refuses it is asked once for each.
+   * refusal not heard. A session said to run already is not asked for again until a report changes
+   * what is known of any session, so a session host that refuses it is asked once for each.
    */
   private unattached(sessionId: string, ran: boolean): boolean {
     if (this.attaches.holds(sessionId)) return false;
