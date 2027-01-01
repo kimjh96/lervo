@@ -8,7 +8,6 @@ import { afterEach, expect, it } from "vitest";
 import { documentFreshnessDependencyDigest } from "../src/document-freshness-assessment.js";
 import {
   provenFreshnessAnswer,
-  readSettledFreshnessAnswers,
   settledFreshnessAnswers,
 } from "../src/document-freshness-assessment-store.js";
 import { canonicalJson, sha256 } from "../src/integrity.js";
@@ -17,10 +16,6 @@ const roots: string[] = [];
 afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
-
-/** A checkout whose file of answers holds `count` records that prove nothing. */
-const checkoutKeeping = (count: number): Promise<string> =>
-  checkoutWith(JSON.stringify({ schemaVersion: 1, records: Array(count).fill({}) }));
 
 /** A checkout with `text` in the place of the file of answers. */
 async function checkoutWith(text: string): Promise<string> {
@@ -35,14 +30,10 @@ async function checkoutWith(text: string): Promise<string> {
   return root;
 }
 
-it("reads as many answers as it writes, and says that it could not read more", async () => {
-  expect(await readSettledFreshnessAnswers(await checkoutKeeping(4_096))).toEqual([]);
-  expect(await readSettledFreshnessAnswers(await checkoutKeeping(4_097))).toBeNull();
-});
-
 it.each([
   ["cut off", '{"schemaVersion":1,"rec'],
   ["of another form", "null"],
+  ["of one record that is no answer", '{"schemaVersion":1,"records":[{}]}'],
 ])("asks the history for a file that is %s, and says why that was not read", async (_, text) => {
   await expect(settledFreshnessAnswers(await checkoutWith(text))).rejects.toMatchObject({
     code: "settled_answers_unreadable",

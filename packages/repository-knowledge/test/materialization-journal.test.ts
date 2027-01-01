@@ -103,11 +103,11 @@ it.each<[string, () => { planId?: string; paths: string[]; code: string }]>([
   ],
   [
     "that writes one file twice",
-    () => ({ paths: [FIRST, FIRST], code: "knowledge_recovery_invalid" }),
+    () => ({ paths: [FIRST, FIRST], code: "knowledge_journal_unrecoverable" }),
   ],
   [
     "whose plan has no ID as Lervo makes one",
-    () => ({ planId: "another", paths: [FIRST], code: "knowledge_recovery_invalid" }),
+    () => ({ planId: "another", paths: [FIRST], code: "knowledge_journal_unrecoverable" }),
   ],
 ])("refuses a write %s before it changes a file", async (_name, scene) => {
   await applyInitPlan(await createInitPlan({ root, projectId: PROJECT_ID }));

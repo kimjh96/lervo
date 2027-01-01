@@ -12,6 +12,7 @@ import {
   lintRepositoryKnowledge,
   observeDocumentFreshnessFindings,
   settledFreshnessAnswers,
+  type SettledFreshnessAnswer,
   readKnowledgeStoreViewRegistration,
   sha256,
   storeDocumentFreshnessAssessment,
@@ -461,10 +462,46 @@ describe("answers the stage settled in a view (ADR-1117)", () => {
     expect(await observed(f)).toMatchObject({ findings: [], complete: true });
   });
 
-  it("reads the receipts for a damaged file, and makes it again with the next answer", async () => {
+  /** The file of kept answers with its records as `change` leaves them. */
+  async function rewriteKept(
+    f: FreshnessFixture,
+    change: (records: SettledFreshnessAnswer[]) => SettledFreshnessAnswer[],
+  ) {
+    const kept = JSON.parse(await readFile(keptAnswersPath(f), "utf8")) as {
+      records: SettledFreshnessAnswer[];
+    };
+    await writeFile(keptAnswersPath(f), canonicalJson({ ...kept, records: change(kept.records) }));
+  }
+
+  it("reads as many answers as it keeps, and the receipts for a file with more", async () => {
+    const { f, one, both, answered } = await twoAnswered();
+    // Each holds by itself, and no recorded event proves it.
+    const unproven = (index: number): SettledFreshnessAnswer => {
+      const assessment = { ...one.assessment, documentPath: document(`never-${index}`) };
+      return { receiptHash: sha256(canonicalJson(assessment)), assessment };
+    };
+    const keeping = (count: number) =>
+      rewriteKept(f, () => [one, ...Array.from({ length: count - 1 }, (_, at) => unproven(at))]);
+    await keeping(4_096);
+    expect(await answered()).toEqual([document("one")]);
+    await keeping(4_097);
+    expect((await answered()).sort()).toEqual(both);
+  });
+
+  it.each<[string, (f: FreshnessFixture) => Promise<void>]>([
+    ["a file cut off", (f) => writeFile(keptAnswersPath(f), '{"schemaVersion":1,"rec')],
+    [
+      "a file with one altered answer",
+      (f) =>
+        rewriteKept(f, ([first, ...rest]) => [
+          { ...first!, assessment: { ...first!.assessment, reviewerIdentity: "another" } },
+          ...rest,
+        ]),
+    ],
+  ])("reads the receipts for %s, and makes it again with the next answer", async (_, damage) => {
     const { f, both, answered } = await twoAnswered();
     const asked = (await f.providerCalls()).length;
-    await writeFile(keptAnswersPath(f), '{"schemaVersion":1,"rec');
+    await damage(f);
     expect((await answered()).sort()).toEqual(both);
     expect(await observed(f)).toMatchObject({ findings: [], complete: true });
     await settle(f, 1);
