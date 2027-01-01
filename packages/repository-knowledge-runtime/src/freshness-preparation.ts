@@ -85,6 +85,7 @@ async function settleInOneTurn(
   while (last.deferred === null && moved && (await mayGoOn(last))) {
     before = progress();
     const next = await cycle();
+    if (next.status === "unavailable" && next.reason) return { ...turn, deferred: next.reason };
     if (next.status !== "completed") break;
     // A review that refuses the answer by itself makes no call, and its finding is done with too.
     moved = progress() > before || (last.reviewDue && !next.reviewDue);

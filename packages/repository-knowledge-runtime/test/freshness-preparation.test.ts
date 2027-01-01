@@ -11,6 +11,7 @@ import {
   FRESHNESS_PREPARATION_CALLS_PER_TURN,
   prepareDocumentFreshness,
 } from "../src/freshness-preparation.js";
+import { COMMITTED_DOCUMENTS_UNREAD } from "../src/freshness-narrower-question.js";
 import { boundFullCycleHold, type FullCycleHoldBound } from "../src/full-cycle-hold-bound.js";
 import { listFreshnessCandidates, readFreshnessCycleState } from "../src/freshness-state-store.js";
 import { makePreparationDue } from "./preparation-due.js";
@@ -40,9 +41,21 @@ vi.mock("@lervo/repository-knowledge", async (original) => {
   };
 });
 
+/** The reading of committed bytes, counted from 1, that Git does not answer. */
+const committed = vi.hoisted(() => ({ reads: 0, unread: 0 }));
+vi.mock("../src/committed-blob-hashes.js", async (original) => {
+  const actual = await original<typeof import("../src/committed-blob-hashes.js")>();
+  return {
+    ...actual,
+    readCommittedBlobHashes: async (...input: Parameters<typeof actual.readCommittedBlobHashes>) =>
+      ++committed.reads === committed.unread ? null : actual.readCommittedBlobHashes(...input),
+  };
+});
+
 const fixtures: FreshnessFixture[] = [];
 afterEach(async () => {
   observed.after = () => undefined;
+  Object.assign(committed, { reads: 0, unread: 0 });
   for (const f of fixtures.splice(0)) {
     await f.storage.close();
     await rm(f.directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
@@ -397,6 +410,41 @@ describe("the reserved freshness preparation of a resident turn (ADR-1025)", () 
         hold.end();
       }
       expect([await states(), await calls()]).toEqual([["verified", "verified", "verified"], 6]);
+    },
+  );
+
+  it(
+    "leaves every finding waiting, by name, when Git gave no committed bytes",
+    { timeout: 240_000 },
+    async () => {
+      const { f, turn, states, calls } = await changedParts(["first", "second", "third"]);
+      const before = await readFreshnessCycleState(f.root);
+      committed.unread = 1;
+      expect((await turn()).result).toEqual({
+        status: "unavailable",
+        reason: COMMITTED_DOCUMENTS_UNREAD,
+      });
+      // No summary says that nothing is stale, and no fence says that the stage is done.
+      const { observationKey, summary } = await readFreshnessCycleState(f.root);
+      expect([observationKey, summary]).toEqual([before.observationKey, before.summary]);
+      expect(await calls()).toBe(0);
+      expect(await turn()).toMatchObject({ result: { admittedCount: 3, verifiedCount: 3 } });
+      expect([await states(), await calls()]).toEqual([["verified", "verified", "verified"], 6]);
+    },
+  );
+
+  it(
+    "says so and goes on in the next turn when Git fails after the first finding settled",
+    { timeout: 240_000 },
+    async () => {
+      const { turn, states } = await changedParts(["first", "second", "third"]);
+      // The first cycle asks, the second reviews, and the third looks for the next finding.
+      committed.unread = 2;
+      expect(await turn()).toMatchObject({
+        result: { status: "completed", verifiedCount: 1, deferred: COMMITTED_DOCUMENTS_UNREAD },
+      });
+      await turn();
+      expect(await states()).toEqual(["verified", "verified", "verified"]);
     },
   );
 

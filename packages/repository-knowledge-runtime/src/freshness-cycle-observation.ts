@@ -21,7 +21,7 @@ import {
 } from "@lervo/repository-knowledge";
 
 import { convergenceEvaluationContract } from "./evaluation-contract.js";
-import { committedBlobHashes } from "./committed-blob-hashes.js";
+import { readCommittedBlobHashes } from "./committed-blob-hashes.js";
 import type { FreshnessCycleState } from "./freshness-state-store.js";
 import { freshnessUserOwnedBytes } from "./freshness-user-owned-bytes.js";
 
@@ -101,7 +101,8 @@ export async function workingBytes(root: string, path: string): Promise<Buffer |
 /**
  * The observed findings whose documents match their committed bytes, in priority order, with each
  * finding's first-seen time and its document's bytes. Uncommitted edits belong to whoever is
- * editing; such a document waits until they settle.
+ * editing; such a document waits until they settle. Null when Git did not give the committed bytes:
+ * which documents are being edited is then unknown, so none may be left out as if it were.
  */
 export async function prioritizeCommittedFindings(input: {
   root: string;
@@ -115,11 +116,12 @@ export async function prioritizeCommittedFindings(input: {
   const contents = new Map<string, Buffer>();
   const prioritized: PrioritizedDocumentFreshnessFinding[] = [];
   // Every cycle of a turn orders its findings, so Git starts once for all of them (ADR-1205).
-  const committed = await committedBlobHashes(
+  const committed = await readCommittedBlobHashes(
     input.root,
     "HEAD",
     input.findings.map(({ documentPath }) => documentPath),
   );
+  if (committed === null) return null;
   for (const finding of input.findings) {
     const bytes = await workingBytes(input.root, finding.documentPath);
     if (bytes === null || sha256(bytes) !== committed.get(finding.documentPath)) continue;

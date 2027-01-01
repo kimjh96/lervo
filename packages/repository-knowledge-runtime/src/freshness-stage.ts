@@ -47,7 +47,9 @@ const MAXIMUM_FIRST_SEEN = 512;
 
 export type DocumentFreshnessCycleResult =
   /** `yielded`: convergence had a stage in flight, so the stage waited for the next cycle. */
-  | { status: "disabled" | "unavailable" | "unchanged" | "yielded" }
+  | { status: "disabled" | "unchanged" | "yielded" }
+  /** `reason` names what did not read, when the stage knows it. */
+  | { status: "unavailable"; reason?: typeof COMMITTED_DOCUMENTS_UNREAD }
   | {
       status: "completed";
       cycleId: string;
@@ -185,7 +187,10 @@ export async function runDocumentFreshnessCycle(
         ...{ root, findings, firstSeenBefore: state.firstSeen, policy, now, turns },
       }),
     );
-  const { firstSeen, contents, ordered } = await prioritize(observation.findings);
+  const prioritized = await prioritize(observation.findings);
+  // Nothing is written: the last summary stands, and the next cycle looks again.
+  if (prioritized === null) return { status: "unavailable", reason: COMMITTED_DOCUMENTS_UNREAD };
+  const { firstSeen, contents, ordered } = prioritized;
   // ADR-0561: the zero-success hold pauses new generation; held cross-checks above still run.
   const admit = (entries: typeof ordered) =>
     freshnessAdmissionUnderHold(
@@ -207,12 +212,7 @@ export async function runDocumentFreshnessCycle(
     turn.untaken(ordered).filter((entry) => !evidenceGivenUp(entry, state, policy)),
   );
   const narrower = narrowerFreshnessQuestions({
-    ...{ observation, policy, now: context.now, signal: context.signal },
-    prioritize: async (finding) => {
-      const smaller = await prioritize([finding]);
-      Object.assign(firstSeen, smaller.firstSeen);
-      return smaller.ordered[0];
-    },
+    ...{ observation, policy, now: context.now, signal: context.signal, prioritize, firstSeen },
     admits: (entry) => admit([entry]).admitted.length > 0,
   });
   const findingWork = await withProcessCostScope("findings", () =>
@@ -230,7 +230,8 @@ export async function runDocumentFreshnessCycle(
       autoApply: input.effects !== "prepare",
     }),
   );
-  const { candidateCount, deferred, recovery, standbyTaken } = findingWork;
+  const { candidateCount, recovery, standbyTaken } = findingWork;
+  const deferred = findingWork.deferred ?? narrower.deferred();
   turn.ended(findingWork.taken, admission.standby.length > standbyTaken);
   const admittedCount = admission.admitted.length + standbyTaken;
   const verifiedCount = findingWork.verifiedCount + crossChecks.verifiedCount;
@@ -317,7 +318,10 @@ import {
 import { freshnessRecoveryKey, processFreshnessFindings } from "./freshness-finding-work.js";
 import { givenUpFreshnessQuestions } from "./freshness-given-up-questions.js";
 import { recordCycleOutcome } from "./freshness-cycle-outcome.js";
-import { narrowerFreshnessQuestions } from "./freshness-narrower-question.js";
+import {
+  COMMITTED_DOCUMENTS_UNREAD,
+  narrowerFreshnessQuestions,
+} from "./freshness-narrower-question.js";
 import { reservedFreshnessTurn, type ReservedFreshnessTurn } from "./freshness-reserved-turn.js";
 import { freshnessTurnsSoFar } from "./freshness-turns.js";
 import { freshnessReviewDue } from "./freshness-request-pages.js";

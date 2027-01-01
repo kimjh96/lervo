@@ -28,9 +28,9 @@ Thirteen of the 17 long checks were of `lervo` and `axli`, the two largest repos
 2. **The time ends with the check.** A check that has nothing more to ask, no calls, or no tokens left ends at once, as before. The cycle then gives way before its next step.
 3. **An upgrade is still given way to at once**, in that time too.
 4. **The reading keeps its bound.** A scan that reaches the 20 minutes is abandoned, and the next check goes on from it (ADR-1173).
-5. **The findings are ordered with one Git process.** Each cycle of a turn compared every found document with its committed bytes through a Git process of its own. In the check above that took 227 seconds for 32 documents, and every further finding would pay it again, out of the 10 minutes. On the same view at a load of 20 and the low priority the resident runs in, 32 documents took 1.5 to 2.3 seconds before and 0.03 to 0.16 after, in three runs each.
+5. **The findings are ordered with one Git process.** Each cycle of a turn compared every found document with its committed bytes through a Git process of its own. In the check above that took 227 seconds for 32 documents, and every further finding would pay it again, out of the 10 minutes. On the same view at a load of 20 and the low priority the resident runs in, 32 documents took 1.5 to 2.3 seconds before and 0.03 to 0.16 after, in three runs each. Since one process now answers for all of them, its failure is told apart from a document that is being edited: the check then ends as `unavailable` with the reason `freshness_committed_documents_unread`, writes neither a summary nor its fence, and the next one looks again. A failure after an earlier finding of the turn settled, or while a smaller question is prepared, ends the turn with the same reason in `deferred`.
 
-`packages/repository-knowledge-runtime/src/full-cycle-hold-bound.ts` owns the time, and `packages/repository-knowledge-runtime/src/freshness-preparation.ts` begins and ends it. No event, state, or reason code is new.
+`packages/repository-knowledge-runtime/src/full-cycle-hold-bound.ts` owns the time, and `packages/repository-knowledge-runtime/src/freshness-preparation.ts` begins and ends it. No event or state is new. `freshness_committed_documents_unread` is a new reason in a check's result; it holds no path or text.
 
 ## Alternatives
 
@@ -42,13 +42,16 @@ Thirteen of the 17 long checks were of `lervo` and `axli`, the two largest repos
 
 ## Limits
 
-- Another repository can wait up to 10 minutes longer, plus the call in flight. `pastBound` of the slot still counts from the admission, so such a hold reads as past its bound.
+- Another repository can wait up to 10 minutes longer, plus what the finding in hand still does: its call, and the checks and writes that follow it. In the check above everything beside the reading took 731 of the 3,667 seconds. `pastBound` of the slot still counts from the admission, so such a hold reads as past its bound.
 - A reading that is cut still asks nothing.
+- A document that a commit changes between the reading and its question makes the answer `source_changed`, and its calls are lost. A later check asks again. How often this happens is counted with the installed day.
+- A document whose name holds a control character is read by a Git process of its own, whose failure still reads as an uncommitted edit.
 - The reading is not made shorter here. Its `questions` step still starts Git once or more for each document (ADR-1173).
 - How many findings an installed long check settles is not known yet. After one installed day the table above is read again, with the tokens, the findings left, and how long the other repositories waited.
 
 ## Verification
 
 - `packages/repository-knowledge-runtime/test/full-cycle-hold-bound.test.ts`: the time lasts ten minutes from the end of the reading, ends when the check says so, and never holds off an upgrade.
-- `packages/repository-knowledge-runtime/test/freshness-preparation.test.ts`: another repository waited for an hour while the check read; the check still settles all three findings from that one reading, and the cycle then gives way. Without the time it settles none.
+- `packages/repository-knowledge-runtime/test/freshness-preparation.test.ts`: another repository waited for an hour while the check read; the check still settles all three findings from that one reading, and the cycle then gives way. Without the time it settles none. When Git gives no committed bytes, no finding counts as settled or absent, and the next turn settles all three.
+- `packages/repository-knowledge-runtime/test/committed-blob-hashes.test.ts` and `packages/repository-knowledge-runtime/test/freshness-narrower-question.test.ts`: an absent path, a Git that ended early, and a smaller question that waits are three answers.
 - `packages/repository-knowledge-runtime/test/loop-progress.test.ts` and `packages/repository-knowledge-runtime/test/cycle-convergence-record.test.ts`: the resident hands the time to its cycle, and the cycle to the check.
