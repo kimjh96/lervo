@@ -1,17 +1,21 @@
 import { resolve } from "node:path";
-import { readPrivateJsonFile, writePrivateJsonFile } from "./private-state-file.js";
+import { readPrivateJsonFile, writeChangedPrivateJsonFile } from "./private-state-file.js";
 import type { ProviderCliIdentity } from "./provider-cli-identity.js";
 
 const FILE = ".lervo/state/knowledge/provider-cli-selection.json";
+/**
+ * Records the provider a background call runs on. Its readers ask which one it is, never when it was
+ * chosen, so the file changes only when the provider does: calls come many times a minute, and each
+ * written file wakes the host's file event service.
+ */
 export async function recordWorkerProviderSelection(
   root: string,
   identity: ProviderCliIdentity,
 ): Promise<void> {
-  await writePrivateJsonFile(resolve(root, FILE), {
+  await writeChangedPrivateJsonFile(resolve(root, FILE), {
     provider: identity.provider,
     version: identity.version,
     executableHash: identity.executableHash,
-    observedAt: new Date().toISOString(),
   });
 }
 export async function readWorkerProviderSelection(
