@@ -512,7 +512,7 @@ A flick that dies down stood still for a frame and made it up in the next (pli_6
 - At the same speed, frames that put a row in stood still 0.5 points more often than those that did not (53 of 1,402 and 12 of 620; range -1.2 to 2.6). At 16 px a frame or less there were too few to tell.
 - What made those updates late is not known. In 24% of the late ones of all frames with a wheel the page had waited over 1 ms for a CPU, against 9% of the rest, and in 53% it had used 6 ms or more, against 17%. The record named none of the page's work, so `drawMs` was added (pli_c1ae2ce8).
 
-**The cause is where the page works, not how much.** WebKit's scrolling thread waits for the page's rendering update for about half a frame. Past that it leaves the view where it was, and moves it in the next frame. The virtualizer drew the rows a scroll brings inside the scroll's event, which is part of that update (`useFlushSync`, on by default). One made wheel over a plain list in the app's window, with work of a set length put inside the update or after it, gave these frames that stood still, in two runs at a load of 9 to 17:
+**The cause is where the page works, not how much.** WebKit's scrolling thread waits for the page's rendering update for half a frame at most, and then moves the view itself ([A frame begins late when the page is busy](#a-frame-begins-late-when-the-page-is-busy)). The view stood still more often all the same when the page worked inside that update. The virtualizer drew the rows a scroll brings inside the scroll's event, which is part of that update (`useFlushSync`, on by default). One made wheel over a plain list in the app's window, with work of a set length put inside the update or after it, gave these frames that stood still, in two runs at a load of 9 to 17:
 
 | Work in each frame of a plain list | Inside the update    | After the update    |
 | ---------------------------------- | -------------------- | ------------------- |
@@ -570,7 +570,7 @@ Drawn later, the rows could come too late. On flicks of up to 1,276 px a frame, 
 
 ## A frame begins late when the page is busy
 
-**The later the page begins its frame, the more often the view stands still for a refresh.** WebKit tells the page of a refresh about 7.6 ms before the next one (6.3 to 8.3 ms). Its scrolling thread waits for the page's update, and after about half a refresh it leaves the view where it was. In the owner's trackpad scrolls in ADE 0.27.37 the view stood still at 85 of the 1,873 refreshes of a momentum whose page frame the record names (4.5%, pli_79964018):
+**The later the page begins its frame, the more often the view stands still for a refresh.** WebKit tells the page of a refresh about 7.6 ms before the next one (6.3 to 8.3 ms). At a refresh its scrolling thread waits for the page's update, until half a refresh has passed or the next one is due (`allowableFrameFraction` in `ScrollingTree.cpp`, `waitForRenderingUpdateCompletionOrTimeout` in `RemoteLayerTreeEventDispatcher.mm`, WebKit 7624.2.5.11.4). Then it gives up on the page and asks for the layers to be moved from its own thread. By that source a late page alone does not hold the view, so why the view stands then is not known. In the owner's trackpad scrolls in ADE 0.27.37 the view stood still at 85 of the 1,873 refreshes of a momentum whose page frame the record names (4.5%, pli_79964018):
 
 | The page's last frame began before the refresh by | Stood still |
 | ------------------------------------------------- | ----------- |
@@ -605,7 +605,7 @@ The change and `main` without it, flown in turn with the reports of every agent 
 | Frames that began under 5 ms before the refresh, 4 windows each       | 432 of 2,194 (19.7%) | 346 of 2,187 (15.8%) |
 | Refreshes that stood still, the same windows                          | 74 of 2,194 (3.4%)   | 70 of 2,187 (3.2%)   |
 
-**The change draws less, and no fewer stops were seen.** The stops differ by -0.2 points (95% range by window -2.3 to 2.3), and the late frames by -3.9 (-11.0 to 3.2). The flicks were made, about 1,100 px each, at a load of 24 to 32, in a window of 1920 by 975 points. So the reports are a cost that is gone, not the cause of the stops the owner sees.
+**The change draws less, and no fewer stops were seen under made flicks.** The stops differ by -0.2 points (95% range by window -2.3 to 2.3), and the late frames by -3.9 (-11.0 to 3.2). The flicks were made, about 1,100 px each, at a load of 24 to 32, in a window of 1920 by 975 points. How many reports came during the flicks was not recorded. Whether the reports add to the stops the owner sees is not known: a range that wide tells neither.
 
 What is left:
 
