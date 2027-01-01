@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-31
+Amended by: [ADR-1187](1187-let-a-push-to-main-take-the-pass-of-the-landing-that-made-it.md) (decision 3)
 Amends: [ADR-0725](../continuous-integration/0725-test-what-a-pull-request-affects-guard-main-and-merge-a-release-only-up-to-date.md) (decision 1: a pull request that a landing verifies again runs no dependents)
 Related: `pli_69cd2f65860c5aa5e3718f95`, `pli_11ec38ad8e4ff48ca633b54d`; [ADR-1047](1047-land-passed-pull-requests-together-through-one-verified-landing.md), [ADR-1120](../test-reuse/1120-reuse-the-ade-verdict-of-identical-inputs-and-end-the-run-of-a-closed-pull-request.md)
 

@@ -1,8 +1,10 @@
+import { isSameName } from "@lervo/name-order-contract";
+
 import { type WorkforceEventRecorder, type WorkforceAgent } from "./types.js";
 import { AGENT_ID, fail } from "./workforce-state-validation.js";
 import { validAgentDisplayName, withAgentDisplayIdentity } from "./agent-display-identity.js";
 import { registry } from "./agent-registry.js";
-import { transition } from "./workforce-state-io.js";
+import { changeAgentRegistry } from "./agent-registry-change.js";
 
 export async function changeAgentDisplayName(input: {
   repositoryRoot: string;
@@ -28,13 +30,7 @@ export async function changeAgentDisplayName(input: {
     current.value.agents.some(
       (candidate) =>
         candidate.agentId !== input.agentId &&
-        withAgentDisplayIdentity(candidate).displayName.localeCompare(
-          input.displayName,
-          undefined,
-          {
-            sensitivity: "accent",
-          },
-        ) === 0,
+        isSameName(withAgentDisplayIdentity(candidate).displayName, input.displayName),
     )
   ) {
     fail("agent_state_conflict", "The agent revision, lifecycle, or display name conflicts.");
@@ -49,14 +45,12 @@ export async function changeAgentDisplayName(input: {
   const agents = current.value.agents.map((candidate, candidateIndex) =>
     candidateIndex === index ? agent : candidate,
   );
-  return transition({
-    path: current.path,
-    lockPath: current.lockPath,
+  return changeAgentRegistry({
+    current,
+    agents,
     now,
-    content: `${JSON.stringify({ ...current.value, agents }, null, 2)}\n`,
     result: structuredClone(agent),
-    ...(input.recordEvent === undefined ? {} : { recordEvent: input.recordEvent }),
-    expectedBefore: current.source,
+    recordEvent: input.recordEvent,
     event: {
       type: "agent.identity.changed",
       occurredAt: agent.updatedAt,

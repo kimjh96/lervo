@@ -1,3 +1,5 @@
+import { inOneOrder } from "@lervo/name-order-contract";
+
 import type { DurableKnowledgeUserFileOperation } from "./durable-apply.js";
 import { canonicalJson, sha256, stableId } from "./integrity.js";
 import { INSTRUCTION_ENTRYPOINT_PATH } from "./recorded-entrypoints.js";
@@ -29,7 +31,7 @@ export function planRepositoryLayoutReferenceUpdates(input: {
   const referenceOperations: DurableKnowledgeUserFileOperation[] = [
     ...input.referenceChanges.values(),
   ]
-    .sort((left, right) => left.source.path.localeCompare(right.source.path))
+    .sort((left, right) => inOneOrder(left.source.path, right.source.path))
     .map((change) => ({
       path: change.source.path,
       action: "update",

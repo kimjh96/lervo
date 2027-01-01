@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { lstat, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
@@ -465,34 +465,50 @@ describe("workspace integration candidate orchestration", () => {
     expect(invoked).toBe(false);
   }, 20_000);
 
-  it("rejects candidate bytes changed during verification", async () => {
-    const current = await fixture();
-    const integrationPlan = await plan(current);
-    await applyWorkspaceIntegrationCandidate({
-      plan: integrationPlan,
-      integrationHost: current.integrationHost,
-      now: new Date("2026-08-26T00:00:17Z"),
-    });
-    const artifacts = new MemoryArtifactStore();
-    await expect(
-      verifyWorkspaceIntegrationCandidate({
+  it.each<[string, (integrationPath: string) => Promise<void>]>([
+    ["bytes", (path) => writeFile(resolve(path, "src/tampered.ts"), "tampered\n")],
+    [
+      // The same folder by another name: Git answers as before, and only the file says otherwise.
+      "Git file",
+      async (path) => {
+        const file = resolve(path, ".git");
+        const folder = (await readFile(file, "utf8")).slice("gitdir: ".length).trim();
+        await symlink(folder, `${folder}-alias`);
+        await writeFile(file, `gitdir: ${folder}-alias\n`);
+      },
+    ],
+  ])(
+    "rejects a candidate whose %s changed during verification",
+    async (_what, tamper) => {
+      const current = await fixture();
+      const integrationPlan = await plan(current);
+      await applyWorkspaceIntegrationCandidate({
         plan: integrationPlan,
         integrationHost: current.integrationHost,
-        suites: [integrationSuite],
-        verifier: {
-          verify: async ({ suite, repositoryRevision }) => {
-            const verification = await passingVerification(artifacts, suite, repositoryRevision);
-            await writeFile(resolve(current.integrationPath, "src/tampered.ts"), "tampered\n");
-            return verification;
+        now: new Date("2026-08-26T00:00:17Z"),
+      });
+      const artifacts = new MemoryArtifactStore();
+      await expect(
+        verifyWorkspaceIntegrationCandidate({
+          plan: integrationPlan,
+          integrationHost: current.integrationHost,
+          suites: [integrationSuite],
+          verifier: {
+            verify: async ({ suite, repositoryRevision }) => {
+              const verification = await passingVerification(artifacts, suite, repositoryRevision);
+              await tamper(current.integrationPath);
+              return verification;
+            },
           },
-        },
-        artifactStore: artifacts,
-        append: () => undefined,
-        now: () => new Date("2026-08-26T00:00:20Z"),
-      }),
-    ).rejects.toMatchObject({ code: "host_effect_uncertain" });
-    expect(await git(current.root, "rev-parse", targetRef)).toBe(current.targetBeforeCommit);
-  }, 20_000);
+          artifactStore: artifacts,
+          append: () => undefined,
+          now: () => new Date("2026-08-26T00:00:20Z"),
+        }),
+      ).rejects.toMatchObject({ code: "host_effect_uncertain" });
+      expect(await git(current.root, "rev-parse", targetRef)).toBe(current.targetBeforeCommit);
+    },
+    20_000,
+  );
 
   it("records exact integration success and projects every source as integrated", async () => {
     const current = await fixture({ targetAdvance: true });

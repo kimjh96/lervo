@@ -26,7 +26,7 @@ export async function endAlone({ github, member, landing, openedAt, reason, valu
 
 /** Why the closed landing `number` failed, read from GitHub again, as its head's status says it. */
 async function endOf({ github, number, pullRequest, now }) {
-  const run = await github.newestRun(pullRequest.head.sha);
+  const run = await github.newestCheck(pullRequest.head.sha);
   const checks = await github.requiredChecks(number);
   const verdict = landingVerdict({ run, checks, openedAt: pullRequest.created_at, now });
   if (verdict.state === "ended") return verdict;

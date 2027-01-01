@@ -12,13 +12,14 @@
     }
   },
   "scripts": {
-    "build": "tsc --project tsconfig.json && node ../../scripts/distribution/mark-build-output.mjs ."
+    "build": "node ../../scripts/distribution/compile.mjs --project tsconfig.json && node ../../scripts/distribution/mark-build-output.mjs ."
   },
   "dependencies": {
     "@lervo/context-coverage": "workspace:*",
     "@lervo/event-contract": "workspace:*",
     "@lervo/execution-contract": "workspace:*",
     "@lervo/execution-observability": "workspace:*",
+    "@lervo/name-order-contract": "workspace:*",
     "@lervo/schemas": "workspace:*",
     "@lervo/storage-contract": "workspace:*"
   }

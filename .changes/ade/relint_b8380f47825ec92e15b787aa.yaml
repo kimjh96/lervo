@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_b8380f47825ec92e15b787aa"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "When the names of the agents in a conversation come only after it already shows, their lines now open smoothly instead of moving the messages you read all at once."

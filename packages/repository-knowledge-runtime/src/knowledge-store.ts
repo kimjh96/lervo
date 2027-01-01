@@ -288,7 +288,13 @@ function decisionEvents(
         // A version and the events it carries are one write: neither is recorded without the other.
         ...(input.withVersion?.(decision.version) ?? []).map((event) => {
           const payload = { ...event.payload, occurredAt };
-          return draft(storage, event.type, payload, event.identity ?? payload);
+          return draft(
+            storage,
+            event.type,
+            payload,
+            event.identity ?? payload,
+            event.schemaVersion,
+          );
         }),
       ];
     case "rejected":

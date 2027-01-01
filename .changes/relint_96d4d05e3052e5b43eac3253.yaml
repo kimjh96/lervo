@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_96d4d05e3052e5b43eac3253"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Name the first run's result when a verification suite is cancelled before its second run."

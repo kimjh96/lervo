@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-30
 Amends: [ADR-0881](0881-give-owner-turn-work-its-own-provider-call.md) (the owner-turn work of a turn no longer shares one call), [ADR-0733](../../store/0733-place-a-new-owner-rule-outside-the-foreground-share.md), [ADR-0745](../../store/turn-judgment/0745-judge-unchecked-turns-while-turns-run.md), [ADR-0769](../../store/0769-place-an-owner-rules-enforcement-outside-the-foreground-share.md), and [ADR-0787](0787-assess-owner-turns-outside-the-foreground-share.md) (no owner-turn call needs a place outside that shared call, because there is none)
+Amended by: [ADR-1144](../../repository/canonicalization/patterns/1144-learn-no-skills-from-practice.md) (practice learning is gone, so it shares no call)
 Related: [ADR-1068](../../documents/capture/1068-review-the-rules-in-force-and-end-what-is-over.md) (the rule review and its four calls), [ADR-1129](1129-begin-a-turn-with-the-step-that-has-waited-longest.md) (each part is a step with a wait), [ADR-0978](0978-let-convergence-finish-one-batch-in-a-turn.md) (the slot, not the provider, is what runs out), `pli_e9825446`
 
 ## Context

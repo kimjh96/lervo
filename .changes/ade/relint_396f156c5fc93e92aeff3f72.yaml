@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_396f156c5fc93e92aeff3f72"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "After a session host started again and found messages it had not kept, the lines a reader had opened and the answer chosen for a question stay as they were."

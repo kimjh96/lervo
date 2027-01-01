@@ -1,6 +1,7 @@
 import { readdir, rm } from "node:fs/promises";
 import { posix, resolve } from "node:path";
 
+import { inOneOrder } from "@lervo/name-order-contract";
 import {
   documentFreshnessCandidateIdPattern,
   type DocumentFreshnessCandidateV1,
@@ -244,8 +245,8 @@ export async function listFreshnessCandidates(
   }
   return candidates.sort((left, right) =>
     left.updatedAt === right.updatedAt
-      ? left.candidateId.localeCompare(right.candidateId)
-      : right.updatedAt.localeCompare(left.updatedAt),
+      ? inOneOrder(left.candidateId, right.candidateId)
+      : inOneOrder(right.updatedAt, left.updatedAt),
   );
 }
 
@@ -337,7 +338,7 @@ export async function pruneFreshnessState(root: string, now: Date): Promise<void
     else kept += 1;
   }
   const holds = (await listFreshnessHolds(root, "set_aside")).sort((left, right) =>
-    right.until.localeCompare(left.until),
+    inOneOrder(right.until, left.until),
   );
   for (const [index, hold] of holds.entries())
     if (Date.parse(hold.until) <= now.getTime() || index >= MAXIMUM_HOLDS)

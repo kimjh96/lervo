@@ -202,13 +202,6 @@ export async function planKnowledgeStoreViewHarvest(input: {
     aliases: await readKnowledgeAliases(storage),
     existing,
     baseProposals: new Map(Object.entries(registration.baseProposals)),
-    superseded: (path: string, baseHash: string | null) =>
-      [...existing.values()].filter(
-        (proposal) =>
-          proposal.path === path &&
-          proposal.checkoutDigest === checkout &&
-          proposal.baseHash !== baseHash,
-      ),
     stored: (itemId: string) => ledger.items.has(itemId),
     freshnessApplied: await freshnessApplied(location.viewRoot),
     storage,

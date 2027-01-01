@@ -46,7 +46,10 @@ import { startWorkspaceFromInstruction as startWorkspace } from "../src/workspac
 import { joinWorkspaceRoom as joinRoom } from "../src/workspace-room.js";
 import { ensureHostTerminalLauncher, hostTerminalLauncherPath } from "../src/terminal-runtime.js";
 import { hostedSessionSettingsOutdated } from "../src/hosted-session-adapters.js";
-import { hostedSessionSettingsDirectory } from "../src/hosted-session-settings.js";
+import {
+  hostedSessionSettingsDirectory,
+  settingsFileDigest,
+} from "../src/hosted-session-settings.js";
 import { openWorkspace } from "../src/workspace-open-service.js";
 import { worktreeOfRecord } from "../src/workspace-worktree.js";
 import { providerRan } from "./provider-ran-fixture.js";
@@ -55,11 +58,21 @@ import {
   readForeignWorktrees,
 } from "../src/workspace-worktree-attention.js";
 
+// The sessions whose providers run, by the process table a test decides. The host's own table would
+// make a test wait on `ps`, which a busy machine can hold past its time limit (pli_bb93919f).
+const host = vi.hoisted(() => ({ running: [] as string[] }));
+vi.mock("../src/host-process-observation.js", async (original) => ({
+  ...(await original<typeof import("../src/host-process-observation.js")>()),
+  readHostProcessTable: async () =>
+    [`${process.pid} vitest`, ...host.running.map((id) => `1 provider ${id}`)].join("\n"),
+}));
+
 const execute = promisify(execFile);
 const roots: string[] = [];
 
 afterEach(async () => {
   vi.unstubAllEnvs();
+  host.running = [];
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
@@ -281,6 +294,36 @@ describe("room.join when another session host claims one of the agent's sessions
   });
 });
 
+/**
+ * Makes `sessionId` one whose provider started from a settings file without one of today's handlers.
+ * `earlier` is what its record says of that file, and `planned` what a launch now would have it say.
+ */
+async function startedEarlier(workspaceId: string, agentId: string, sessionId: string) {
+  const recorded = async () => {
+    const records = await agentSessionRecords(hostedLaunchRecordsPath(), workspaceId, agentId);
+    return records.find((record) => record.sessionId === sessionId)!;
+  };
+  const path = resolve(hostedSessionSettingsDirectory(), `${sessionId}.json`);
+  const onDisk = async () => settingsFileDigest({ content: await readFile(path, "utf8") });
+  const { hooks, ...rest } = JSON.parse(await readFile(path, "utf8")) as { hooks: object };
+  const { PostToolBatch: _batch, ...others } = hooks as Record<string, unknown>;
+  await writeFile(path, JSON.stringify({ ...rest, hooks: others }));
+  const first = await recorded();
+  const handlers = first.terminalHooks!.handlers!.filter(
+    (handler) => !handler.startsWith("PostToolBatch"),
+  );
+  const earlier = {
+    settingsDigest: await onDisk(),
+    terminalHooks: { ...first.terminalHooks!, handlers },
+  };
+  await recordHostedLaunch(hostedLaunchRecordsPath(), { ...first, ...earlier });
+  const planned = async () => ({
+    settingsDigest: await onDisk(),
+    terminalHooks: first.terminalHooks,
+  });
+  return { recorded, earlier, planned };
+}
+
 describe("room.join for a session that runs on outdated settings (ADR-1076)", () => {
   it("keeps the file it started from until a join renews it, which resumes it past the bound", async () => {
     const { workspaceId, agentId, working } = await twoSessions();
@@ -325,6 +368,34 @@ describe("room.join for a session that runs on outdated settings (ADR-1076)", ()
       await expect(joinRoom(refused)).rejects.toMatchObject({ code: "room_resume_unavailable" });
     // A session without a file started from no settings.
     expect(await hostedSessionSettingsOutdated("claude", IDLE)).toBe(false);
+  });
+
+  it("keeps in its record what it started from until a join renews it", async () => {
+    const { workspaceId, agentId, working } = await twoSessions();
+    const { recorded, earlier, planned } = await startedEarlier(workspaceId, agentId, working);
+
+    // A join that only names the running session, whose provider goes on with the file it has.
+    const names = { workspaceId, agentId, runningSessionIds: [working], carriesContinues: true };
+    await joinRoom({ ...names, instruction: "And on a 429 without the header?" });
+    expect(await recorded()).toMatchObject(earlier);
+
+    await joinRoom({ ...names, renewsSessionId: working });
+    expect(await recorded()).toMatchObject(await planned());
+  });
+
+  it("keeps it when the conversation is opened, until its process has ended", async () => {
+    const { workspaceId } = await twoSessions();
+    const [lead] = await roomSessionRecords(hostedLaunchRecordsPath(), workspaceId);
+    const { sessionId, agentId } = lead!;
+    const { recorded, earlier, planned } = await startedEarlier(workspaceId, agentId!, sessionId);
+
+    host.running = [sessionId];
+    expect((await openWorkspace(workspaceId)).sessionId).toBe(sessionId);
+    expect(await recorded()).toMatchObject(earlier);
+
+    host.running = [];
+    await openWorkspace(workspaceId);
+    expect(await recorded()).toMatchObject(await planned());
   });
 
   it("renews one that started before a release added a hook handler (ADR-1099)", async () => {

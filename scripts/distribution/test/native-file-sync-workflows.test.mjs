@@ -63,7 +63,10 @@ it("uses the same native transfer for all packed platforms and attestation", asy
     `\${{ needs.route.outputs.runner || '${darwinToolchainPin.runner}' }}`,
   );
   expect(preparation.jobs.reconcile.needs).toBe("route");
-  expect(preparation.jobs.reconcile.if).toBe(`!cancelled() && ${preparation.jobs.route.if}`);
+  // A run that follows a main check needs the source the route job read from it (ADR-1192).
+  expect(preparation.jobs.reconcile.if).toBe(
+    `!cancelled() && (inputs.run_id == '' || needs.route.outputs.source != '') && ${preparation.jobs.route.if}`,
+  );
   const intent = preparation.jobs.route.steps.find((step) => step.id === "intent").run;
   expect(intent).toContain("compgen -G '.changes/*.yaml'");
   const route = preparation.jobs.route.steps.at(-1).run;

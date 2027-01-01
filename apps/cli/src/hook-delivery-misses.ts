@@ -5,6 +5,7 @@
 import { resolve } from "node:path";
 
 import { messageText } from "@lervo/message-catalog";
+import { inOneOrder } from "@lervo/name-order-contract";
 import { readPrivateJsonFile, writePrivateJsonFile } from "@lervo/repository-knowledge-runtime";
 
 import {
@@ -106,7 +107,7 @@ function counted(
       before === undefined ? one : { ...before, at, count: before.count + 1 },
     );
   }
-  return [...entries.values()].sort((left, right) => left.at.localeCompare(right.at));
+  return [...entries.values()].sort((left, right) => inOneOrder(left.at, right.at));
 }
 
 /**

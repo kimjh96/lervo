@@ -5,6 +5,7 @@ import { Button, InlineAlert, Presence } from "@lervo/ui";
 import { failureCode } from "../../../../ports";
 import type { ChoiceQuestion } from "../../model/question-fates";
 import { answerOf, answersOf, type Draft, EMPTY_PICK } from "../../model/questions";
+import { rowOf } from "../../model/row-names";
 import styles from "./QuestionCardBody.module.css";
 import { useArmed, useStepFocus } from "../question-card-focus";
 import { AskedAgo } from "../AskedAgo";
@@ -24,7 +25,7 @@ export interface QuestionCardProps {
   replyWriting: boolean;
   onDraft: (draft: Draft) => void;
   onShow: (itemId: string) => void;
-  onSent: (itemId: string) => void;
+  onSent: (question: ChoiceQuestion) => void;
 }
 
 /**
@@ -37,15 +38,15 @@ export function QuestionCardBody(props: QuestionCardProps) {
   const { question, draft } = props;
   const answer = useAnswerQuestion();
   const [sending, setSending] = useState(false);
-  const [failure, setFailure] = useState<{ itemId: string; code: string } | null>(null);
+  const [failure, setFailure] = useState<{ row: string; code: string } | null>(null);
   const { questions } = question.choices;
   const last = draft.step === questions.length - 1;
   const current = questions[draft.step];
   const answered =
     current !== undefined && answerOf(current, draft.picks.get(draft.step) ?? EMPTY_PICK) !== null;
   const complete = answersOf(question.choices, draft) !== null;
-  const shownFailure = failure?.itemId === question.itemId ? failure.code : null;
-  const armed = useArmed(`${question.itemId}:${draft.step}`);
+  const shownFailure = failure?.row === rowOf(question) ? failure.code : null;
+  const armed = useArmed(`${rowOf(question)}:${draft.step}`);
   const body = useRef<HTMLDivElement>(null);
   const keepFocus = useStepFocus(body, draft.step);
   const busy = sending || props.sent;
@@ -56,9 +57,9 @@ export function QuestionCardBody(props: QuestionCardProps) {
     setFailure(null);
     try {
       await answer(question.itemId, question.choices.requestId, answers);
-      props.onSent(question.itemId);
+      props.onSent(question);
     } catch (error) {
-      setFailure({ itemId: question.itemId, code: failureCode(error) });
+      setFailure({ row: rowOf(question), code: failureCode(error) });
     } finally {
       setSending(false);
     }
@@ -78,7 +79,7 @@ export function QuestionCardBody(props: QuestionCardProps) {
         >
           {props.waiting.map((each) => (
             <AskerTab
-              key={each.itemId}
+              key={rowOf(each)}
               question={each}
               current={each.itemId === question.itemId}
               onShow={() => props.onShow(each.itemId)}

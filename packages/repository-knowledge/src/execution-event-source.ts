@@ -1,3 +1,4 @@
+import { inOneOrder } from "@lervo/name-order-contract";
 import type { EventStore } from "@lervo/storage-contract";
 
 import { collectRecentExecutionEventSources } from "./recent-execution-event-source.js";
@@ -17,5 +18,5 @@ export function collectExecutionEventSources(input: {
   return collectRecentExecutionEventSources({
     events: input.events,
     maximumEvents: EXECUTION_EVENT_SOURCE_MAX_EVENTS,
-  }).sort((left, right) => left.path.localeCompare(right.path));
+  }).sort((left, right) => inOneOrder(left.path, right.path));
 }

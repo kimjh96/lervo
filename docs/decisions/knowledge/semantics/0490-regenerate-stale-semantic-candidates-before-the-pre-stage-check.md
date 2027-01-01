@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-10-07
 Amends: [ADR-0486](0486-regenerate-stale-semantic-candidates-and-reuse-repository-observation.md)
+Amended by: [ADR-1186](normalization/1186-send-the-normalization-review-only-the-source-and-the-rewrite.md) (only a canonical review is prepared again)
 
 ## Context
 

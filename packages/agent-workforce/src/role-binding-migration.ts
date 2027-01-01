@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 
+import { inOneOrder } from "@lervo/name-order-contract";
 import { resolveRoleContract } from "@lervo/roles";
 import { inspectRepositoryCoordinationHome } from "@lervo/project-storage";
 
@@ -9,6 +10,7 @@ import { agentMigrationOf, type AgentMigration } from "./role-binding-agent-migr
 import { archivalAwareRole, listRawAssignmentStates } from "./assignment-state.js";
 import type { WorkforceAgent, WorkforceAssignment, WorkforceEventRecorder } from "./types.js";
 import { fail, stableJson } from "./workforce-state-validation.js";
+import { changeAgentRegistry } from "./agent-registry-change.js";
 import { transition } from "./workforce-state-io.js";
 
 export interface WorkforceRoleBindingMigrationPlan {
@@ -166,7 +168,7 @@ async function createInternalPlan(repositoryRoot: string): Promise<InternalPlan>
   }
 
   const repositoryRoleRefreshes = [...repositoryRoleContracts.values()]
-    .sort((left, right) => left.roleId.localeCompare(right.roleId))
+    .sort((left, right) => inOneOrder(left.roleId, right.roleId))
     .map((contract) => ({
       roleId: contract.roleId,
       roleVersion: contract.version,
@@ -311,12 +313,10 @@ export async function applyWorkforceRoleBindingMigration(input: {
     const agents = current.value.agents.map((candidate, candidateIndex) =>
       candidateIndex === index ? agent : candidate,
     );
-    await transition({
-      path: current.path,
-      lockPath: current.lockPath,
+    await changeAgentRegistry({
+      current,
+      agents,
       now,
-      content: `${JSON.stringify({ ...current.value, agents }, null, 2)}\n`,
-      expectedBefore: current.source,
       result: undefined,
       recordEvent: input.recordEvent,
       event: {

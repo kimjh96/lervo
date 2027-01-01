@@ -9,6 +9,7 @@ import {
   SESSION_START_EVENT,
   SESSION_START_SOURCES,
   settingsHandlers,
+  type SettingsHandler,
 } from "./terminal-integration-provider.js";
 import { runsTerminalHook, terminalHookCommand } from "./terminal-hook-commands.js";
 import { parse } from "jsonc-parser";
@@ -50,13 +51,13 @@ const sourcesOf = (event: string, matcher: unknown): readonly string[] =>
   event === SESSION_START_EVENT ? selectedSources(matcher) : [event];
 
 /**
- * The sources of `event` for which `settings` run the handler `option`, whatever its other matcher. A
+ * The sources of `event` for which `handlers` run the handler `option`, whatever its other matcher. A
  * handler counts when it runs `lervo terminal hook`, or the repository's launcher while `launcher`
  * says it is present, as for the base handler (`missingTerminalHookEvents`).
  */
 function coveredSources(
   provider: TerminalIntegrationProvider,
-  settings: readonly string[],
+  handlers: readonly SettingsHandler[],
   launcher: boolean,
   event: string,
   option: string,
@@ -64,8 +65,7 @@ function coveredSources(
   const runs = (command: string) =>
     runsTerminalHook(command, provider, launcher) && handlerOption(command) === option;
   return new Set(
-    settings
-      .flatMap(settingsHandlers)
+    handlers
       .filter((handler) => handler.event === event && handler.commands.some(runs))
       .flatMap((handler) => sourcesOf(event, handler.matcher)),
   );
@@ -78,7 +78,8 @@ export function terminalHandlerCovered(
   launcher: boolean,
   handler: { readonly event: string; readonly option: string; readonly source?: string },
 ): boolean {
-  return coveredSources(provider, settings, launcher, handler.event, handler.option).has(
+  const handlers = settings.flatMap(settingsHandlers);
+  return coveredSources(provider, handlers, launcher, handler.event, handler.option).has(
     handler.source ?? handler.event,
   );
 }
@@ -122,8 +123,11 @@ export function missingTerminalHandlers(
   launcher: boolean,
   command: string,
 ): AddedTerminalHandler[] {
+  // Read once: read again for each handler, it took most of the time of the judgment whether a session
+  // runs on outdated settings (pli_3a2a11e2).
+  const running = settings.flatMap(settingsHandlers);
   return installedHandlers(provider).flatMap((handler) => {
-    const covered = coveredSources(provider, settings, launcher, handler.event, handler.option);
+    const covered = coveredSources(provider, running, launcher, handler.event, handler.option);
     const wanted = sourcesOf(handler.event, handler.matcher);
     const left = wanted.filter((source) => !covered.has(source));
     if (left.length === 0) return [];

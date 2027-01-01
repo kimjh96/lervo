@@ -83,19 +83,25 @@ function evidenceGivenUp(
   return recovery !== undefined && evidenceRecoveryExhausted(recovery);
 }
 
+interface DocumentFreshnessCycleInput {
+  context: FreshnessGenerationContext;
+  /** Preparation cannot commit inside a convergence batch. */
+  effects?: "prepare" | "apply";
+  maximumCandidates?: number;
+  /** What this cycle shares with the others of its turn; a cycle that names none stands alone. */
+  turn?: ReservedFreshnessTurn;
+}
+
 /**
  * The ADR-0463 freshness stage of the knowledge resident. It runs only when its fence changed or a
  * backoff elapsed, admits findings by priority and budget, generates and verifies candidates
  * through the governed provider path, and applies what the independent cross-check agreed. What
  * Lervo cannot resolve it holds as its own debt with backoff (ADR-0561); nothing waits for the owner.
  */
-export async function runDocumentFreshnessCycle(input: {
-  context: FreshnessGenerationContext;
-  /** Preparation cannot commit inside a convergence batch. */
-  effects?: "prepare" | "apply";
-  maximumCandidates?: number;
-}): Promise<DocumentFreshnessCycleResult> {
-  const { context } = input;
+export async function runDocumentFreshnessCycle(
+  input: DocumentFreshnessCycleInput,
+): Promise<DocumentFreshnessCycleResult> {
+  const { context, turn = reservedFreshnessTurn() } = input;
   const storage = context.storage;
   const root = storage.paths.repositoryRoot;
   const policy = documentFreshnessPolicy(await loadRepositoryKnowledgePolicy(root));
@@ -168,7 +174,7 @@ export async function runDocumentFreshnessCycle(input: {
   candidates = await stageCandidates(root);
   state.evidenceRecovery = await standingEvidenceRecovery(root, state.evidenceRecovery);
   const { givenUp, passed } = givenUpFreshnessQuestions(state, policy);
-  const open = await openFreshnessFindings({ context, now, givenUp, candidates });
+  const open = await openFreshnessFindings({ context, now, givenUp, candidates, turn });
   if (open === undefined) return { status: "unavailable" };
   const { observation } = open;
   const ownershipOf = await documentFreshnessOwnershipResolver(root);
@@ -197,7 +203,9 @@ export async function runDocumentFreshnessCycle(input: {
       state,
       now,
     );
-  const admission = admit(ordered.filter((entry) => !evidenceGivenUp(entry, state, policy)));
+  const admission = admit(
+    turn.untaken(ordered).filter((entry) => !evidenceGivenUp(entry, state, policy)),
+  );
   const narrower = narrowerFreshnessQuestions({
     ...{ observation, policy, now: context.now, signal: context.signal },
     prioritize: async (finding) => {
@@ -223,6 +231,7 @@ export async function runDocumentFreshnessCycle(input: {
     }),
   );
   const { candidateCount, deferred, recovery, standbyTaken } = findingWork;
+  turn.ended(findingWork.taken, admission.standby.length > standbyTaken);
   const admittedCount = admission.admitted.length + standbyTaken;
   const verifiedCount = findingWork.verifiedCount + crossChecks.verifiedCount;
   const appliedCount = findingWork.appliedCount + crossChecks.appliedCount;
@@ -309,6 +318,7 @@ import { freshnessRecoveryKey, processFreshnessFindings } from "./freshness-find
 import { givenUpFreshnessQuestions } from "./freshness-given-up-questions.js";
 import { recordCycleOutcome } from "./freshness-cycle-outcome.js";
 import { narrowerFreshnessQuestions } from "./freshness-narrower-question.js";
+import { reservedFreshnessTurn, type ReservedFreshnessTurn } from "./freshness-reserved-turn.js";
 import { freshnessTurnsSoFar } from "./freshness-turns.js";
 import { freshnessReviewDue } from "./freshness-request-pages.js";
 import { reviewDueAmong, reviewPendingAssessment } from "./freshness-pending-review.js";

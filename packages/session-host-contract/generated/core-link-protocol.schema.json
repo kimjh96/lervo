@@ -1987,6 +1987,9 @@
           "items": {
             "$ref": "#/$defs/SessionWait"
           }
+        },
+        "waitsUnread": {
+          "const": true
         }
       }
     },

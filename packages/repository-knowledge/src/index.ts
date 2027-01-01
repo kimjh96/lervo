@@ -238,6 +238,7 @@ export * from "./knowledge-build-state.js";
 export * from "./lint-query.js";
 export { withKeptGitHistory } from "./lint-git-history.js";
 export { recordedJudgmentsDigest } from "./recorded-judgments.js";
+export { generatedKnowledgeDigest } from "./generated-knowledge-stamps.js";
 export { unrevisedScanInputsDigest } from "./unrevised-scan-inputs.js";
 export type { LintPreparationCache } from "./lint-scan.js";
 export {
@@ -354,6 +355,7 @@ export {
   type ReverseHeaderDeclaration,
   type ReverseHeaderPlan,
 } from "./document-reverse-headers.js";
+export { headerRelationsHeld } from "./document-header-links.js";
 export * from "./decision-comparison-contract.js";
 export { DECISION_COMPARISON_STATE_PATH } from "./decision-comparison-database.js";
 export * from "./decision-comparison-notice.js";
@@ -621,6 +623,7 @@ export { wentUp } from "./work-record-asker.js";
 export * from "./work-record-moves.js";
 export * from "./work-record-drop.js";
 export * from "./work-record-names.js";
+export { approvedAsOtherWork } from "./work-record-other-work.js";
 export { originUnknown } from "./work-record-origin.js";
 export * from "./work-record-next.js";
 export * from "./work-record-pushed.js";

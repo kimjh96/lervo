@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_339c63c09ca49095377b727b"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Build Lervo with the native compiler of TypeScript 7; the shipped JavaScript has the same bytes as before."

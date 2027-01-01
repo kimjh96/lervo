@@ -5,6 +5,7 @@
 import { mkdir, readdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
+import { inOneOrder } from "@lervo/name-order-contract";
 import type { ProjectStorage } from "@lervo/project-storage";
 import { applyDurableKnowledgeOperations, sha256 } from "@lervo/repository-knowledge";
 import { loadVerificationSuite } from "@lervo/verification";
@@ -63,7 +64,7 @@ export function selectRepositoryDefaultSuite(names: readonly string[]): string |
     .filter((entry): entry is { name: string; version: string } => entry.version !== undefined)
     .sort(
       (left, right) =>
-        right.version.length - left.version.length || right.version.localeCompare(left.version),
+        right.version.length - left.version.length || inOneOrder(right.version, left.version),
     );
   if (versioned[0] !== undefined) return versioned[0].name;
   if (names.includes("repository.default")) return "repository.default";

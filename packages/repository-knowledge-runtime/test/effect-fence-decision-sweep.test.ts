@@ -14,6 +14,10 @@ vi.mock("../src/failure.js", async (load) =>
   ),
 );
 
+// At its own interval only a call that load makes long polls, so the sites a run sees would follow
+// the host. At this one every call polls.
+vi.mock("../src/provider-call-poll.js", () => ({ PROVIDER_CALL_POLL_MILLISECONDS: 20 }));
+
 const fixtures: Awaited<ReturnType<typeof fixture>>[] = [];
 afterEach(async () => {
   for (const f of fixtures.splice(0)) {

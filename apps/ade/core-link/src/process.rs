@@ -10,9 +10,10 @@ use std::time::Instant;
 use lervo_session_core::ports::CoreErrors;
 use lervo_session_protocol::core_link::{CoreLinkCodec, CoreLinkResponse};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::process::{ChildStderr, Command};
+use tokio::process::ChildStderr;
 use tokio::sync::{mpsc, oneshot};
 
+use crate::band;
 use crate::calls::Unasked;
 use crate::events;
 use crate::exit::{self, Ended, Watched};
@@ -62,7 +63,7 @@ impl Process {
         unasked: Unasked,
     ) -> std::io::Result<Self> {
         let errors = sinks.errors();
-        let mut child = Command::new(program)
+        let mut child = band::command(program)
             .args(arguments)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

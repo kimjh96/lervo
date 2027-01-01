@@ -4,11 +4,35 @@ import type { ConversationItem } from "@lervo/session-host-contract";
 import type { OutgoingReply } from "./outgoing-reply";
 import type { RoomView } from "./room";
 import { rowOf } from "./row-names";
+import { type SessionRead, timelineSpan } from "./timeline-span";
 
 /** How far before the press a reply's copy may be stamped, by the core's clock. */
 const SKEW_MS = 1_000;
 
 type UserMessage = Extract<ConversationItem, { kind: "user_message" }>;
+
+/**
+ * The replies that are history before their copy was seen, as when the person left the conversation
+ * as they sent one and came back much later. An agent that has a reply holds its copy, so where the
+ * time the conversation shows (`timelineSpan`) starts after the agent had it, the copy stands above
+ * that. The press says less: a reply can reach its agent long after. No row at the end stands for
+ * such a reply, and its copy keeps the place of its time when a page brings it. Reading earlier pages
+ * moves that start back, so this is asked anew each time and never stored: a reply once let go of as
+ * history stayed away when the time around it showed and its agent's session was not read yet.
+ */
+export function passedReplies(
+  replies: readonly OutgoingReply[],
+  sessions: readonly SessionRead[],
+): readonly OutgoingReply[] {
+  const { from } = timelineSpan(sessions);
+  return replies.filter(
+    ({ landed, stage, reachedAtMs }) =>
+      !landed &&
+      reachedAtMs !== null &&
+      (stage === "sent" || stage === "partly") &&
+      from > reachedAtMs,
+  );
+}
 
 /**
  * The session's copy of each reply that has one among `items`, by item ID, to the reply's key. The

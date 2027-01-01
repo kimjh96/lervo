@@ -1,3 +1,4 @@
+import { inOneOrder } from "@lervo/name-order-contract";
 import { repositoryPathWithinScope } from "@lervo/work-controller";
 import { isAbsolute } from "node:path";
 
@@ -369,7 +370,7 @@ export function orderWorkspaceIntegrations(
         (left, right) =>
           right.priority - left.priority ||
           Date.parse(left.sealedAt) - Date.parse(right.sealedAt) ||
-          left.workspaceId.localeCompare(right.workspaceId),
+          inOneOrder(left.workspaceId, right.workspaceId),
       );
     if (ready.length === 0)
       fail("workspace_dependency_blocked", "Integration dependencies are missing or cyclic.");
