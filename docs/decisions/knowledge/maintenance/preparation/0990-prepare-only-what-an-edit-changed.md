@@ -5,7 +5,7 @@ Decision date: 2026-12-26
 Amends: [ADR-0838](0838-keep-a-stopped-querys-file-readings-and-extractions.md), [ADR-0837](0837-reuse-a-querys-prepared-corpus-while-what-it-read-holds.md), [ADR-0839](0839-keep-a-querys-concept-and-publication-reads-across-edits.md)
 Amends: [ADR-0842](0842-keep-only-unit-identities-in-a-querys-source-unit-cache.md) (what impact analysis takes)
 Amends: [ADR-0831](0831-store-query-preparation-caches-as-keyed-shards.md) (a stopped preparation kept the readings it finished)
-Amended by: [ADR-1042](1042-make-a-snapshot-id-from-one-hash-per-group-of-sources.md) (the kept index is held by group, and an edit hashes only its own groups), [ADR-1163](1163-follow-the-changes-of-a-kept-scan-in-an-inspection.md) (an inspection follows a kept scan too)
+Amended by: [ADR-1042](1042-make-a-snapshot-id-from-one-hash-per-group-of-sources.md) (the kept index is held by group, and an edit hashes only its own groups), [ADR-1163](1163-follow-the-changes-of-a-kept-scan-in-an-inspection.md) (an inspection follows a kept scan too), [ADR-1185](following/1185-follow-the-files-that-came-and-went-in-a-query.md) (files that came, went, or were renamed are patched too)
 Related: [ADR-0829](0829-reuse-an-unchanged-files-reading-across-query-processes.md), [ADR-0842](0842-keep-only-unit-identities-in-a-querys-source-unit-cache.md), [ADR-0988](0988-search-a-stored-inverted-index.md)
 
 ## Context
@@ -39,13 +39,13 @@ Full preparation and the patch share the code that reads a walked file (`package
 
 ### When the patch cannot be exact, the repository is scanned in full
 
-This is so when a file was added, removed, or renamed; when an edited file was or becomes anything other than ordinary included text; when it changed between its stat and its read; when the text no longer fits the budget; when the earlier scan released a source's text for the budget; and when no revision can be observed. A coded failure while patching also leads to the full scan, which meets the same failure and reports it.
+This is so when a path that came is one that decides more than its own source, as [ADR-1185](following/1185-follow-the-files-that-came-and-went-in-a-query.md) names them; when an edited file was or becomes anything other than ordinary included text; when it changed between its stat and its read; when the text no longer fits the budget; when the earlier scan released a source's text for the budget; and when no revision can be observed. A coded failure while patching also leads to the full scan, which meets the same failure and reports it.
 
 ### A stopped patch keeps the files it finished
 
 The number of edited files does not decide between a patch and a scan. Until 2026-12-27 a patch kept nothing it read when a deadline passed, so more than 100 edited files led to a full scan, whose cost follows the repository.
 
-A patch now finishes one file before it starts the next: it checks the deadline, reads the file, checks it, extracts its units, and records the result. `packages/repository-knowledge/src/stopped-patch-readings.ts` owns these records. `packages/repository-knowledge/src/query.ts` stores them as the `patch-readings` cache when the preparation is stopped, also when a stage after the reads is stopped. The next patch takes a finished file from there and reads only the others, so a query that is stopped again and again still moves forward, as [ADR-0838](0838-keep-a-stopped-querys-file-readings-and-extractions.md) decided for scans.
+A patch now finishes one file before it starts the next: it checks the deadline, reads the file, checks it, extracts its units, and records the result. `packages/repository-knowledge/src/stopped-patch-readings.ts` owns these records. `packages/repository-knowledge/src/query.ts` stores them as the `patch-readings` cache when the preparation stops, at a deadline or with a failure, also in a stage after the reads. The next patch takes a finished file from there and reads only the others, so a query that is stopped again and again still moves forward, as [ADR-0838](0838-keep-a-stopped-querys-file-readings-and-extractions.md) decided for scans.
 
 A record is keyed by the file's path and stamp and holds its byte count, its content hash, its source id, and its units' identities. It holds no text. It is used only by the same build, under the same scan inputs, for the same stamp. A file edited less than two seconds before its stat is not recorded, because its stamp does not vouch for its bytes. One entry that does not read drops them all. The records are removed once a corpus is stored.
 
@@ -68,7 +68,6 @@ Other loops were made shorter on 2026-12-27 without changing what they decide or
 
 ## Limits
 
-- Adding, removing, or renaming a file costs a full scan.
 - An edited publication is judged from its bytes, which `patch-readings` does not hold, so each attempt reads it again.
 - One edited file that the kept scan left out, such as one whose name suggests a secret, leads to a full scan however many ordinary files were edited beside it. The patch looks for such a file, and for every other reason it can know without a read, before it reads any file.
 - A file that turns out not to be text, or that changed after its stat, is found only when it is read. The patch has then spent the reads before it, and the full scan follows.

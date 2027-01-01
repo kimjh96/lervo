@@ -37,6 +37,7 @@ async function receipts(plan, event = {}) {
       GITHUB_RUN_ID: "7",
       GITHUB_OUTPUT: output,
       GITHUB_EVENT_NAME: "pull_request",
+      GITHUB_REF: "refs/pull/1/merge",
       GITHUB_HEAD_REF: "haru/some-fix",
       ...event,
     },
@@ -57,7 +58,12 @@ it("writes none for a run whose ADE jobs passed by naming an earlier run", async
 
 it("leaves the pass of a landing, and of the whole suite on main, for later pushes", async () => {
   const reused = { reuseAde: "5", tree: "f".repeat(40) };
-  expect(await receipts(reused, { GITHUB_HEAD_REF: "landing/12-abc" })).toEqual(["landing.json"]);
+  const landing = {
+    GITHUB_EVENT_NAME: "workflow_dispatch",
+    GITHUB_REF: "refs/heads/landing/12-abc",
+    GITHUB_HEAD_REF: "",
+  };
+  expect(await receipts(reused, landing)).toEqual(["landing.json"]);
   expect(outputs).toBe("landing=true\nwhole=false\n");
   const pushed = {
     GITHUB_EVENT_NAME: "push",
@@ -72,8 +78,15 @@ it("leaves the pass of a landing, and of the whole suite on main, for later push
   const whole = { ...reused, testSelection: "full", testDigest: "d".repeat(64) };
   expect(await receipts(whole, pushed)).toContain("whole.json");
   expect(outputs).toBe("landing=false\nwhole=true\n");
-  await receipts(whole, { GITHUB_EVENT_NAME: "workflow_dispatch", GITHUB_REF: "refs/heads/main" });
-  expect(outputs).toBe("landing=false\nwhole=false\n");
+  // A dispatched check of `main` counts as a push's (ADR-1192); one of another branch does not.
+  const dispatched = { GITHUB_EVENT_NAME: "workflow_dispatch", GITHUB_HEAD_REF: "" };
+  for (const [ref, expected] of [
+    ["refs/heads/main", "landing=false\nwhole=true\n"],
+    ["refs/heads/topic", "landing=false\nwhole=false\n"],
+  ]) {
+    await receipts(whole, { ...dispatched, GITHUB_REF: ref });
+    expect(outputs).toBe(expected);
+  }
 });
 
 /** The artifact names one plan asks GitHub for; the `gh` it finds records them and has none. */

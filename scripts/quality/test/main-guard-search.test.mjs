@@ -100,6 +100,7 @@ const completed = (conclusion) => ({ status: "completed", conclusion });
 const landed = () => ({ ...completed("success"), jobs: LANDED });
 
 const FIRST_PUSH_RUN = 5000;
+const onMain = (run) => ({ event: "push", head_branch: "main", ...run });
 
 /**
  * GitHub as the guard sees it: push runs by commit, dispatched probe runs that a dispatch adds
@@ -142,14 +143,18 @@ function github(pushRuns) {
     const url = new URL(path, "https://api.invalid/");
     const query = url.searchParams;
     if (url.pathname.endsWith("/workflows/code-quality.yml/runs")) {
-      if (query.get("event") === "push" && !query.get("head_sha"))
-        return JSON.stringify({ workflow_runs: state.newestPush ? [state.newestPush] : [] });
-      if (query.get("event") === "push") {
+      if (query.get("branch") === "main")
+        return JSON.stringify({
+          workflow_runs: state.newestPush ? [onMain(state.newestPush)] : [],
+        });
+      if (query.get("head_sha") && !query.get("event")) {
         const commit = query.get("head_sha");
         if (!pushRuns[commit]) return JSON.stringify({ workflow_runs: [] });
         const id = FIRST_PUSH_RUN + Object.keys(pushRuns).indexOf(commit);
         state.jobs[id] = pushRuns[commit].jobs ?? WHOLE;
-        return JSON.stringify({ workflow_runs: [{ id, run_attempt: 1, ...pushRuns[commit] }] });
+        return JSON.stringify({
+          workflow_runs: [onMain({ id, run_attempt: 1, ...pushRuns[commit] })],
+        });
       }
       const runs = state.runs.filter(
         (run) =>
@@ -1016,6 +1021,7 @@ describe("the guard's workflows (ADR-0741, decision 3)", () => {
       .sort();
     // ADR-0786: the verification job, whose settle
     // step dispatches the main-moved sweep when its tested base lacks a hold's `main` commit.
+    // ADR-1193: at the end of a dispatched check of `main` or of a landing it starts the landing step.
     // ADR-1033: the plan job, which cancels the older runs its run replaces.
     expect(writers).toEqual([
       "native-runtime-quarantine",

@@ -48,7 +48,7 @@ Twelve checks of 2,153 documents took 111.4, 57.1, and 82.4 seconds with 108 `gi
 
 `appendFreshnessMaintenanceEvent` derives a `document.freshness.evidence.recovered` event's ID from the type, the receipt hash, and `occurredAt`. A recovery that recurs later is a new event and no longer an `event_id_conflict`. An exact retry with the same receipt and time stays idempotent.
 
-`document.freshness.assessment.recorded` keeps its receipt-only ID. Its receipt already binds `assessedAt`, so it cannot recur the way a recovery does, and `readDocumentFreshnessAssessments` reads each assessment back by that ID and drops a record without its event. Both IDs come from `documentFreshnessAssessmentEventId` and `documentFreshnessRecoveryEventId` in `@lervo/repository-knowledge`, which the writer and the assessment store share, so the two cannot drift apart.
+`document.freshness.assessment.recorded` keeps its receipt-only ID. Its receipt already binds `assessedAt`, so it cannot recur the way a recovery does, and `settledFreshnessAnswers` reads each assessment back by that ID and drops a record without its event. Both IDs come from `documentFreshnessAssessmentEventId` and `documentFreshnessRecoveryEventId` in `@lervo/repository-knowledge`, which the writer and the assessment store share, so the two cannot drift apart.
 
 ## States, privacy, and failure meaning
 

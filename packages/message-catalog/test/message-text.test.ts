@@ -15,6 +15,12 @@ const landed = {
 
 /** Values that show every part a message can show; a message added without a row fails the types. */
 const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
+  "coreLink.listWatch.failed": {},
+  "gitRead.ended": { code: "128" },
+  "gitRead.unexplained": {},
+  "gitRead.failed": { command: "git log", why: "it ended with 128" },
+  "gitRead.stopped": { limit: "20000" },
+  "gitRead.stoppedAfterMore": { limit: "20000", granted: "12000" },
   "agentInstruction.added": { kind: "focus", agent: "Noel" },
   "agentInstruction.notChanged.refused": { agent: "Noel", code: "c" },
   "agentInstruction.notChanged.saidLater": { agent: "Noel" },
@@ -34,6 +40,23 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
   "attention.hookDelivery.summary": { count: 2, causes: "c", countedFrom: "t" },
   "attention.hookDelivery.summaryUnknown": {},
   "attention.hookDelivery.unreadable": { path: "p" },
+  "attention.lifecycleRecording.instruction": {
+    failures: 2,
+    firstAt: "t",
+    lastAt: "u",
+    code: "c",
+  },
+  "attention.failedStep.summary": {
+    step: "recording",
+    code: "Error",
+    failures: 2,
+    firstAt: "2026-12-31T00:00:00.000Z",
+    lastAt: "2026-12-31T01:00:00.000Z",
+  },
+  "attention.replicaDivergence.next": {},
+  "knowledge.materialization.journalTooLarge": {},
+  "knowledge.materialization.journalUnreadable": {},
+  "attention.lifecycleRecording.next": {},
   "attention.linkedWorktreeHooks.instruction": {
     listing: "listed",
     interrupted: 1,
@@ -315,6 +338,7 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
   "records.contentLeft": { root: "/r" },
   "records.inRepository": { root: "/r" },
   "records.none": {},
+  "resident.lifecycleRecording.unkept": { root: "/r", why: "w" },
   "residentJudgment.slow": { repository: "/repositories/example", minutes: 10, waiting: 2 },
   "sentBackLesson.onFolders": { files: 513, limit: 512 },
   "turn.afterHoldUnjudged": { failure: "e" },

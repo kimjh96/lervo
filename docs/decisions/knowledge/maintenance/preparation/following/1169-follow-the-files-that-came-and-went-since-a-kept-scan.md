@@ -4,6 +4,7 @@ Status: `accepted`
 Decision date: 2026-12-31
 Amends: [ADR-1163](../1163-follow-the-changes-of-a-kept-scan-in-an-inspection.md) (when a followed scan reads the whole repository)
 Amends: [ADR-1043](../1043-observe-a-reuse-checks-files-on-one-thread-beside-git.md) (what the check is given for a path that is not there)
+Amended by: [ADR-1185](1185-follow-the-files-that-came-and-went-in-a-query.md) (a query follows them too, and a generated file that a scan left out is no file that came)
 Related: [ADR-0990](../0990-prepare-only-what-an-edit-changed.md), [ADR-0582](../../../../distribution/0582-reuse-one-repository-scan-across-an-upgrade-command.md)
 Work record: `pli_d99e4f7a4d195a079b521df5`
 
@@ -61,7 +62,6 @@ An edit costs what it did, within the spread. The time in an installed release i
 ## Limits
 
 - What a followed scan still does for the whole repository, ADR-1163 lists. Its largest part, the listing of every folder and the stat of every file, is held by `pli_c72fbe3de88bed5af6e30aac`.
-- A query still prepares in full after a file came or went (ADR-0990). This is a known defect, not an accepted cost: `pli_cb490f32abc552f499324b80` holds the work that ends it.
 - The readings of files that came are not added to `file-reads` and `source-units`, so the next full scan reads them again, as ADR-1163 says of edited files.
 - After going back to a release before this one, the first scan is a full one, since the kept forms have a new schema.
 

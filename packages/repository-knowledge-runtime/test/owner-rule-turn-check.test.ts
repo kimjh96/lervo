@@ -67,6 +67,11 @@ async function checkOf(evidence: OwnerRuleTurnEvidence, ruleId = "rule_a") {
   });
   expect(checks).toHaveLength(1);
   expect(judgment).toMatchObject({ rules: [{ ruleId, result: "violated" }] });
+  // What the check said is kept with the break it confirmed, where its question asks for it (ADR-1198).
+  const why = (checkAnswer(checks[0]!) as { why?: string }).why;
+  expect(judgment.status === "judged" && judgment.violations.map((each) => each.why)).toEqual([
+    why,
+  ]);
   return checks[0]!;
 }
 

@@ -15,7 +15,7 @@ const landing = {
   ...own,
   ...inside,
   id: 7,
-  event: "pull_request",
+  event: "workflow_dispatch",
   conclusion: "success",
   head_branch: "landing/12-abc",
 };
@@ -110,7 +110,7 @@ describe("a push to main and the landing that made it", () => {
       { conclusion: "failure" },
       { conclusion: null, status: "in_progress" },
       { head_branch: "haru/some-fix" },
-      { event: "workflow_dispatch" },
+      { event: "pull_request" },
       { head_repository: { full_name: "fork/r" } },
       { path: ".github/workflows/other.yml" },
     ])

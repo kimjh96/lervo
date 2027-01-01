@@ -25,7 +25,7 @@
     },
     {
       "path": "apps/cli/src/operating-attention-projection.ts",
-      "contentHash": "sha256:f24fe39d4fe1f934d6ea2a4c5a12497db68ef1f7fb8766803227af95424ef452",
+      "contentHash": "sha256:9b622cbee246ce46b20fb075efce3d30cad406ea06f5cae7dce1f6732ee4f4fe",
       "responsibility": "The one operating attention report: every reading in, one ordered, attributed, counted report out.",
       "rationale": "The module is pure: it lists what a report is built from, joins the items each owner's module makes, removes duplicates, orders and caps them, and counts and digests the result. Each kind's reading, item, next step, and text live in that kind's own module, so a new kind adds only its input field and one line here. Splitting the join from the counts would split one invariant.",
       "disposition": "cohesive"
@@ -88,7 +88,7 @@
     },
     {
       "path": "packages/application-contract/src/operating-attention.ts",
-      "contentHash": "sha256:039e51f9fad0aad6fc53492e750bb8a400deee845598c0e7e82df21cf9c89d2f",
+      "contentHash": "sha256:d9d86fdb5f484b1b8583d623563edeac9c153c761949af047f1f0e3fe1866a4e",
       "responsibility": "Operating attention report V1 contract",
       "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together. It holds no logic. Item families with their own lifecycle, such as the conversation sweep's, sent work's, the turn judgment's, agent memory's, the knowledge stops', the set-aside private records, the hooks' unfinished deliveries, the unread capture sources, the old hooks of linked worktrees, and the work items, live in their own modules and join by import.",
       "disposition": "cohesive"
@@ -179,7 +179,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/durable-apply.ts",
-      "contentHash": "sha256:7d0325ae26e6661731b0679981de03a653bb0ef2a2d7e07a53009132eb3bb792",
+      "contentHash": "sha256:d02b334b183754e5d027c0de9aef00bb8c0778c77d287a4fdf37be600551717e",
       "responsibility": "Durable knowledge filesystem transaction",
       "rationale": "One transaction owns staging, exact before/after bindings, the order of publication, and crash settlement; materialization-originals owns undoing, kept-saves the saves with no free place, and transaction-disposal the clean-up. Apply snapshots inputs before its source gate; recovery captures the same root. It alone knows whether a failed apply left its writes, tells the caller, and names saves its rollback left. The caller interprets receipts; no provider or artifact policy enters it.",
       "disposition": "cohesive"
@@ -214,7 +214,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/types.ts",
-      "contentHash": "sha256:65abd244c954a8a2b3615fcd1fd7d9dc4363255ccc76247bdb1c75572922ef51",
+      "contentHash": "sha256:f06739cbaac6462fd436bddc71fa810895fe0bbbada3463c7259bdfbc4d61684",
       "responsibility": "Repository knowledge public contract types",
       "rationale": "Contracts for scan, source, projection, query, lint, impact, and migration: coverage, incomplete scans, retention markers (ADR-0544, ADR-0831), projection keys (ADR-0843), knowledge authority (ADR-0687), conversation language (ADR-0726), the abort signal (ADR-0825), preparation caches (ADR-0831, 0837, 0839, 0990, 1150, 1163, 1175), unit identity (ADR-0842), unsearched documents (ADR-0906), replaced Lervo bytes (ADR-0933), and unstored lint caches (ADR-1058, ADR-1081). No decisions or effects.",
       "disposition": "cohesive"

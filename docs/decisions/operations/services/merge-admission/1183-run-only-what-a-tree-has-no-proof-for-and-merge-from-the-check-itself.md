@@ -2,6 +2,7 @@
 
 Status: `accepted` (the design; nothing of it is built, and each step below is its own reviewed change)
 Decision date: 2026-12-31
+Amended by: [ADR-1193](1193-let-one-run-on-main-land-what-passed.md) (decision 8)
 Related: `pli_153622936c561ddb3389f13c`, `pli_d6502902af6a96c20afad954`, `pli_f37e9ae5c3e44ab6dd879dbe`, `pli_e90ad800525e721495c07f3d`; [ADR-0565](../0565-record-what-each-ci-test-file-reads-before-reusing-its-result.md), [ADR-0725](../continuous-integration/0725-test-what-a-pull-request-affects-guard-main-and-merge-a-release-only-up-to-date.md), [ADR-0786](../continuous-integration/0786-verify-open-pull-requests-again-when-main-changes-what-they-touch.md), [ADR-1047](1047-land-passed-pull-requests-together-through-one-verified-landing.md), [ADR-1159](1159-run-a-pull-requests-own-tests-first-and-leave-its-dependents-to-the-landing.md); [evidence](../../../../evidence/quality/test-and-merge-flow.md), [order of work](../../../../roadmap/operations/test-and-merge-flow.md)
 
 ## Context

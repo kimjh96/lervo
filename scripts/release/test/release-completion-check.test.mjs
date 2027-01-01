@@ -37,6 +37,8 @@ async function fixture() {
     name: "@lervo/cli",
     version: "0.2.2",
     private: false,
+    type: "module",
+    scripts: { build: "tsc" },
   });
   await writeJson(root, "apps/cli/release-artifact-manifest.json", {
     artifact: { version: "0.2.2" },
@@ -86,6 +88,34 @@ async function prepareFixtureRelease(root, version) {
     renderCurrentReleaseNotes(version, intents),
   );
   for (const intent of intents) await rm(resolve(root, intent.path));
+}
+
+/** A release tagged as v0.2.3, and `main` with a change that came after its candidate was made. */
+async function taggedBesideMain(changeMain) {
+  const { root } = await fixture();
+  await git(root, "switch", "-c", "lervo/release-cli");
+  await changeBundledSource(root);
+  await createReleaseIntent(root, {
+    impact: "patch",
+    summary: "Correct a bundled behavior in the tagged release.",
+  });
+  await git(root, "add", ".");
+  await git(root, "commit", "-m", "fix: correct bundled behavior");
+  await prepareFixtureRelease(root, "0.2.3");
+  await git(root, "add", ".");
+  await git(root, "commit", "-m", "chore(cli): prepare release");
+  await git(root, "tag", "v0.2.3");
+  await git(root, "switch", "main");
+  await changeMain(root);
+  await createReleaseIntent(root, {
+    impact: "patch",
+    summary: "Change what the next release carries.",
+  });
+  await git(root, "add", ".");
+  await git(root, "commit", "-m", "build: change what the next release carries");
+  const moved = await git(root, "rev-parse", "HEAD");
+  const inspect = () => inspectReleaseCompletion({ repositoryRoot: root, baseRevision: moved });
+  return { root, moved, inspect };
 }
 
 describe("CLI release completion", () => {
@@ -325,6 +355,61 @@ describe("CLI release completion", () => {
     await expect(
       inspectReleaseCompletion({ repositoryRoot: root, baseRevision: merged }),
     ).resolves.toMatchObject({ valid: false });
+  });
+
+  it("accepts a tagged release merge when main changed another line of a file the release changes", async () => {
+    // v0.111.11: after its candidate was tagged, a pull request changed a script of the package.
+    const { root, inspect } = await taggedBesideMain(async (path) => {
+      const manifest = resolve(path, "apps/cli/package.json");
+      await writeFile(
+        manifest,
+        (await readFile(manifest, "utf8")).replace('"tsc"', '"node compile.mjs"'),
+      );
+    });
+
+    await git(root, "merge", "--no-ff", "-m", "Merge the release", "v0.2.3");
+    expect(
+      JSON.parse(await readFile(resolve(root, "apps/cli/package.json"), "utf8")),
+    ).toMatchObject({
+      version: "0.2.3",
+      scripts: { build: "node compile.mjs" },
+    });
+    await expect(inspect()).resolves.toMatchObject({
+      valid: true,
+      disposition: "release_tagged",
+    });
+
+    // The tag's whole file undoes what main changed in it.
+    await git(root, "checkout", "v0.2.3", "--", "apps/cli/package.json");
+    await git(root, "commit", "--amend", "--no-edit");
+    await expect(inspect()).resolves.toMatchObject({ valid: false });
+  });
+
+  it("blocks a tagged release merge whose conflict was settled by hand", async () => {
+    const source = "packages/bundled/src/index.ts";
+    const { root, moved, inspect } = await taggedBesideMain((path) =>
+      writeFile(resolve(path, source), "export const bundled = 3;\n"),
+    );
+    const blocked = { valid: false, disposition: "blocked" };
+
+    await expect(git(root, "merge", "--no-ff", "--no-commit", "v0.2.3")).rejects.toThrow();
+    await writeFile(resolve(root, source), "export const bundled = 4;\n");
+    await git(root, "add", ".");
+    await git(root, "commit", "-m", "Merge the release");
+    await expect(inspect()).resolves.toMatchObject(blocked);
+
+    // Git also names a tree for a merge with a conflict: its files hold the conflict's markers,
+    // which name the two commits as they were given.
+    const tagged = await git(root, "rev-parse", "v0.2.3");
+    const { stdout } = await git(root, "merge-tree", "--write-tree", moved, tagged).then(
+      () => expect.unreachable("the merge has a conflict"),
+      (error) => error,
+    );
+    const tree = stdout.split("\n")[0];
+    const merge = ["commit-tree", tree, "-p", moved, "-p", tagged, "-m", "Merge the release"];
+    await git(root, "reset", "--hard", await git(root, ...merge));
+    expect(await readFile(resolve(root, source), "utf8")).toContain("<<<<<<<");
+    await expect(inspect()).resolves.toMatchObject(blocked);
   });
 
   it("blocks a squashed intent and preparation because no reviewed intent reached history", async () => {

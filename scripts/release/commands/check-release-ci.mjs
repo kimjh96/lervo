@@ -37,7 +37,7 @@ if (process.argv.includes("--plan")) {
   const notice = blockedPreparationNotice({
     result,
     revision: process.env.RELEASE_SOURCE_SHA,
-    eventName: process.env.GITHUB_EVENT_NAME,
+    asked: !process.env.RELEASE_CI_RUN_ID,
   });
   process.stdout.write(notice.annotation);
   if (notice.failed) process.exitCode = 1;

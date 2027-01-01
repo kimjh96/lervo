@@ -15,12 +15,20 @@ import {
 import { loadProjectManifest } from "@lervo/project";
 import { listAgents, registerAgent } from "@lervo/agent-workforce";
 import { resolveRepositoryCoordinationHome } from "@lervo/project-storage";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { runCli as runUnisolatedCli } from "../src/main.js";
 import { commitRepository } from "./committed-repository.js";
 import { planCrossCheck } from "./plan-cross-check-fixture.js";
 import { withIsolatedUpgradeHost } from "./upgrade-host-isolation.js";
+
+/**
+ * The deadline of a test here, which stops one that hangs. It says nothing of how fast an upgrade
+ * is: one test starts up to 150 Git processes, and at a load average of 66 on 10 cores it took over
+ * 20 seconds with under 2 seconds of its own CPU time (2027-01-01).
+ */
+const WHOLE_UPGRADES_MS = 60_000;
+vi.setConfig({ testTimeout: WHOLE_UPGRADES_MS });
 
 const runCli = withIsolatedUpgradeHost(runUnisolatedCli);
 
@@ -120,7 +128,7 @@ describe("lervo upgrade", () => {
     expect(await runCli(["upgrade", "--json"], io(root, output, errors)), errors.join("")).toBe(0);
     expect(["current", "lervo_debt"]).toContain(JSON.parse(output.join("")).status);
     expect(await readFile(resolve(root, "AGENTS.md"), "utf8")).toBe(stableAgents);
-  }, 20_000);
+  });
 
   it("keeps a bridge-bound legacy AGENTS migration transactional until the bridge refreshes", async () => {
     const root = await repository();
@@ -204,7 +212,7 @@ describe("lervo upgrade", () => {
     expect(await readFile(resolve(root, "AGENTS.md"), "utf8")).toContain(
       "block=repository_instruction_routes schema=2",
     );
-  }, 20_000);
+  });
 
   it("plans without changing repository bytes and refuses the removed approval options", async () => {
     const root = await repository();
@@ -327,7 +335,7 @@ describe("lervo upgrade", () => {
     expect(await listAgents(root)).toEqual([
       expect.objectContaining({ agentId: agent.agentId, revision: agent.revision + 1 }),
     ]);
-  }, 20_000);
+  });
 
   it("applies a repository role refresh without an owner approval (ADR-0561)", async () => {
     const root = await repository();
@@ -391,7 +399,7 @@ describe("lervo upgrade", () => {
       expect.objectContaining({ agentId: agent.agentId, revision: agent.revision + 1 }),
     ]);
     expect(await readFile(rolePath, "utf8")).toBe(preservedRoleSource);
-  }, 20_000);
+  });
 
   it("applies every independent stage, migrates loose skills, lints, and holds an unchecked plan as Lervo debt", async () => {
     const root = await repository();
@@ -456,7 +464,7 @@ describe("lervo upgrade", () => {
       await readFile(resolve(root, ".lervo/capabilities/packages/reviewer@1.0.0/SKILL.md"), "utf8"),
     ).toContain("Review the requested files.");
     expect(errors).toEqual([]);
-  }, 30_000);
+  });
 
   it("never restores a renewed convergence delegation that HEAD tracks (ADR-0478)", async () => {
     const root = await repository();
@@ -500,7 +508,7 @@ describe("lervo upgrade", () => {
     expect((await git("diff", "--name-only")).stdout).toContain(
       ".lervo/knowledge/convergence-delegation.json",
     );
-  }, 30_000);
+  });
 
   it("does not conflate first initialization with repository upgrade", async () => {
     const root = await mkdtemp(resolve(tmpdir(), "lervo-upgrade-uninitialized-"));
@@ -563,7 +571,7 @@ describe("lervo upgrade", () => {
     expect(await readFile(resolve(root, "README.md"), "utf8")).toContain(
       "docs/architecture/system.md",
     );
-  }, 60_000);
+  });
 
   it("changes nothing when an owner command's cross-check disagrees, and its backup keeps unsaved edits", async () => {
     const root = await movedDocumentFixture();
@@ -610,5 +618,5 @@ describe("lervo upgrade", () => {
     expect(backupId).toBeDefined();
     expect(await runCli(["state", "restore", backupId!], io(root, [], errors))).toBe(0);
     expect(await readFile(resolve(root, "README.md"), "utf8")).toBe(edited);
-  }, 60_000);
+  });
 });
