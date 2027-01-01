@@ -4,6 +4,7 @@ Structural projection tracking is partially superseded by [ADR-0303](canonicaliz
 
 - Status: accepted
 - Decision date: 2026-08-22
+- Amended by: [ADR-0195](0195-reviewed-document-content-normalization.md) (a reviewed rewrite may replace whole user documents)
 
 ## Context
 
