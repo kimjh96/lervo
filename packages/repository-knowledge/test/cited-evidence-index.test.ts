@@ -306,7 +306,9 @@ describe("cited units answered from the evidence index (ADR-1199)", () => {
     for (let index = 0; index < 3; index += 1) second.executed(index);
     second.completed(1);
     await answersAsCollected(second);
-    expect(await asIndexed(second, unitOnly(resultUnit(5)))).toEqual(nothing);
+    // One's row is replaced by a completion at the same position, the other's only by its removal.
+    for (const index of [5, 6])
+      expect(await asIndexed(second, unitOnly(resultUnit(index)))).toEqual(nothing);
   });
 
   it("leaves the rows that an ask for another project recorded in the meantime", async () => {
