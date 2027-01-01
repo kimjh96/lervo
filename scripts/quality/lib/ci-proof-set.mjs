@@ -1,5 +1,6 @@
 // The proof set a run leaves (ADR-1211): every recorded pass that another tree may be compared with,
-// and every test file that failed since. It holds repository paths and function names only.
+// its own and the older ones that hold for its tree, and every test file that failed since. It holds
+// repository paths and function names only.
 import { promisify } from "node:util";
 import { gunzip, gzip } from "node:zlib";
 
@@ -7,11 +8,15 @@ import { isObjectName } from "./ci-proof-git.mjs";
 import { ProofTable } from "./ci-proof-record.mjs";
 import { runtimeOf } from "./ci-proof-run-ledgers.mjs";
 import { readProofs } from "./ci-proof-tries.mjs";
+import { namesEveryResult } from "./ci-test-ledger-runs.mjs";
 
 const PROOF_SET_CONTRACT = "lervo-ci-proof-set-v1";
 /** The artifact that holds one set, and its file. */
 export const PROOF_SET_ARTIFACT = "lervo-ci-proofs";
 export const PROOF_SET_FILE = "proofs.json.gz";
+
+/** How many origins a set may hold: a plan compares its tree with that of each. */
+export const MAXIMUM_ORIGINS = 64;
 
 const zip = promisify(gzip);
 const unzip = promisify(gunzip);
@@ -20,11 +25,49 @@ const unzip = promisify(gunzip);
 const PATH_LISTS = ["inputs", "read", "trees", "absent", "dependencies"];
 
 /**
- * The set of one run of `head`: an origin for each shard, with what it passed on which tree.
- * `functions`: from `readProofRecords`. A pass without its functions is no proof, and a ledger that
- * was cut off or lost its path lists names too little for one.
+ * What ends passes in any of `sets`: the newest failure of each file, and the run from which passes
+ * count at all.
  */
-export function createProofSet({ ledgers, functions, head }) {
+export function endsOf(sets) {
+  const failed = new Map();
+  for (const { failed: failures } of sets)
+    for (const [file, run] of failures) failed.set(file, Math.max(run, failed.get(file) ?? 0));
+  return { failed, countsFrom: Math.max(0, ...sets.map(({ countsFrom }) => countsFrom)) };
+}
+
+/** The proofs of `origin` for the files that `own`, a later run's set, neither passed nor failed. */
+function untouchedBy(own, origin) {
+  const ran = (file) => own.failed.has(file) || own.origins.some(({ proofs }) => proofs.has(file));
+  return { ...origin, proofs: new Map([...origin.proofs].filter(([file]) => !ran(file))) };
+}
+
+/**
+ * The set of the run `run` of `head`: an origin for each shard, with what it passed on which tree, and
+ * `carried`, the older proofs that hold for its tree with the failures they were compared with. Each
+ * keeps the tree that passed it (ADR-1211, decision 1). `functions`: from `readProofRecords`.
+ *
+ * Without `carried`, which is `null` when no choice was made, or without a whole ledger of every shard
+ * the run cannot name each failure. Then no pass from before it counts.
+ */
+export function createProofSet({ ledgers, functions, head, run, carried }) {
+  const own = ownSet({ ledgers, functions, head });
+  const tells = carried !== null && namesEveryResult(ledgers);
+  const older = carried ?? { origins: [], failed: new Map(), countsFrom: 0 };
+  return {
+    origins: [...own.origins, ...older.origins.map((origin) => untouchedBy(own, origin))]
+      .filter(({ proofs }) => proofs.size > 0)
+      .toSorted((left, right) => right.proofs.size - left.proofs.size)
+      .slice(0, MAXIMUM_ORIGINS),
+    failed: endsOf([own, older]).failed,
+    countsFrom: tells ? older.countsFrom : run,
+  };
+}
+
+/**
+ * What the shards of one run say themselves. A pass without its functions is no proof, and a ledger
+ * that was cut off or lost its path lists names too little for one.
+ */
+function ownSet({ ledgers, functions, head }) {
   const origins = [];
   const failed = new Map();
   for (const ledger of ledgers) {
@@ -46,10 +89,10 @@ export function createProofSet({ ledgers, functions, head }) {
       ),
     });
   }
-  return { origins: origins.filter(({ proofs }) => proofs.size > 0), failed };
+  return { origins, failed, countsFrom: 0 };
 }
 
-export function packProofSet({ origins, failed }) {
+export function packProofSet({ origins, failed, countsFrom }) {
   const paths = new ProofTable();
   const names = new ProofTable();
   const modules = new ProofTable();
@@ -73,6 +116,7 @@ export function packProofSet({ origins, failed }) {
       contract: PROOF_SET_CONTRACT,
       origins: packed,
       failed: [...failed].map(([file, run]) => [paths.id(file), run]),
+      countsFrom,
       modules: modules.values,
       paths: paths.values,
       names: names.values,
@@ -81,7 +125,7 @@ export function packProofSet({ origins, failed }) {
 }
 
 export async function unpackProofSet(bytes) {
-  const { contract, origins, failed, modules, paths, names } = JSON.parse(
+  const { contract, origins, failed, countsFrom, modules, paths, names } = JSON.parse(
     String(await unzip(bytes)),
   );
   if (contract !== PROOF_SET_CONTRACT) throw new Error(`ci_proof_set_contract: ${contract}`);
@@ -112,5 +156,7 @@ export async function unpackProofSet(bytes) {
       ),
     })),
     failed: new Map(failed.map(([file, run]) => [paths[file], run])),
+    // The sets of the first runs that left one lack it: whole runs of `main` that carried nothing.
+    countsFrom: countsFrom ?? 0,
   };
 }

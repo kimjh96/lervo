@@ -381,8 +381,10 @@ describe("building and merging a landing", () => {
     for (const state of [goingOn, stoppedRun]) {
       const optional = [verification, job("Test reuse shadow", "failure"), job("ADE checks", null)];
       assert.equal((await newestOf(state, { jobs: optional })).jobFailed, false);
-      const failed = [verification, job("Tests (shard 1/6)", "failure")];
-      assert.equal((await newestOf(state, { jobs: failed })).jobFailed, true);
+      for (const tests of ["Tests (shard 1/6)", "Tests without a proof (shard 1/2)"]) {
+        const failed = [verification, job(tests, "failure")];
+        assert.equal((await newestOf(state, { jobs: failed })).jobFailed, true);
+      }
       // Unread jobs blame no head: the step fails and the next one reads them again.
       await assert.rejects(newestOf(state, 502), GitHubCallError);
     }

@@ -9,10 +9,10 @@ import {
   CHOICE_FILE,
   MISSES_FILE,
   missesMarkdown,
-  missesOf,
+  missesRecord,
   readChoice,
 } from "./lib/ci-proof-choice-report.mjs";
-import { readCiTestLedgers } from "./lib/ci-test-ledger-runs.mjs";
+import { namesEveryResult, readShardLedgers } from "./lib/ci-test-ledger-runs.mjs";
 
 const [choiceDirectory, ledgers, output] = process.argv.slice(2).map((path) => resolve(path));
 if (output === undefined)
@@ -21,19 +21,23 @@ if (output === undefined)
   );
 
 const choice = readChoice(await readFile(resolve(choiceDirectory, CHOICE_FILE), "utf8"));
-const failed = new Set(
-  (await readCiTestLedgers(ledgers)).flatMap(({ files }) =>
-    files.filter(({ result }) => result === "failed").map(({ file }) => file),
+await mkdir(ledgers, { recursive: true });
+const read = await readShardLedgers(ledgers);
+const record = missesRecord(choice, {
+  failedFiles: new Set(
+    read.flatMap(({ files }) =>
+      files.filter(({ result }) => result === "failed").map(({ file }) => file),
+    ),
   ),
-);
-const missed = missesOf(choice, failed);
-process.stdout.write(`ci_proof_misses: ${missed.length} of ${failed.size} failed files\n`);
-if (missed.length > 0) {
-  await mkdir(output, { recursive: true });
-  await writeFile(
-    resolve(output, MISSES_FILE),
-    JSON.stringify({ run: choice.run, tree: choice.tree, missed }),
+  everyResult: namesEveryResult(read),
+});
+const { complete, failed, missed } = record;
+process.stdout.write(`ci_proof_misses: ${missed.length} of ${failed} failed files\n`);
+if (!complete)
+  process.stdout.write(
+    "::warning::ci_proof_misses_unknown: not every shard says how its tests ended, so this run counts as unknown, not as one without a miss.\n",
   );
-  await appendFile(process.env.GITHUB_STEP_SUMMARY, missesMarkdown(missed));
-  await appendFile(process.env.GITHUB_OUTPUT, "missed=true\n");
-}
+// Always, so that whoever counts the misses finds each run that failed and whether it could be judged.
+await mkdir(output, { recursive: true });
+await writeFile(resolve(output, MISSES_FILE), JSON.stringify(record));
+if (missed.length > 0) await appendFile(process.env.GITHUB_STEP_SUMMARY, missesMarkdown(missed));

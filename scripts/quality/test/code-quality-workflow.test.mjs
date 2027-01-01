@@ -14,7 +14,12 @@ import { MAIN_MOVED_WORKFLOW } from "../lib/ci-main-moved-sweep.mjs";
 import { MAIN_BRANCH } from "../lib/ci-main-moved.mjs";
 import { WHOLE_MAIN_ARTIFACT } from "../lib/ci-main-whole-run.mjs";
 import { PASSED_BASE_STEP } from "../lib/ci-passed-base.mjs";
-import { CI_TEST_SHARD_COUNT, ciTestShardJobName } from "../lib/ci-test-shard-jobs.mjs";
+import {
+  CI_TEST_JOB,
+  CI_TEST_SHARD_COUNT,
+  CI_TEST_SHARD_JOB,
+  ciTestShardJobName,
+} from "../lib/ci-test-shard-jobs.mjs";
 import { CI_VERIFICATION_CONTRACT } from "../lib/ci-verification-plan.mjs";
 import { NEEDED_JOBS } from "../lib/landing-run.mjs";
 import { STATUS_DESCRIPTION_LIMIT } from "./fixtures/github-commit-status.mjs";
@@ -306,11 +311,29 @@ describe("code-quality workflow", () => {
     const workflow = parse(await readFile(workflowPath, "utf8"));
     const job = workflow.jobs.test;
     // The readers of shard jobs take their count from `ci-test-shard-jobs.mjs` (ADR-0774).
+    const shardsOf = (shards) =>
+      evaluateWorkflowValue(job.strategy.matrix.shard, {
+        functions: { fromJSON: JSON.parse },
+        needs: { "proof-choice": { outputs: { shards } } },
+      });
     assert.deepEqual(
-      job.strategy.matrix.shard,
+      shardsOf(""),
       Array.from({ length: CI_TEST_SHARD_COUNT }, (_, index) => index + 1),
     );
-    assert.equal(job.name.replace("${{ matrix.shard }}", "1"), ciTestShardJobName(1));
+    // A choice by proofs that decides names the shards (ADR-1211), and the jobs say so.
+    assert.deepEqual(shardsOf("[1,2]"), [1, 2]);
+    const named = (testSelection) =>
+      job.name.replaceAll(/\$\{\{.*?\}\}/gu, (expression) =>
+        evaluateWorkflowValue(expression, {
+          needs: { plan: { outputs: { testSelection } } },
+          matrix: { shard: 1 },
+          strategy: { "job-total": CI_TEST_SHARD_COUNT },
+        }),
+      );
+    for (const whole of ["full", "affected"])
+      assert.equal(named(whole), ciTestShardJobName(1), whole);
+    assert.match(named("unproven"), CI_TEST_JOB);
+    assert.doesNotMatch(named("unproven"), CI_TEST_SHARD_JOB);
     assert.equal(job.strategy["fail-fast"], false);
     assert.ok(job["timeout-minutes"] <= 60);
     const runs = job.steps.map(({ run }) => run).filter(Boolean);
@@ -320,8 +343,7 @@ describe("code-quality workflow", () => {
     );
     assert.equal(
       runs.find((run) => run.startsWith("pnpm exec vitest run")),
-      "pnpm exec vitest run --maxWorkers=2 --config=scripts/quality/ci-vitest.config.mjs --shard=${{ matrix.shard }}/" +
-        CI_TEST_SHARD_COUNT,
+      "pnpm exec vitest run --maxWorkers=2 --config=scripts/quality/ci-vitest.config.mjs --shard=${{ matrix.shard }}/${{ strategy.job-total }}",
     );
     // A pull request's plan hands the shards the units it affects (ADR-0725).
     assert.equal(
@@ -970,7 +992,7 @@ it("starts the build and shards beside lint while distribution and the aggregate
   assert.ok(!workflow.jobs["release-artifacts"].needs.includes("quality"));
   assert.doesNotMatch(JSON.stringify(workflow.jobs["release-artifacts"]), /needs\.quality\./u);
   // Lint takes longer than the build, so shards no longer wait for it (ADR-0725).
-  assert.deepEqual(workflow.jobs.test.needs, ["plan", "release-artifacts"]);
+  assert.deepEqual(workflow.jobs.test.needs, ["plan", "release-artifacts", "proof-choice"]);
   assert.doesNotMatch(workflow.jobs.test.if, /needs\.quality\./u);
   assert.ok(workflow.jobs.distribution.needs.includes("quality"));
   assert.match(workflow.jobs.distribution.if, /needs\.quality\.result == 'success'/u);
@@ -1005,8 +1027,7 @@ it("records test input ledgers without changing which tests run or the verdict",
   assert.equal(run.env.LERVO_CI_TEST_LEDGER_DIRECTORY, "${{ runner.temp }}/lervo-ci-test-ledger");
   assert.equal(
     run.run,
-    "pnpm exec vitest run --maxWorkers=2 --config=scripts/quality/ci-vitest.config.mjs --shard=${{ matrix.shard }}/" +
-      CI_TEST_SHARD_COUNT,
+    "pnpm exec vitest run --maxWorkers=2 --config=scripts/quality/ci-vitest.config.mjs --shard=${{ matrix.shard }}/${{ strategy.job-total }}",
   );
   const upload = job.steps.at(-2);
   assert.equal(upload.name, "Publish the test input ledger");
@@ -1045,12 +1066,15 @@ it("records test input ledgers without changing which tests run or the verdict",
     );
 });
 
-it("reports the choice by proofs without any part in which tests run or the verdict (ADR-1211)", async () => {
+it("lets only the shards read the choice by proofs, and its jobs no part in the verdict (ADR-1211)", async () => {
   const workflow = parse(await readFile(workflowPath, "utf8"));
   const reporting = ["proof-set", "proof-choice", "proof-misses"];
   for (const [name, { needs = [] }] of Object.entries(workflow.jobs))
     for (const needed of [needs].flat().filter((each) => reporting.includes(each)))
-      assert.deepEqual([name, needed], ["proof-misses", "proof-choice"]);
+      assert.ok(
+        needed === "proof-choice" && ["test", "proof-set", "proof-misses"].includes(name),
+        `${name} needs ${needed}`,
+      );
   for (const name of reporting) assert.equal(workflow.jobs[name]["continue-on-error"], true, name);
 
   const runs = (
@@ -1078,7 +1102,7 @@ it("reports the choice by proofs without any part in which tests run or the verd
   assert.ok(!runs("proof-choice", { vars: { LERVO_CI_TEST_PROOFS: "off" } }));
   assert.ok(!runs("proof-choice", { plan: { coverage: "documentation_only" } }));
   assert.ok(!runs("proof-choice", { plan: { reuseTests: "7" } }));
-  // A set needs the functions, which only the first attempt of a whole run of main records.
+  // A set needs the functions, which only the first attempt of a run records.
   assert.ok(runs("proof-set"));
   assert.ok(runs("proof-set", { test: "failure" }));
   for (const without of [
@@ -1093,15 +1117,60 @@ it("reports the choice by proofs without any part in which tests run or the verd
   assert.ok(!runs("proof-misses"));
   assert.ok(!runs("proof-misses", { test: "failure", made: "false" }));
   // The main guard must not take one of them for what broke main.
-  const shard = { name: "Tests (shard 3/6)", steps: ["Run tests"] };
-  for (const name of reporting)
-    assert.equal(
-      classifyFailure([shard, { name: workflow.jobs[name].name, steps: ["Install dependencies"] }]),
-      "tests",
-    );
+  for (const shard of ["Tests (shard 3/6)", "Tests without a proof (shard 1/2)"])
+    for (const name of reporting)
+      assert.equal(
+        classifyFailure([
+          { name: shard, steps: ["Run tests"] },
+          { name: workflow.jobs[name].name, steps: ["Install dependencies"] },
+        ]),
+        "tests",
+      );
 });
 
-it("records functions only in a whole run of main, without changing which tests run", async () => {
+it("leaves proven tests out only when the plan says so and the choice was published (ADR-1211)", async () => {
+  const { plan, test, "proof-choice": choice } = parse(await readFile(workflowPath, "utf8")).jobs;
+  const shards = (published, written) =>
+    evaluateWorkflowValue(choice.outputs.shards, {
+      steps: { publish: { outcome: published }, choose: { outputs: { shards: written } } },
+    });
+  assert.equal(shards("success", "[1]"), "[1]");
+  assert.equal(shards("success", ""), "");
+  for (const outcome of ["failure", "skipped"]) assert.equal(shards(outcome, "[1]"), "", outcome);
+  const publish = choice.steps.find(({ id }) => id === "publish");
+  assert.equal(publish["continue-on-error"], true);
+  assert.equal(publish.with.overwrite, true);
+
+  const decides = (testSelection) =>
+    evaluateWorkflowValue(
+      choice.steps.find(({ id }) => id === "choose").env.LERVO_CI_TEST_CHOICE_DECIDES,
+      { needs: { plan: { outputs: { testSelection } } } },
+    );
+  assert.equal(decides("unproven"), true);
+  for (const other of ["full", "affected"]) assert.equal(decides(other), false, other);
+
+  const step = (name) => test.steps.find((each) => each.name === name);
+  const download = step("Download which tests are proven");
+  const given = (named) => ({
+    functions: { format: (text, value) => text.replace("{0}", value) },
+    env: { REUSED_RUN: "" },
+    runner: { temp: "/tmp" },
+    needs: { "proof-choice": { outputs: { shards: named } } },
+  });
+  const read = ({ env }, named) => evaluateWorkflowValue(env.LERVO_CI_TEST_CHOICE, given(named));
+  assert.ok(workflowConditionHolds(download.if, given("[1]")));
+  assert.ok(!workflowConditionHolds(download.if, given("")));
+  // A shard that cannot read the choice fails; it must not guess.
+  assert.equal(download["continue-on-error"], undefined);
+  assert.equal(read(step("Run tests"), "[1]"), "/tmp/lervo-ci-proof-choice/choice.json");
+  assert.equal(read(step("Run tests"), ""), "");
+  assert.equal(
+    plan.steps.find(({ id }) => id === "plan").env.LERVO_CI_TEST_PROOFS,
+    "${{ vars.LERVO_CI_TEST_PROOFS }}",
+  );
+});
+
+it("records functions when the plan says so, without changing which tests run", async () => {
   const workflow = parse(await readFile(workflowPath, "utf8"));
   const { plan, test } = workflow.jobs;
   assert.equal(plan.outputs.recordFunctions, "${{ steps.plan.outputs.recordFunctions }}");

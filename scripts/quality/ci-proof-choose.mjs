@@ -1,21 +1,31 @@
 #!/usr/bin/env node
 // Writes which test files of the checked-out tree no earlier pass proves (ADR-1211), and reports it.
 //
+// With `LERVO_CI_TEST_CHOICE_DECIDES=true` it also says which shards run the others.
+//
 //   ci-proof-choose.mjs <output>
 import { execFileSync } from "node:child_process";
 import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
-import { CHOICE_FILE, choiceMarkdown, choiceRecord } from "./lib/ci-proof-choice-report.mjs";
+import {
+  CARRIED_FILE,
+  CHOICE_FILE,
+  choiceMarkdown,
+  choiceRecord,
+  shardsOf,
+} from "./lib/ci-proof-choice-report.mjs";
 import { makeProofChoice } from "./lib/ci-proof-choice-run.mjs";
 import { gitIn, proofGit } from "./lib/ci-proof-git.mjs";
 import { workspaceEntries } from "./lib/ci-proof-modules.mjs";
 import { runtimeOf } from "./lib/ci-proof-run-ledgers.mjs";
+import { packProofSet } from "./lib/ci-proof-set.mjs";
 import { readProofSets } from "./lib/ci-proof-sources.mjs";
 import { readVitestAliases } from "./lib/ci-proof-vite.mjs";
 import { readCiTestDurationProfile } from "./lib/ci-test-duration-profile.mjs";
 import { readCiTestLedgerStart, readCiTestRun } from "./lib/ci-test-ledger-output.mjs";
 import { readCiTestHistoryApi } from "./lib/ci-test-shadow-history-github.mjs";
+import { CI_TEST_SHARD_COUNT } from "./lib/ci-test-shard-jobs.mjs";
 import { failedBelow, gitPort } from "./lib/main-red-marker.mjs";
 
 const COMMITTED_PROFILE = new URL("ci-test-durations.json", import.meta.url);
@@ -38,7 +48,7 @@ const listed = execFileSync("pnpm", ["exec", "vitest", "list", "--filesOnly", CO
   encoding: "utf8",
 });
 const files = listed.split("\n").filter(Boolean);
-const { sets, choice } = await makeProofChoice({
+const { sets, choice, carried } = await makeProofChoice({
   root,
   git: proofGit({ git: gitIn(root) }),
   branch: env.BRANCH,
@@ -68,4 +78,11 @@ const record = choiceRecord({
 });
 await mkdir(output, { recursive: true });
 await writeFile(resolve(output, CHOICE_FILE), JSON.stringify(record));
-await appendFile(env.GITHUB_STEP_SUMMARY, choiceMarkdown(record));
+if (carried !== null) await writeFile(resolve(output, CARRIED_FILE), await packProofSet(carried));
+const decides = env.LERVO_CI_TEST_CHOICE_DECIDES === "true";
+await appendFile(env.GITHUB_STEP_SUMMARY, choiceMarkdown(record, decides));
+if (decides)
+  await appendFile(
+    env.GITHUB_OUTPUT,
+    `shards=${JSON.stringify(shardsOf(record, CI_TEST_SHARD_COUNT))}\n`,
+  );

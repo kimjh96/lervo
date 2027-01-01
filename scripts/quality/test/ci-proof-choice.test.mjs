@@ -4,8 +4,10 @@ import { NO_PROOF, chooseByProofs } from "../lib/ci-proof-choice.mjs";
 import {
   choiceMarkdown,
   choiceRecord,
-  missesOf,
+  missesRecord,
+  provenFor,
   readChoice,
+  shardsOf,
 } from "../lib/ci-proof-choice-report.mjs";
 import { makeProofChoice } from "../lib/ci-proof-choice-run.mjs";
 import { gitIn, proofGit } from "../lib/ci-proof-git.mjs";
@@ -25,15 +27,17 @@ describe("choosing tests by their proofs (ADR-1211)", () => {
   const compare = ({ ends }) => ({
     endedBy: (file) => (ends[file] === null ? [] : [{ reason: ends[file], detail: file }]),
   });
-  const set = (origins, failed = {}) => ({
-    set: { origins, failed: new Map(Object.entries(failed)) },
+  const set = (origins, failed = {}, countsFrom = 0) => ({
+    set: { origins, failed: new Map(Object.entries(failed)), countsFrom },
   });
+  const provedBy = ({ proven }) => proven.get(A)?.run;
   const choose = (sets, over = {}) => chooseByProofs({ files: [A], sets, compare, ...over });
   const reasonOf = ({ unproven }) => unproven.get(A)?.reason;
 
   it("proves a file by any pass that still holds, and names its run", () => {
     const sets = [set([origin(5, { [A]: "function_changed" })]), set([origin(3, { [A]: null })])];
-    expect(choose(sets)).toEqual({ proven: new Map([[A, 3]]), unproven: new Map() });
+    expect(provedBy(choose(sets))).toBe(3);
+    expect(choose(sets).unproven).toEqual(new Map());
   });
 
   it("runs a file whose every pass has ended, for what ended the newest", () => {
@@ -52,7 +56,13 @@ describe("choosing tests by their proofs (ADR-1211)", () => {
   it("ends the passes from before a failure of any place, and takes one from after it", () => {
     const old = set([origin(3, { [A]: null })]);
     expect(reasonOf(choose([old, set([], { [A]: 4 })]))).toBe(NO_PROOF.failedSince);
-    expect(choose([set([origin(5, { [A]: null })]), set([], { [A]: 4 })]).proven.get(A)).toBe(5);
+    expect(provedBy(choose([set([origin(5, { [A]: null })]), set([], { [A]: 4 })]))).toBe(5);
+  });
+
+  it("counts no pass from before a run that could not name its failures, at any place", () => {
+    const unread = set([origin(6, { [B]: null })], {}, 6);
+    expect(reasonOf(choose([set([origin(3, { [A]: null })]), unread]))).toBe(NO_PROOF.unreadSince);
+    expect(provedBy(choose([set([origin(6, { [A]: null })]), unread]))).toBe(6);
   });
 
   it("runs what failed on a red main, whatever proves it", () => {
@@ -131,7 +141,8 @@ describe("the choice for a tree that is checked out (ADR-1211)", () => {
             place: "main",
             run: 3,
             set: {
-              failed: new Map(),
+              failed: new Map([[B, 2]]),
+              countsFrom: 1,
               origins: [
                 {
                   run: 3,
@@ -154,17 +165,27 @@ describe("the choice for a tree that is checked out (ADR-1211)", () => {
       },
     });
     const reasons = [...made.choice.unproven].map(([file, { reason }]) => [file, reason]);
-    return { proven: [...made.choice.proven.keys()], reasons: Object.fromEntries(reasons), places };
+    return {
+      proven: [...made.choice.proven.keys()],
+      reasons: Object.fromEntries(reasons),
+      places,
+      carried: made.carried,
+    };
   }
 
   it("runs the file whose function changed and the new one, and no other", async () => {
-    const { proven, reasons, places } = await choiceFor({
+    const { proven, reasons, places, carried } = await choiceFor({
       [SOURCE]: files[SOURCE].replace("run = () => 1", "run = () => 2"),
       [LATER]: "later",
     });
     expect(proven).toEqual([B]);
     expect(reasons).toEqual({ [A]: "function_changed", [LATER]: NO_PROOF.noRecord });
     expect(places.map(({ place }) => place)).toEqual(["main"]);
+    // The next set takes on the proof that held, on its own tree, and what the sets knew of failures.
+    expect(carried.origins.map(({ tree, proofs }) => [tree, [...proofs.keys()]])).toEqual([
+      [treeOf(passed), [B]],
+    ]);
+    expect(carried).toMatchObject({ failed: new Map([[B, 2]]), countsFrom: 1 });
   });
 
   it("proves both files when only a function that none of them runs changed", async () => {
@@ -181,7 +202,8 @@ describe("the choice for a tree that is checked out (ADR-1211)", () => {
     const gone = await choiceFor(nothing, { origin: { tree: "c".repeat(40) } });
     expect(gone.proven).toEqual([]);
     expect(gone.reasons[A]).toBe(NO_PROOF.notCompared);
-    expect((await choiceFor(nothing, { readRed: () => null })).proven).toEqual([]);
+    const red = await choiceFor(nothing, { readRed: () => null });
+    expect(red).toMatchObject({ proven: [], carried: null });
   });
 });
 
@@ -220,7 +242,7 @@ describe("the report of a choice (ADR-1211)", () => {
     sets: [{ place: "main", run: 3 }],
     files: [A, B, "scripts/quality/test/c.test.mjs"],
     choice: {
-      proven: new Map([[A, 3]]),
+      proven: new Map([[A, { run: 3 }]]),
       unproven: new Map([
         [B, { reason: "function_changed", detail: "x" }],
         ["scripts/quality/test/c.test.mjs", { reason: "no_record", detail: "y" }],
@@ -237,13 +259,37 @@ describe("the report of a choice (ADR-1211)", () => {
       unproven: { files: 2, seconds: 3 },
       reasons: { function_changed: 1, no_record: 1 },
     });
-    expect(choiceMarkdown(record)).toContain("Without a proof: 2 files, 3 s");
+    expect(choiceMarkdown(record, false)).toContain("Without a proof: 2 files, 3 s");
+    expect(choiceMarkdown(record, false)).toContain("changes nothing");
+    expect(choiceMarkdown(record, true)).toContain("only the files without a proof");
     expect(readChoice(JSON.stringify(record))).toEqual(record);
     expect(() => readChoice("{}")).toThrow("ci_proof_choice_contract");
   });
 
+  it("starts as many shards as the files without a proof need, at least one and at most all", () => {
+    const shards = (seconds) => shardsOf({ unproven: { seconds } }, 6);
+    expect(shards(0)).toEqual([1]);
+    expect(shards(600)).toEqual([1]);
+    expect(shards(601)).toEqual([1, 2]);
+    expect(shards(90_000)).toEqual([1, 2, 3, 4, 5, 6]);
+  });
+
+  it("names its proven files for its own tree only", () => {
+    expect(provenFor(record, "t")).toEqual(new Set([A]));
+    expect(() => provenFor(record, "another")).toThrow("ci_proof_choice_tree");
+  });
+
   it("names as a miss only a failed file that it called proven", () => {
-    expect(missesOf(record, new Set([A, B]))).toEqual([{ file: A, run: 3 }]);
-    expect(missesOf(record, new Set([B]))).toEqual([]);
+    const judged = (files, everyResult = true) =>
+      missesRecord(record, { failedFiles: new Set(files), everyResult });
+    expect(judged([A, B])).toMatchObject({
+      complete: true,
+      failed: 2,
+      missed: [{ file: A, run: 3 }],
+    });
+    expect(judged([B])).toMatchObject({ complete: true, failed: 1, missed: [] });
+    // Tests failed, so a run that names no failed file, or not all of them, is unknown.
+    expect(judged([])).toMatchObject({ complete: false, missed: [] });
+    expect(judged([B], false)).toMatchObject({ complete: false, missed: [] });
   });
 });
