@@ -34,7 +34,7 @@ const wholeMatrix = JSON.parse(/\|\| '(\[[^\]]+\])'/u.exec(strategy.matrix.shard
 const namesOf = (shards, proof = "") =>
   shards.map((shard) =>
     shardName
-      .replace(/\$\{\{ needs\.plan\.outputs\.testSelection == .*? \}\}/u, proof)
+      .replace(/\$\{\{ needs\.proof-choice\.outputs\.leaves_out == .*? \}\}/u, proof)
       .replace("${{ matrix.shard }}", String(shard))
       .replace("${{ strategy.job-total }}", String(shards.length)),
   );

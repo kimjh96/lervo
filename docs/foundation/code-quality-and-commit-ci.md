@@ -169,7 +169,9 @@ Without `strict`, a pull request can merge with checks from an older base, and a
   - `redCommit`, the first red commit, and `lastRedCommit`, the latest;
   - `failedJobs`, and `failedFiles`, taken from the failed shards' ledgers, at most 256;
   - `selectFull`, which is true when a job other than the tests failed or no ledger named a file;
-  - `cause`: `selection_miss` when the merged pull request's own affected selection skipped a failing file, `combined` when it ran them and passed (two changes that fail only together), and otherwise `unknown`.
+  - `cause`: `proof_missed` when an older pass was taken as proof for a failing file, which also [stops every proof](ci-test-proof-choice.md#the-stop-of-every-proof), `selection_miss` when the merged pull request's own affected selection skipped a failing file, `combined` when it ran them and passed (two changes that fail only together), and otherwise `unknown`.
+  - `unwrittenStop`, only while a [stop of every proof](ci-test-proof-choice.md#the-stop-of-every-proof) could not be written: what it has to say. The next guard writes the stop and takes this out;
+  - `passedCommit`, only when `main` passed while that stop was owed: the commit that passed. The guard that writes the stop clears the mark with it, and a later failure takes it out.
 
   A later red commit adds its jobs and files and becomes `lastRedCommit`. A commit before the first red one that fails late becomes `redCommit`. Each write leases the marker it read. A run that loses the race reads the marker again and decides again, up to three times. Two runs that decide the same marker in the same second write the same marker commit, and Git reports the second push as up to date without checking its lease, so that push counts as a lost race too, unless the run leased that very commit and rewrote the marker unchanged. Guard runs have no concurrency group, since GitHub would cancel a pending run when the next one arrives.
 

@@ -36,6 +36,7 @@ async function queueWithRelease(numbers, { options, release } = {}) {
       afterMerge: async () => {},
       template,
       readMainRed: () => ({ status: "none" }),
+      readProofStop: () => null,
       log: (line) => logs.push(line),
       sleep: async () => {},
       now: () => (clock += 1),
@@ -179,6 +180,7 @@ describe("asking for a release to land", () => {
       review,
       template,
       readMainRed: () => ({ status: "none" }),
+      readProofStop: () => null,
       log,
       sleep: async () => double.finishRuns(),
     });

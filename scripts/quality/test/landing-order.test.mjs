@@ -79,7 +79,12 @@ function scene(options) {
   const now = () => clock;
   const double = landingGitHubDouble({ now, ...options });
   const { github } = double;
-  const drive = { template, readMainRed: () => ({ status: "none" }), log: () => {} };
+  const drive = {
+    template,
+    readMainRed: () => ({ status: "none" }),
+    readProofStop: () => null,
+    log: () => {},
+  };
   const read = async () => queueOf(await github.openPullRequests(), await github.loneBranches());
   return {
     ...double,

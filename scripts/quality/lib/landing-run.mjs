@@ -1,5 +1,6 @@
 // The Code quality run of a landing (ADR-1047): what its verdict needs, its rerun, and its end.
 import { allPages, refusedCall, refusedWith } from "./ci-github-rest.mjs";
+import { leavesProvenOut } from "./ci-test-shard-jobs.mjs";
 import { CANCELLED_RUN, RUN_ENDED } from "./landing-verdict.mjs";
 
 /**
@@ -50,6 +51,12 @@ export async function newestOfRuns(api, repository, runs) {
     jobFailed,
     timedOutJob: jobFailed ? null : await timedOutJob(api, repository, jobs),
   };
+}
+
+/** Whether `run` left tests out because older passes prove them (ADR-1211): its jobs say so. */
+export async function leftProvenOut(api, repository, run) {
+  const path = `repos/${repository}/actions/runs/${run.id}/attempts/${run.run_attempt}/jobs`;
+  return (await allPages(api, path, (page) => page.jobs)).some(({ name }) => leavesProvenOut(name));
 }
 
 /** Starts the ended run `runId` again; false when GitHub refuses it. */

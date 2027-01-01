@@ -24,6 +24,7 @@ const choice = readChoice(await readFile(resolve(choiceDirectory, CHOICE_FILE), 
 await mkdir(ledgers, { recursive: true });
 const read = await readShardLedgers(ledgers);
 const record = missesRecord(choice, {
+  attempt: Number(process.env.GITHUB_RUN_ATTEMPT),
   failedFiles: new Set(
     read.flatMap(({ files }) =>
       files.filter(({ result }) => result === "failed").map(({ file }) => file),

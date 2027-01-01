@@ -742,7 +742,7 @@ jobs:
   test:
     # A run without the proven files has names of its own, so no reader takes its shards for those of a
     # whole run (ADR-1211). Their count follows from what is left to run.
-    name: Tests${{ needs.plan.outputs.testSelection == 'unproven' && ' without a proof' || '' }} (shard ${{ matrix.shard }}/${{ strategy.job-total }})
+    name: Tests${{ needs.proof-choice.outputs.leaves_out == 'true' && ' without a proof' || '' }} (shard ${{ matrix.shard }}/${{ strategy.job-total }})
     # Shards start once the build is shared, without waiting for lint, which takes longer than the
     # build (ADR-0725); a lint failure still fails the run.
     # The choice by proofs is made beside the build. When it cannot be made, every test runs.
@@ -1133,6 +1133,8 @@ jobs:
       made: ${{ steps.publish.outcome == 'success' }}
       # The shards of an `unproven` run; empty runs every test in six.
       shards: ${{ steps.publish.outcome == 'success' && steps.choose.outputs.shards || '' }}
+      # Whether those shards leave any file out. Without one the run is a whole run, and is called so.
+      leaves_out: ${{ steps.publish.outcome == 'success' && steps.choose.outputs.leaves_out || '' }}
     steps:
       - name: Check out repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2

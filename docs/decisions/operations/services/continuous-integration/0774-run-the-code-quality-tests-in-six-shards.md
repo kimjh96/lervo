@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-08
+Amended by: [ADR-1211](../merge-admission/1211-choose-tests-from-the-proof-sets-that-runs-leave-behind-a-switch.md)
 Amends: [ADR-0496](../0496-share-exact-ci-builds-and-separate-release-generation-from-verification.md) (four test shards with two workers each), [ADR-0565](../0565-record-what-each-ci-test-file-reads-before-reusing-its-result.md) (a trusted run passed its four shards), [ADR-0691](../../../execution/verification/0691-salvage-partial-test-ledgers-from-cancelled-shards.md) (A1: a trusted main run passed all four shards)
 Related: [ADR-0741](0741-run-main-checks-within-the-runner-cap.md), [ADR-0767](0767-tag-a-pinned-release-candidate-before-it-merges-and-never-hold-main.md), `pli_0acad109`, `pli_bb2b33fa`
 

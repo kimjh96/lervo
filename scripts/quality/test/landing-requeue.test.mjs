@@ -24,7 +24,12 @@ async function scene(count) {
     double.add(number);
     await github.writeStatus(`h${number}`, "pending", requestDescription({ review }));
   }
-  const drive = { template, readMainRed: () => ({ status: "none" }), now };
+  const drive = {
+    template,
+    readMainRed: () => ({ status: "none" }),
+    readProofStop: () => null,
+    now,
+  };
   const step = async (port = github) => {
     clock += MINUTE;
     const queue = queueOf(await github.openPullRequests(), await github.loneBranches());

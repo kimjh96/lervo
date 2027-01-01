@@ -348,18 +348,18 @@ describe("code-quality workflow", () => {
     );
     // A choice by proofs that decides names the shards (ADR-1211), and the jobs say so.
     assert.deepEqual(shardsOf("[1,2]"), [1, 2]);
-    const named = (testSelection) =>
+    const named = (leavesOut) =>
       job.name.replaceAll(/\$\{\{.*?\}\}/gu, (expression) =>
         evaluateWorkflowValue(expression, {
-          needs: { plan: { outputs: { testSelection } } },
+          needs: { "proof-choice": { outputs: { leaves_out: leavesOut } } },
           matrix: { shard: 1 },
           strategy: { "job-total": CI_TEST_SHARD_COUNT },
         }),
       );
-    for (const whole of ["full", "affected"])
-      assert.equal(named(whole), ciTestShardJobName(1), whole);
-    assert.match(named("unproven"), CI_TEST_JOB);
-    assert.doesNotMatch(named("unproven"), CI_TEST_SHARD_JOB);
+    // No choice, one that could not be published, and one that proves nothing all run every test.
+    for (const whole of ["", "false"]) assert.equal(named(whole), ciTestShardJobName(1), whole);
+    assert.match(named("true"), CI_TEST_JOB);
+    assert.doesNotMatch(named("true"), CI_TEST_SHARD_JOB);
     assert.equal(job.strategy["fail-fast"], false);
     assert.ok(job["timeout-minutes"] <= 60);
     const runs = job.steps.map(({ run }) => run).filter(Boolean);
@@ -1156,10 +1156,14 @@ it("lets only the shards read the choice by proofs, and its jobs no part in the 
 
 it("leaves proven tests out only when the plan says so and the choice was published (ADR-1211)", async () => {
   const { plan, test, "proof-choice": choice } = parse(await readFile(workflowPath, "utf8")).jobs;
-  const shards = (published, written) =>
-    evaluateWorkflowValue(choice.outputs.shards, {
-      steps: { publish: { outcome: published }, choose: { outputs: { shards: written } } },
+  const output = (name) => (published, written) =>
+    evaluateWorkflowValue(choice.outputs[name], {
+      steps: { publish: { outcome: published }, choose: { outputs: { [name]: written } } },
     });
+  const shards = output("shards");
+  const leavesOut = output("leaves_out");
+  assert.equal(leavesOut("success", "true"), "true");
+  assert.equal(leavesOut("failure", "true"), "");
   assert.equal(shards("success", "[1]"), "[1]");
   assert.equal(shards("success", ""), "");
   for (const outcome of ["failure", "skipped"]) assert.equal(shards(outcome, "[1]"), "", outcome);

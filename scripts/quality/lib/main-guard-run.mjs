@@ -10,8 +10,10 @@ import {
   PREPARED_CLI_RELEASE_COMMIT,
   RELEASE_PREPARATION_SUBJECTS,
 } from "./ci-release-metadata.mjs";
+import { PROOFS_DECIDE } from "./ci-proof-admission.mjs";
+import { MISSES_ARTIFACT, MISSES_FILE, readMisses } from "./ci-proof-choice-report.mjs";
 import { CI_TEST_LEDGER_ARTIFACT_GLOB } from "./ci-test-ledger-artifacts.mjs";
-import { holdsEveryCiTestShard } from "./ci-test-shard-jobs.mjs";
+import { CI_TEST_JOB, holdsEveryCiTestShard } from "./ci-test-shard-jobs.mjs";
 import { readCiTestWorkspace, selectCiTests } from "./ci-test-selection.mjs";
 import {
   classifyFailure,
@@ -19,9 +21,11 @@ import {
   failedLedgerFiles,
   FINAL_ATTEMPT,
 } from "./main-guard.mjs";
-import { probeBranch, probedEntry } from "./main-guard-search.mjs";
+import { clearAfterPass } from "./main-guard-clear.mjs";
 import { revertAfterMark } from "./main-guard-revert.mjs";
-import { contains, deleteMainRed, readMainRed, writeMainRed } from "./main-red-marker.mjs";
+import { contains, lostMarkerRace, readMainRed, writeMainRed } from "./main-red-marker.mjs";
+import { proofsFoundWrong, STOPPED_BY } from "./proof-finding.mjs";
+import { stopProofs } from "./proof-stop.mjs";
 
 /**
  * The main guard's effects (ADR-0725, decision 2) for one finished Code quality push run on
@@ -145,6 +149,30 @@ export function ledgers(gh, repository, runId, directory) {
   return found;
 }
 
+/** What the run says of failed tests that a proof stood for, or `null` when it left no such record. */
+function missesOf(gh, repository, runId, directory) {
+  const place = join(directory, MISSES_ARTIFACT);
+  try {
+    gh([
+      "run",
+      "download",
+      String(runId),
+      "--repo",
+      repository,
+      "--name",
+      MISSES_ARTIFACT,
+      "--dir",
+      place,
+    ]);
+    return readMisses(readFileSync(join(place, MISSES_FILE), "utf8"));
+  } catch (error) {
+    process.stdout.write(
+      `main_guard_misses_unread: run ${runId} does not say whether proofs stood for its failed tests. ${error.message}\n`,
+    );
+    return null;
+  }
+}
+
 /** Whether the merged pull request's own affected selection would have missed a failing file. */
 export function selectionMiss(git, repositoryRoot, commit, files) {
   if (files.length === 0) return null;
@@ -158,29 +186,6 @@ export function selectionMiss(git, repositoryRoot, commit, files) {
   });
   if (selection.testSelection === "full") return false;
   return files.some((file) => !selection.testUnits.some((unit) => file.startsWith(`${unit}/`)));
-}
-
-function clear({ git, gh, repository, read, commit }) {
-  deleteMainRed(git, read.commit);
-  // A search still pending has nothing left to find; its probe branch is only a ref.
-  const probed = read.marker.search && probedEntry(read.marker.search).commit;
-  if (probed) git(["push", "--quiet", "origin", `:refs/heads/${probeBranch(probed)}`]);
-  const revert = read.marker.revertPullRequest;
-  if (!Number.isSafeInteger(revert)) return;
-  const state = JSON.parse(
-    gh(["pr", "view", String(revert), "--repo", repository, "--json", "state"]),
-  ).state;
-  if (state === "OPEN")
-    gh([
-      "pr",
-      "close",
-      String(revert),
-      "--repo",
-      repository,
-      "--delete-branch",
-      "--comment",
-      `Main passed at ${commit}, which contains ${read.marker.redCommit}; the main guard closes this revert.`,
-    ]);
 }
 
 /** Whether `runId` is still the newest check of `main`. */
@@ -199,14 +204,27 @@ function observe({
   commit,
   ledgerDirectory,
   repositoryRoot,
+  proofsDecide,
 }) {
   const failed = conclusion === "failure" || conclusion === "timed_out";
   const jobs = failed ? failedJobs(gh, repository, runId, attempt) : [];
   const kind = failed ? classifyFailure(jobs) : null;
   const red = failed && attempt >= FINAL_ATTEMPT;
   const files = red ? failedLedgerFiles(ledgers(gh, repository, runId, ledgerDirectory)) : [];
+  const testsFailed = red && jobs.some(({ name }) => CI_TEST_JOB.test(name));
+  const wrongProofs = testsFailed
+    ? proofsFoundWrong({
+        misses: missesOf(gh, repository, runId, ledgerDirectory),
+        attempt,
+        decides: proofsDecide,
+        commit,
+        run: Number(runId),
+      })
+    : null;
   return {
     kind,
+    wrongProofs,
+    proofMissed: wrongProofs?.cause === STOPPED_BY.missed,
     newestPush:
       conclusion === "cancelled" && attempt < FINAL_ATTEMPT
         ? isNewestPush(gh, repository, runId)
@@ -222,8 +240,15 @@ function observe({
   };
 }
 
-/** Marker writes lease the marker they read; a lost race reads again and decides again. */
-const WRITE_ATTEMPTS = 3;
+/** The error of `act`, or `null`. */
+function errorOf(act) {
+  try {
+    act();
+    return null;
+  } catch (error) {
+    return error;
+  }
+}
 
 export function runMainGuard({ git, gh, repositoryRoot, environment, now, ledgerDirectory }) {
   const {
@@ -244,7 +269,14 @@ export function runMainGuard({ git, gh, repositoryRoot, environment, now, ledger
     commit,
     ledgerDirectory,
     repositoryRoot,
+    proofsDecide: environment.LERVO_CI_TEST_PROOFS === PROOFS_DECIDE,
   });
+  // Before the mark, so that a guard cut off between them leaves the stop. When it cannot be written,
+  // the mark goes on and keeps it.
+  const stopError =
+    seen.wrongProofs === null
+      ? null
+      : errorOf(() => stopProofs(git, { found: seen.wrongProofs, now }));
   for (let write = 1; ; write += 1) {
     const read = readMainRed(git);
     if (read.status === "unreadable") throw new Error("main_guard_marker_unreadable");
@@ -261,6 +293,7 @@ export function runMainGuard({ git, gh, repositoryRoot, environment, now, ledger
       commit,
       marker,
       now,
+      unwrittenStop: stopError === null ? null : seen.wrongProofs,
       runId: Number(runId),
       parentPassed: passed,
       wholePass:
@@ -280,11 +313,10 @@ export function runMainGuard({ git, gh, repositoryRoot, environment, now, ledger
     }
     if (decision.action === "clear") {
       try {
-        clear({ git, gh, repository, read, commit });
+        clearAfterPass({ git, gh, repository, read, commit, now });
       } catch (error) {
         // Another run changed the marker meanwhile: read it again and decide again.
-        if (error?.message !== "main_guard_marker_push_rejected" || write >= WRITE_ATTEMPTS)
-          throw error;
+        if (!lostMarkerRace(error, write)) throw error;
         continue;
       }
     }
@@ -294,8 +326,7 @@ export function runMainGuard({ git, gh, repositoryRoot, environment, now, ledger
     try {
       written = writeMainRed(git, decision.marker, read.status === "read" ? read.commit : null);
     } catch (error) {
-      if (error?.message !== "main_guard_marker_push_rejected" || write >= WRITE_ATTEMPTS)
-        throw error;
+      if (!lostMarkerRace(error, write)) throw error;
       continue;
     }
     const revert = decision.revert
@@ -309,6 +340,7 @@ export function runMainGuard({ git, gh, repositoryRoot, environment, now, ledger
       cause: decision.cause,
       ...(revert === null ? {} : { revert }),
       ...(search === null ? {} : { search }),
+      ...(seen.wrongProofs === null ? {} : { wrongProofs: seen.wrongProofs, stopError }),
     };
   }
 }

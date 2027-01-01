@@ -1,7 +1,7 @@
 // Where a pass has to stand to be a proof for a run (ADR-1202). The count of step 3 and the choice of
 // step 4 ask this one function, so what was counted is what decides (ADR-1211).
 import { MAIN_BRANCH } from "./ci-main-moved.mjs";
-import { isLandingBranch } from "./landing-queue.mjs";
+import { isLandingBranch, isLoneBranch } from "./landing-queue.mjs";
 
 /** Where a pass stands to the run that could take it. */
 export const PASS_PLACE = { branch: "branch", main: "main", joined: "joined_head" };
@@ -17,10 +17,13 @@ export const reachesMain = (run) => onMain(run) || isLandingBranch(run.head_bran
  */
 export function proofPlaces({ git, branch, head, tested }) {
   const base = git.mainBase(tested);
+  /** Whether `main` has the tree of `run` at or below `base`. */
+  const below = ({ head_sha: commit, head_branch: from }) =>
+    git.isAncestor(commit, base) || (isLoneBranch(from) && git.mergedAlone(commit, base));
   const places = [
     {
       place: PASS_PLACE.main,
-      holds: (run) => reachesMain(run) && base !== null && git.isAncestor(run.head_sha, base),
+      holds: (run) => reachesMain(run) && base !== null && below(run),
     },
   ];
   if (isLandingBranch(branch))

@@ -2,6 +2,7 @@ import { CONSEQUENT_JOBS } from "./ci-consequent-jobs.mjs";
 import { validTestFile } from "./ci-test-selection.mjs";
 import { CI_TEST_JOB as TEST_JOB } from "./ci-test-shard-jobs.mjs";
 import { validSearch } from "./main-guard-search.mjs";
+import { isFinding, joinFindings } from "./proof-finding.mjs";
 
 /**
  * ADR-0725, decision 2: what the main guard does after a Code quality push run on `main` ends.
@@ -34,7 +35,9 @@ export function parseMainRed(text) {
     !value.failedFiles.every(validTestFile) ||
     !Array.isArray(value.failedJobs) ||
     !value.failedJobs.every((job) => typeof job === "string") ||
-    !validSearch(value.search)
+    !validSearch(value.search) ||
+    !(value.unwrittenStop === undefined || isFinding(value.unwrittenStop)) ||
+    !(value.passedCommit === undefined || COMMIT.test(value.passedCommit))
   )
     return null;
   return {
@@ -96,6 +99,8 @@ export function failedLedgerFiles(ledgers) {
  *   run for a newer one but promises no order, so the newest itself can be dropped (ADR-1044).
  * - `wholePass`: whether a passed run held every test shard. Any other pass, such as one on a
  *   landing's word or of documentation alone, says nothing about the mark (ADR-1187).
+ * - `proofMissed`: whether a proof stood for a failing file (ADR-1215). `unwrittenStop`: the finding
+ *   whose stop could not be written, or null; the marker keeps it until a later guard writes it.
  * - `selectionMiss`: whether the merged pull request's own affected selection skipped a failing
  *   file; null when that cannot be told.
  *
@@ -150,6 +155,8 @@ function mark({
   kind,
   failedJobs,
   failedFiles,
+  proofMissed,
+  unwrittenStop = null,
   selectionMiss,
   runId,
   now,
@@ -165,23 +172,37 @@ function mark({
   const cause =
     kind === "release_metadata"
       ? "release_metadata"
-      : kind !== "tests" || failedFiles.length === 0 || selectionMiss === null
-        ? "unknown"
-        : selectionMiss
-          ? "selection_miss"
-          : "combined";
-  const bounded = { ...failures, selectFull };
+      : proofMissed
+        ? "proof_missed"
+        : kind !== "tests" || failedFiles.length === 0 || selectionMiss === null
+          ? "unknown"
+          : selectionMiss
+            ? "selection_miss"
+            : "combined";
+  const owed = marker?.unwrittenStop;
+  const stop =
+    unwrittenStop !== null && owed !== undefined
+      ? joinFindings(owed, unwrittenStop, containsLastRed)
+      : (unwrittenStop ?? owed);
+  const bounded = {
+    ...failures,
+    selectFull,
+    ...(stop === undefined ? {} : { unwrittenStop: stop }),
+  };
   // A later commit of an already red `main` adds what it saw and becomes the latest red commit.
-  if (marker !== null && containsRed)
+  if (marker !== null && containsRed) {
+    // A pass that waited for the stop (ADR-1215) says nothing about a run that failed after it.
+    const { passedCommit: _, ...standing } = marker;
     return {
       action: "mark",
       cause,
       marker: {
-        ...marker,
+        ...standing,
         ...bounded,
         lastRedCommit: containsLastRed ? commit : marker.lastRedCommit,
       },
     };
+  }
   const pullRequest = mergedPullRequest(subject);
   const next = {
     schemaVersion: 1,

@@ -130,7 +130,10 @@ describe("the choice for a tree that is checked out (ADR-1211)", () => {
   const treeOf = (commit) => repository.git("rev-parse", `${commit}^{tree}`);
 
   /** The choice for a pull request on top of the passed commit that changes `changes`. */
-  async function choiceFor(changes, { origin = {}, runtime = "node", readRed = () => [] } = {}) {
+  async function choiceFor(
+    changes,
+    { origin = {}, runtime = "node", readRed = () => [], readStop = () => null } = {},
+  ) {
     repository.git("checkout", "--quiet", "--detach", passed);
     const head = await repository.commit(changes);
     const tested = { revision: head, tree: treeOf(head), parents: [passed] };
@@ -146,6 +149,7 @@ describe("the choice for a tree that is checked out (ADR-1211)", () => {
       builders: NO_BUILDERS,
       files: [A, B, LATER],
       readRed,
+      readStop,
       readSets: async (asked) => {
         places.push(
           ...asked.filter(({ holds }) => holds({ head_branch: "main", head_sha: passed })),
@@ -219,6 +223,12 @@ describe("the choice for a tree that is checked out (ADR-1211)", () => {
     expect(gone.reasons[A]).toBe(NO_PROOF.notCompared);
     const red = await choiceFor(nothing, { readRed: () => null });
     expect(red).toMatchObject({ proven: [], carried: null });
+  });
+
+  it("proves nothing while proofs are stopped, and reads and carries no older one (ADR-1215)", async () => {
+    const stopped = await choiceFor({}, { readStop: () => "proof_missed 7" });
+    expect(stopped).toMatchObject({ proven: [], places: [], carried: null });
+    expect(new Set(Object.values(stopped.reasons))).toEqual(new Set([NO_PROOF.stopped]));
   });
 });
 
@@ -296,8 +306,9 @@ describe("the report of a choice (ADR-1211)", () => {
 
   it("names as a miss only a failed file that it called proven", () => {
     const judged = (files, everyResult = true) =>
-      missesRecord(record, { failedFiles: new Set(files), everyResult });
+      missesRecord(record, { attempt: 2, failedFiles: new Set(files), everyResult });
     expect(judged([A, B])).toMatchObject({
+      attempt: 2,
       complete: true,
       failed: 2,
       missed: [{ file: A, run: 3 }],

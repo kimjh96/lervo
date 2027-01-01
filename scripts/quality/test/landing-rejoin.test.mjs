@@ -24,7 +24,15 @@ async function flaked(count) {
   const step = async () => {
     const queue = queueOf(await github.openPullRequests(), await github.loneBranches());
     const readMainRed = () => ({ status: "none" });
-    return (await landingStep({ github, queue, readMainRed, template: "## Summary\n" })).step;
+    return (
+      await landingStep({
+        github,
+        queue,
+        readMainRed,
+        readProofStop: () => null,
+        template: "## Summary\n",
+      })
+    ).step;
   };
   await step();
   const failed = double.landings()[0].number;

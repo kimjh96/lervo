@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2027-01-01
 Amends: [ADR-1047](1047-land-passed-pull-requests-together-through-one-verified-landing.md) (decision 2: where an open landing is read; decision 4: what merges; decision 6: what sets a head aside), [ADR-1080](1080-run-every-landing-on-mains-own-code-and-let-a-wrongly-split-landing-stand-again.md) (decision 4: which heads `rejoin` frees), [ADR-1193](1193-let-one-run-on-main-land-what-passed.md) (decision 1: the token's permissions; decision 4: how a landing of one head merges; decision 5: what follows a refused merge of one head)
+Amended by: [ADR-1215](1215-stop-every-proof-after-a-missed-one-until-its-repair-is-on-main.md) (decision 2: the merge also asks whether proofs are stopped)
 Related: [ADR-0786](../continuous-integration/0786-verify-open-pull-requests-again-when-main-changes-what-they-touch.md), [ADR-1159](1159-run-a-pull-requests-own-tests-first-and-leave-its-dependents-to-the-landing.md), [ADR-1162](1162-verify-the-distribution-before-a-release-candidate-exists.md), [ADR-1183](1183-run-only-what-a-tree-has-no-proof-for-and-merge-from-the-check-itself.md) (step 4), [ADR-1187](1187-let-a-push-to-main-take-the-pass-of-the-landing-that-made-it.md), `pli_667071173722b184d1c48077`
 
 ## Context
@@ -53,12 +54,14 @@ Code: `landing-lone.mjs` moves such a landing, `landing-lone-branches.mjs` reads
 - **A failed landing of one head leaves no pull request to read.** The head's status links the failed run.
 - **The old form `awaits-main=<number>` is no longer read.** A head set aside that way has to be asked for again. Each such head is looked for when this merges.
 - **A landing that failed for a reason outside its heads is still split.** That is not part of this decision. Of the 18 landings with a failed job in this time, nine held only heads that later landed unchanged. Five of those failed on a security advisory published that day.
-- **Step 4 of ADR-1183 keeps working.** It reads the `landing/` prefix and the checked commit, and both stay.
+- **Step 4 of ADR-1183 finds the pass of such a landing by the merge.** The commit that was checked never reaches `main`, so a later run does not find it below its own place there. It asks for the commit of `main` with the same two parents and the same tree (`mergedAlone` in `scripts/quality/lib/ci-proof-git.mjs`). When GitHub no longer has the checked commit, the pass is no proof and more tests run.
+- **No merged landing leaves its branch.** The step deletes the branch of a landing of several heads after the merge as well. One that is cut off between the two leaves it, and it can be deleted by hand.
 - **Rollback.** Revert the change. Branches under `landing/lone/` are then unknown to the queue: delete them, and ask again for a head whose status says `awaits-main-run`.
 
 ## Verification
 
 - `scripts/quality/test/landing-lone.test.mjs`: the merge, a moved `main`, a withdrawal, open holds, each way into decision 5, and the documentation-only merge with its refusals.
+- `scripts/quality/test/ci-proof-git.test.mjs`: the pass of a merged landing of one head is found, and not that of one that did not merge, whose merge has another tree, or that is gone.
 - The other `landing-*.test.mjs` run the queue with both kinds of landing. `landing-own-steps.test.mjs` cuts runs off around each call to GitHub.
 - Read from GitHub on 2027-01-01: the query for the branches answers, and decision 4 says yes for #3244 and #3250 and no for #3200, #3316, and #3341.
 - **Not seen yet:** a landing of one head on GitHub that merges this way. The first one is read after this merges.

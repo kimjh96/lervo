@@ -422,3 +422,16 @@ describe("building and merging a landing", () => {
     assert.equal((await newestOf(stoppedRun, jobs, { [read]: [cancelled] })).timedOutJob, null);
   });
 });
+
+describe("what a run left out (ADR-1215)", () => {
+  const leftOut = (...names) =>
+    adapter({
+      "GET actions/runs/7/attempts/2/jobs?per_page=100&page=1": {
+        jobs: names.map((name) => ({ name })),
+      },
+    }).github.leftProvenOut({ id: 7, run_attempt: 2 });
+  it("is told by the names of the shards of its newest attempt", async () => {
+    assert.equal(await leftOut("Plan verification", "Tests without a proof (shard 1/2)"), true);
+    assert.equal(await leftOut("Plan verification", "Tests (shard 1/6)"), false);
+  });
+});

@@ -8,6 +8,7 @@ export const CHOICE_FILE = "choice.json";
 export const CARRIED_FILE = "carried.json.gz";
 /** The file of the failed tests it called proven, in an artifact of its own. */
 export const MISSES_FILE = "misses.json";
+export const MISSES_ARTIFACT = "lervo-ci-proof-misses";
 /** How many missed files a report names. */
 const LISTED_MISSES = 20;
 const MS = 1_000;
@@ -99,17 +100,27 @@ const missesOf = (choice, failedFiles) =>
 
 /**
  * What a run with failed tests says of its misses. `complete` is `false` when a shard left no whole
- * ledger, or when no failed file has a name: then there may be misses that nobody sees.
+ * ledger, or when no failed file has a name: then there may be misses that nobody sees. `attempt` is the
+ * run's, since a later one that publishes nothing leaves the older record in place.
  */
-export function missesRecord(choice, { failedFiles, everyResult }) {
+export function missesRecord(choice, { attempt, failedFiles, everyResult }) {
   return {
     contract: MISSES_CONTRACT,
     run: choice.run,
+    attempt,
     tree: choice.tree,
     complete: everyResult && failedFiles.size > 0,
     failed: failedFiles.size,
     missed: missesOf(choice, failedFiles),
   };
+}
+
+/** The record of misses in `text`; it throws for anything else. */
+export function readMisses(text) {
+  const misses = JSON.parse(text);
+  if (misses.contract !== MISSES_CONTRACT)
+    throw new Error(`ci_proof_misses_contract: ${misses.contract}`);
+  return misses;
 }
 
 export const missesMarkdown = (misses) =>
