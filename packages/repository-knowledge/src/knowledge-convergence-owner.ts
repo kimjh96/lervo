@@ -138,13 +138,16 @@ async function closingDebt(
   }
 }
 
+/** How long acknowledged deliveries stay, how many newest stay longer, and the most one turn drops. */
+const ACKNOWLEDGED_DELIVERIES = { keptDays: 7, keepMostRecent: 1_024, limit: 1_000 } as const;
+
 /** Canonical stage handoffs survive pruning their acknowledged scheduling projections. */
 function pruneAcknowledgedDeliveries(events: OutboxStore, now: Date): void {
+  const { keptDays, ...bounds } = ACKNOWLEDGED_DELIVERIES;
   events.purgeAcknowledged({
     destinationId: KNOWLEDGE_CONVERGENCE_DESTINATION,
-    before: new Date(now.getTime() - 7 * 24 * 60 * 60_000).toISOString(),
-    keepMostRecent: 1_024,
-    limit: 1_000,
+    before: new Date(now.getTime() - keptDays * 24 * 60 * 60_000).toISOString(),
+    ...bounds,
   });
 }
 
