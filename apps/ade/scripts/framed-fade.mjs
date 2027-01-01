@@ -2,16 +2,10 @@
 // reads of it. A runner without a graphics device took 120 to 150 ms for a frame of a question's glass,
 // and 1 to 3.6 s for each of the first six it drew, one for each blur radius. So the 200 ms of a fade
 // held two frames, three fades in a row were too short to read, and `main` was red for it (pli_b04fed4d).
-/* global document, MutationObserver -- handed to the page */
-import { REPOSITORY_ROOT } from "./interface-sources.mjs";
-import { readTokensSync } from "./token-file.mjs";
+/* global document, getComputedStyle, MutationObserver -- handed to the page */
 
 /** The frames a fade takes: as many as a screen of 60 Hz draws in its 200 ms. */
 export const FADE_FRAMES = 12;
-/** How long a view fades in for, in ms. */
-const FADE_MS = Number.parseFloat(
-  readTokensSync(REPOSITORY_ROOT, "framed-fade").motion.duration.enter.$value,
-);
 
 /**
  * Gives the page `__fades`. A scene calls `hold()` just before it changes to another view, and the
@@ -27,69 +21,72 @@ const FADE_MS = Number.parseFloat(
  * which is another scene (`view-wait-checks.mjs`). The page comes from `watchTimers`.
  */
 export const frameFades = (page) =>
-  page.evaluate(
-    ([count, lasts]) => {
-      const shown = () => document.querySelector("main [data-views] > :not([inert])");
-      const arrives = (view) => view.hasAttribute("data-enter") || view.hasAttribute("data-waits");
-      let held = [];
-      let drawn = 0;
-      let left = null;
-      let releaseTimers = null;
-      const faded = new WeakSet();
-      const holdArriving = () => {
-        const views = "main [data-views] > [data-enter]:not([inert])";
-        for (const view of document.querySelectorAll(views)) {
-          if (faded.has(view)) continue;
-          faded.add(view);
-          drawn = 0;
-          held = view.getAnimations({ subtree: true }).filter(({ effect }) => {
-            const { endTime } = effect.getComputedTiming();
-            return endTime > 0 && endTime !== Infinity;
-          });
-          for (const fade of held) {
-            // The page starts a motion on its first frame, by its start time: a held one takes none.
-            Object.defineProperty(fade, "startTime", {
-              configurable: true,
-              get: () => null,
-              set: () => {},
-            });
-            fade.pause();
-            fade.currentTime = 0;
-          }
-        }
-      };
-      const next = () => {
-        if (held.length === 0) {
-          const view = shown();
-          if (releaseTimers !== null && view !== left && !arrives(view)) {
-            releaseTimers();
-            releaseTimers = null;
-          }
-          return false;
-        }
-        drawn += 1;
-        if (drawn < count) {
-          for (const fade of held)
-            fade.currentTime = (fade.effect.getComputedTiming().endTime * drawn) / count;
-          return true;
-        }
-        for (const fade of held) {
-          delete fade.startTime;
-          fade.finish();
-        }
-        held = [];
-        return true;
-      };
-      const hold = () => {
-        left = shown();
-        releaseTimers = globalThis.__holdTimers(lasts);
-        new MutationObserver(holdArriving).observe(document.querySelector("main"), {
-          attributeFilter: ["data-enter"],
-          childList: true,
-          subtree: true,
+  page.evaluate((count) => {
+    const shown = () => document.querySelector("main [data-views] > :not([inert])");
+    const arrives = (view) => view.hasAttribute("data-enter") || view.hasAttribute("data-waits");
+    let held = [];
+    let drawn = 0;
+    let left = null;
+    let releaseTimers = null;
+    const faded = new WeakSet();
+    const holdArriving = () => {
+      const views = "main [data-views] > [data-enter]:not([inert])";
+      for (const view of document.querySelectorAll(views)) {
+        if (faded.has(view)) continue;
+        faded.add(view);
+        drawn = 0;
+        held = view.getAnimations({ subtree: true }).filter(({ effect }) => {
+          const { endTime } = effect.getComputedTiming();
+          return endTime > 0 && endTime !== Infinity;
         });
-      };
-      globalThis.__fades = { hold, next };
-    },
-    [FADE_FRAMES, FADE_MS],
-  );
+        for (const fade of held) {
+          // The page starts a motion on its first frame, by its start time: a held one takes none.
+          Object.defineProperty(fade, "startTime", {
+            configurable: true,
+            get: () => null,
+            set: () => {},
+          });
+          fade.pause();
+          fade.currentTime = 0;
+        }
+      }
+    };
+    const next = () => {
+      if (held.length === 0) {
+        const view = shown();
+        if (releaseTimers !== null && view !== left && !arrives(view)) {
+          releaseTimers();
+          releaseTimers = null;
+        }
+        return false;
+      }
+      drawn += 1;
+      if (drawn < count) {
+        for (const fade of held)
+          fade.currentTime = (fade.effect.getComputedTiming().endTime * drawn) / count;
+        return true;
+      }
+      for (const fade of held) {
+        delete fade.startTime;
+        fade.finish();
+      }
+      held = [];
+      return true;
+    };
+    const hold = () => {
+      left = shown();
+      // How long a fade lasts is the page's own token: `200ms`, or `0.2s` as a build writes it.
+      const lasts = getComputedStyle(document.documentElement)
+        .getPropertyValue("--motion-duration-enter")
+        .trim();
+      const ms = Number.parseFloat(lasts) * (lasts.endsWith("ms") ? 1 : 1000);
+      if (Number.isNaN(ms)) throw new Error("the page gives no --motion-duration-enter");
+      releaseTimers = globalThis.__holdTimers(ms);
+      new MutationObserver(holdArriving).observe(document.querySelector("main"), {
+        attributeFilter: ["data-enter"],
+        childList: true,
+        subtree: true,
+      });
+    };
+    globalThis.__fades = { hold, next };
+  }, FADE_FRAMES);
