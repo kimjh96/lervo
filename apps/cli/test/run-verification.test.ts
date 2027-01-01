@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { access, appendFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -13,8 +14,8 @@ import { prepareRunVerification } from "../src/run-verification.js";
 let base: string;
 afterEach(() => rm(base, { recursive: true, force: true }));
 
-/** Runs a suite of this one script in a linked worktree. */
-async function verify(script: string) {
+/** Runs a suite of this one script in a linked worktree, after `between` once a run was captured. */
+async function verify(script: string, between = (_worktree: string) => Promise.resolve()) {
   base = await mkdtemp(resolve(tmpdir(), "lervo-run-verification-"));
   const repository = resolve(base, "repository");
   const worktree = resolve(base, "linked");
@@ -49,11 +50,14 @@ async function verify(script: string) {
     suiteIds: [],
     artifactStore: await FileSystemCas.open(resolve(base, "cas")),
   });
+  const { revision, gitEntry } = await captureRepositorySnapshot(worktree);
+  await between(worktree);
   return verifier.verify({
     suite,
     repositoryRoot: worktree,
-    repositoryRevision: (await captureRepositorySnapshot(worktree)).revision,
-  } as Parameters<typeof verifier.verify>[0]);
+    repositoryRevision: revision,
+    gitEntry,
+  });
 }
 
 it("refuses the result of a suite that changed the worktree's Git file", async () => {
@@ -62,4 +66,15 @@ it("refuses the result of a suite that changed the worktree's Git file", async (
   await expect(verify('require("node:fs").appendFileSync(".git", "\\n")')).rejects.toMatchObject({
     code: "repository_changed_during_verification",
   });
+});
+
+it.each<[string, (worktree: string) => Promise<void>]>([
+  ["said something else", (worktree) => appendFile(resolve(worktree, ".git"), "\n")],
+  ["was gone", (worktree) => rm(resolve(worktree, ".git"))],
+])("starts no suite once the Git file %s after the run was captured", async (_how, between) => {
+  const ran = resolve(tmpdir(), `lervo-suite-ran-${randomUUID()}`);
+  await expect(
+    verify(`require("node:fs").writeFileSync(${JSON.stringify(ran)}, "")`, between),
+  ).rejects.toMatchObject({ code: "repository_snapshot_mismatch" });
+  await expect(access(ran)).rejects.toMatchObject({ code: "ENOENT" });
 });

@@ -122,8 +122,11 @@ it.each<[string, (worktree: string) => Promise<void>]>([
   ],
 ])("names the Git file of a worktree as changed once it %s", async (_how, change) => {
   const { worktree } = await linkedWorktree(["a.txt", "vendor/b.txt"]);
-  const revision = revisionWithinOneCheckout((root) => captureRepositorySnapshot(root));
   const before = await captureRepositorySnapshot(worktree);
+  const revision = revisionWithinOneCheckout(
+    (root) => captureRepositorySnapshot(root),
+    before.gitEntry,
+  );
   expect([await revision(worktree), await revision(worktree)]).toEqual([
     before.revision,
     before.revision,
