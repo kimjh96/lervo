@@ -7,6 +7,7 @@ import { checksLanding, landingAsPullRequest } from "./lib/ci-landing-check.mjs"
 import { checksMain, MAIN_CHECK_PLANS_AS } from "./lib/ci-main-check.mjs";
 import { readMainPassedPush } from "./lib/ci-main-passed-push.mjs";
 import { readPassedBase } from "./lib/ci-passed-base.mjs";
+import { PROOF_RECORDING_CALL_MS, readProofRecording } from "./lib/ci-proof-recording.mjs";
 import { createCiVerificationPlan } from "./lib/ci-verification-plan.mjs";
 import { contains, gitPort, readMainRed } from "./lib/main-red-marker.mjs";
 
@@ -81,9 +82,25 @@ const plan = createCiVerificationPlan({
   mainPassedPush,
   landedPush,
 });
+const recording = await readProofRecording({
+  // Not tried again: without an answer the run only records nothing.
+  api: githubApi({ timeoutMs: PROOF_RECORDING_CALL_MS }),
+  repository: process.env.GITHUB_REPOSITORY,
+  runId: process.env.GITHUB_RUN_ID,
+  ref,
+  plan,
+});
+if (recording.code)
+  process.stdout.write(
+    `::notice::${recording.code}: ${recording.detail}. This run records no functions.\n`,
+  );
 await appendFile(
   process.env.GITHUB_OUTPUT,
-  Object.entries({ ...plan, plannedEvent: plannedAs.eventName })
+  Object.entries({
+    ...plan,
+    plannedEvent: plannedAs.eventName,
+    recordFunctions: recording.records,
+  })
     .map(([key, value]) => `${key}=${value}\n`)
     .join(""),
 );

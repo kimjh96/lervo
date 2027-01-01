@@ -30,6 +30,25 @@ export const ciTestRepositoryPath = (root, path) => relative(root, path).split("
 const gitOf = (root) => (args) =>
   execFileSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
 
+/**
+ * What a shard ran: its run, and the commit, tree, and parents it checked out. A pull request's
+ * merge is made in the job, so a later reader makes it again from its parents (ADR-1183, step 3).
+ */
+export function readCiTestRun(root, { index, count }) {
+  const [revision, tree, ...parents] = gitOf(root)(["show", "-s", "--format=%H %T %P", "HEAD"])
+    .trim()
+    .split(" ");
+  return {
+    id: process.env.GITHUB_RUN_ID ?? "local",
+    attempt: process.env.GITHUB_RUN_ATTEMPT ?? "local",
+    revision,
+    tree,
+    parents,
+    observedAt: new Date().toISOString(),
+    shard: { index, count },
+  };
+}
+
 /** The shard's tracked paths and toolchain, computed once when the shard starts. */
 export async function readCiTestLedgerStart(root, config) {
   const tracked = new Set(gitOf(root)(["ls-files", "-z"]).split("\0").filter(Boolean));
@@ -122,6 +141,7 @@ function reduce(ledger) {
     files: ledger.files.map((file) => ({
       ...file,
       inputs: [],
+      read: [],
       listings: [],
       trees: [],
       absent: [],
@@ -156,13 +176,7 @@ export async function writeCiTestLedger({
     workspaces: await readWorkspaces(root, tracked),
     toolchain,
     changes,
-    run: {
-      id: process.env.GITHUB_RUN_ID ?? "local",
-      attempt: process.env.GITHUB_RUN_ATTEMPT ?? "local",
-      revision: gitOf(root)(["rev-parse", "HEAD"]).trim(),
-      observedAt: new Date().toISOString(),
-      shard: { index: shard.index, count: shard.count },
-    },
+    run: readCiTestRun(root, shard),
   });
   if (partial) ledger.partial = true;
   let text = JSON.stringify(ledger);

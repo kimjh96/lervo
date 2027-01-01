@@ -116,6 +116,8 @@ export async function requestDecisionComparisons(input: {
   until?: number | undefined;
   /** How long it may take; by default what a hook may spend. */
   limitMs?: number;
+  /** Whether another commit point asks for this commit; then nothing is asked for here. */
+  askedElsewhere?: () => Promise<boolean>;
   /** Lists the commit's paths; the commit gate passes the list it already reads. */
   listPaths?: (
     executionRoot: string,
@@ -130,6 +132,7 @@ export async function requestDecisionComparisons(input: {
   const left = () => Math.max(1, Math.floor(deadline - performance.now()));
   try {
     return await withinTerminalDeadline(deadline, "decision_comparison", async () => {
+      if ((await input.askedElsewhere?.()) === true) return null;
       const roots = await terminalRootsWithin(input.workingDirectory);
       // Outside a Lervo repository nothing is compared.
       if (roots === null) return null;
@@ -368,11 +371,12 @@ export async function decisionContextBeforeAction(input: {
     let text: string | null = null;
     if (call.action === "push" || call.action === "merge")
       text = await decisionStateText(workingDirectory, input.now, input.limitMs);
-    else if (call.action === "commit" && !(await lervoCommitHookInstalled(workingDirectory)))
+    else if (call.action === "commit")
       text = await requestDecisionComparisons({
         workingDirectory,
         scope: "working_tree",
         now: input.now,
+        askedElsewhere: () => lervoCommitHookInstalled(workingDirectory),
         ...(input.limitMs === undefined ? {} : { limitMs: input.limitMs }),
       });
     if (text !== null) texts.add(text);

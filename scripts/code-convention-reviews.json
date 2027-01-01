@@ -88,7 +88,7 @@
     },
     {
       "path": "packages/application-contract/src/operating-attention.ts",
-      "contentHash": "sha256:c3c9adac1aee46afa323ff8748ed52f436496c35b2eba9ca0c5284d93b614d12",
+      "contentHash": "sha256:d9d86fdb5f484b1b8583d623563edeac9c153c761949af047f1f0e3fe1866a4e",
       "responsibility": "Operating attention report V1 contract",
       "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together. It holds no logic. Item families with their own lifecycle, such as the conversation sweep's, sent work's, the turn judgment's, agent memory's, the knowledge stops', the set-aside private records, the hooks' unfinished deliveries, the unread capture sources, the old hooks of linked worktrees, and the work items, live in their own modules and join by import.",
       "disposition": "cohesive"

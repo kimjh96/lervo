@@ -2,6 +2,7 @@ import { appendFile, mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { compareCiTestTrees, readCiTestTree } from "./ci-test-ledger-changes.mjs";
+import { MAXIMUM_FAILURES, ciTestFailure } from "./ci-test-failure.mjs";
 import {
   CI_TEST_LEDGER_RESULTS,
   CI_TEST_LEDGER_START,
@@ -20,15 +21,21 @@ import {
  */
 function resultOf(root, testModule) {
   const tests = { passed: 0, failed: 0, skipped: 0, pending: 0 };
+  const failures = [];
   for (const test of testModule.children.allTests()) {
-    const state = test.result().state;
+    const { state, errors } = test.result();
     tests[state in tests ? state : "pending"] += 1;
+    if (state === "failed") failures.push(ciTestFailure(test.fullName, errors[0]));
   }
+  // A file whose module or hook failed can have no failed test.
+  const [moduleError] = testModule.errors();
+  if (moduleError !== undefined) failures.push(ciTestFailure("", moduleError));
   const diagnostic = testModule.diagnostic();
   return {
     file: ciTestRepositoryPath(root, testModule.moduleId),
     result: testModule.state(),
     tests,
+    failures: failures.slice(0, MAXIMUM_FAILURES),
     durationMs: Math.round(diagnostic.duration),
     collectMs: Math.round(diagnostic.collectDuration),
   };

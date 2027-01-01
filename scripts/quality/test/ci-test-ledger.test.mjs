@@ -83,6 +83,7 @@ it("stores each path once and lists every file's closure by index", () => {
     [
       worker("a.test.ts", {
         inputs: ["shared.ts", "a.ts"],
+        reads: ["shared.ts"],
         listings: { docs: { plain: "sha256:1", recursive: "sha256:2" } },
       }),
       worker("b.test.ts", { pid: 101, inputs: ["shared.ts", "b.ts"], modules: ["a.ts"] }),
@@ -94,6 +95,9 @@ it("stores each path once and lists every file's closure by index", () => {
   const [a, b] = ledger.files;
   expect(a.inputs.map((index) => ledger.paths[index])).toEqual(["a.ts", "shared.ts"]);
   expect(b.inputs.map((index) => ledger.paths[index])).toEqual(["a.ts", "b.ts", "shared.ts"]);
+  // Only what a process read itself; of the rest it ran what Vitest handed it (ADR-1183).
+  expect(a.read.map((index) => ledger.paths[index])).toEqual(["shared.ts"]);
+  expect(b.read).toEqual([]);
   // Plain and recursive listings stay apart, each with its kind.
   expect(a.listings).toEqual([
     [ledger.paths.indexOf("docs"), "plain", "sha256:1"],

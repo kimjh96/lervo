@@ -311,6 +311,7 @@ export interface HeldEffectAttentionItemV1 extends OperatingAttentionItemBaseV1 
     | "paths_uncommitted"
     | "commit_unavailable"
     | "removal_failed"
+    | "session_processes_unread"
     | "owner_hold"
     | "owner_restored";
   attempts: number;

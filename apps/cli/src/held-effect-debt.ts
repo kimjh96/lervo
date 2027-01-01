@@ -31,6 +31,7 @@ export type HeldEffectReason =
   | "paths_uncommitted"
   | "commit_unavailable"
   | "removal_failed"
+  | "session_processes_unread"
   | "owner_hold"
   | "owner_restored";
 
