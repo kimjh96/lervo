@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_7ae6f1dcb9248841f7934e4f"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A verification of a run now refuses a checkout whose Git file changed after the run ended, before it starts a command."

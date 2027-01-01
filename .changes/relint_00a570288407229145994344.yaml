@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_00a570288407229145994344"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "The background document check goes on where the last one stopped: a moved base no longer makes it read Git's histories whole, it asks Git only what no earlier check was answered, and a check whose turn is over gives way between its questions."
