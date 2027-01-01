@@ -6,8 +6,11 @@
 /* global document, getComputedStyle, NodeFilter, requestAnimationFrame -- handed to the page */
 import assert from "node:assert/strict";
 
-import { AGENTS, lane, LANDED_MS, SCROLLED_MS } from "./opening-still-checks.mjs";
+import { holdOpenings } from "./held-openings.mjs";
+import { AGENTS, lane } from "./opening-still-checks.mjs";
+import { scrollDrawn, settle } from "./page-settle.mjs";
 
+const LOG = '[role="log"]';
 const ROWS = 40;
 /** Where the reader stands as the names come, in px above the end. */
 const STANDS = [0, 120, 600];
@@ -24,53 +27,55 @@ const LEAST_ROWS = 4;
 const LEAST_LINES = 2;
 
 /**
- * Opens a room whose list of agents failed, stands the reader `up` px above the end, and names the
- * speakers. Answers, for each part of the opening, how far the edges of the rows in view stand from
- * where they were, the most and the least, and how much taller those rows are together, and how many
- * of them gained a speaker line.
+ * Opens a room whose list of agents failed and stands the reader `up` px above the end. The list and
+ * the reader's scroll come to rest first: while it scrolls, the list puts off making up for what
+ * grows above the view, and a loaded runner still scrolled after a fixed wait (run 53013596033).
  */
-const nameLate = (page, theme, up) =>
-  page.evaluate(
-    async ([mode, lanes, above, limits]) => {
+async function standAbove(page, theme, up) {
+  await page.evaluate(
+    ([mode, lanes]) => {
       const driver = globalThis.__mainArea;
-      const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-      const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
-      const log = () => document.querySelector('[role="log"]');
-      const fromEnd = () => log().scrollHeight - log().clientHeight - log().scrollTop;
       driver.open(mode);
       driver.awaitNames();
       driver.bringLanes(lanes);
       driver.failNames();
-      await pause(limits.landed);
-      const end = fromEnd();
-      if (above > 0) {
-        log().scrollBy(0, -above);
-        await pause(limits.scrolled);
-      }
-      if (Math.abs(fromEnd() - end - above) > limits.placed)
-        throw new Error(`the reader stands ${fromEnd() - end} px above the end`);
+    },
+    [theme, Array.from({ length: AGENTS }, (_, agent) => lane(agent, ROWS))],
+  );
+  await settle(page);
+  if (up === 0) return;
+  const fromEnd = () =>
+    page.locator(LOG).evaluate((log) => log.scrollHeight - log.clientHeight - log.scrollTop);
+  const end = await fromEnd();
+  await page.locator(LOG).evaluate((log, by) => log.scrollBy(0, -by), up);
+  await scrollDrawn(page, LOG, 0);
+  await settle(page);
+  const stands = (await fromEnd()) - end;
+  assert.ok(Math.abs(stands - up) <= PLACED_PX, `the reader stands ${stands} px above the end`);
+}
+
+/**
+ * Names the speakers of the room `standAbove` opened, whose openings are held. Answers, for each part of the opening, how far the edges of the rows in view stand from where they were, the
+ * most and the least, and how much taller those rows are together, and how many of them gained a
+ * speaker line.
+ */
+const nameLate = (page) =>
+  page.evaluate(
+    async ([lanes, limits]) => {
+      const driver = globalThis.__mainArea;
+      const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+      const log = () => document.querySelector('[role="log"]');
       const view = log().getBoundingClientRect();
       const seen = [...log().querySelectorAll("[data-index]")].flatMap((row) => {
         const { top, bottom, height } = row.getBoundingClientRect();
         const names = row.textContent.split("Agent ").length;
         return bottom > view.top && top < view.bottom ? [{ row, top, bottom, height, names }] : [];
       });
-      driver.nameLanes(lanes.length);
-      const moves = new Set();
-      const holdAt = (part) => {
-        for (const move of log().getAnimations({ subtree: true })) moves.add(move);
-        for (const move of moves) {
-          move.pause();
-          move.currentTime = move.effect.getComputedTiming().endTime * part;
-        }
-      };
-      for (let count = 0; count < limits.frames; count += 1) {
-        await frame();
-        holdAt(0);
-      }
+      driver.nameLanes(lanes);
+      for (let count = 0; count < limits.frames; count += 1) await frame();
       const held = [];
       for (const part of limits.parts) {
-        holdAt(part);
+        globalThis.__openings.at(part);
         await frame();
         await frame();
         const now = seen.map(({ row }) => row.getBoundingClientRect());
@@ -90,18 +95,7 @@ const nameLate = (page, theme, up) =>
       ).length;
       return { rows: seen.length, stayed: seen.every(({ row }) => row.isConnected), named, held };
     },
-    [
-      theme,
-      Array.from({ length: AGENTS }, (_, agent) => lane(agent, ROWS)),
-      up,
-      {
-        landed: LANDED_MS,
-        scrolled: SCROLLED_MS,
-        placed: PLACED_PX,
-        frames: MOUNT_FRAMES,
-        parts: HELD_AT,
-      },
-    ],
+    [AGENTS, { frames: MOUNT_FRAMES, parts: HELD_AT }],
   );
 
 /** What each row says in the scene of the mentions: a name, and words enough after it to wrap. */
@@ -135,71 +129,61 @@ const callingLane = (agent) => {
 const WORD_PX = 1;
 
 /**
- * Opens a room whose list of agents failed and whose rows name agents, then brings the names, and
- * opens the room again. Answers how many letters of the rows in view stand elsewhere in their text
- * once the names are found, the letter that went farthest, and how the names look then and when
- * opened again. Only the rows in view count: on a slow machine older rows still land above them, a
- * row out of view leaves the page, where its letters have no place, and one that comes then shows its
- * names as a conversation opened again does.
+ * Gives the page what reads the names in its texts: `keep` notes where every letter of the rows in
+ * view stands and answers how many names show, `compare` what became of those rows since, and `shown`
+ * how the names of every text look now.
  */
-const findLate = (page, theme) =>
-  page.evaluate(
-    async ([mode, lanes, landed, word]) => {
-      const driver = globalThis.__mainArea;
-      const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-      const texts = () =>
-        [...document.querySelectorAll('[role="log"] [data-index] p')].filter(
-          (text) =>
-            text.textContent.includes("@Agent 1") && text.closest("[data-leaving]") === null,
-        );
-      // Where every letter stands in its own text, whatever nodes hold it.
-      const places = (text) => {
-        const from = text.getBoundingClientRect();
-        const walk = document.createTreeWalker(text, NodeFilter.SHOW_TEXT);
-        const found = [];
-        for (let node = walk.nextNode(); node !== null; node = walk.nextNode())
-          for (let at = 0; at < node.length; at += 1) {
-            // A space draws nothing: only where its box starts changes as the name leaves its run.
-            if (node.data[at] === " ") continue;
-            const range = document.createRange();
-            range.setStart(node, at);
-            range.setEnd(node, at + 1);
-            const { left, top } = range.getBoundingClientRect();
-            found.push([left - from.left, top - from.top]);
-          }
-        return found;
-      };
-      const namesIn = (shown) =>
-        shown.flatMap((text) =>
-          [...text.querySelectorAll("span")]
-            .filter((span) => /^@Agent \d$/u.test(span.textContent))
-            .map((span) => {
-              const look = getComputedStyle(span);
-              return {
-                plain: look.color === getComputedStyle(text).color,
-                room: parseFloat(look.paddingInlineStart) + parseFloat(look.marginInlineStart),
-                heavier: look.fontWeight !== getComputedStyle(text).fontWeight,
-                unsent: span.dataset.unsent !== undefined,
-                ringed: look.boxShadow !== "none",
-                filled: look.backgroundColor !== "rgba(0, 0, 0, 0)",
-              };
-            }),
-        );
-      driver.open(mode);
-      driver.awaitNames();
-      driver.bringLanes(lanes);
-      driver.failNames();
-      await pause(landed);
+const readsMentions = (page) =>
+  page.evaluate(() => {
+    const texts = () =>
+      [...document.querySelectorAll('[role="log"] [data-index] p')].filter(
+        (text) => text.textContent.includes("@Agent 1") && text.closest("[data-leaving]") === null,
+      );
+    // Where every letter stands in its own text, whatever nodes hold it.
+    const places = (text) => {
+      const from = text.getBoundingClientRect();
+      const walk = document.createTreeWalker(text, NodeFilter.SHOW_TEXT);
+      const found = [];
+      for (let node = walk.nextNode(); node !== null; node = walk.nextNode())
+        for (let at = 0; at < node.length; at += 1) {
+          // A space draws nothing: only where its box starts changes as the name leaves its run.
+          if (node.data[at] === " ") continue;
+          const range = document.createRange();
+          range.setStart(node, at);
+          range.setEnd(node, at + 1);
+          const { left, top } = range.getBoundingClientRect();
+          found.push([left - from.left, top - from.top]);
+        }
+      return found;
+    };
+    const namesIn = (shown) =>
+      shown.flatMap((text) =>
+        [...text.querySelectorAll("span")]
+          .filter((span) => /^@Agent \d$/u.test(span.textContent))
+          .map((span) => {
+            const look = getComputedStyle(span);
+            return {
+              plain: look.color === getComputedStyle(text).color,
+              room: parseFloat(look.paddingInlineStart) + parseFloat(look.marginInlineStart),
+              heavier: look.fontWeight !== getComputedStyle(text).fontWeight,
+              unsent: span.dataset.unsent !== undefined,
+              ringed: look.boxShadow !== "none",
+              filled: look.backgroundColor !== "rgba(0, 0, 0, 0)",
+            };
+          }),
+      );
+    let rows = [];
+    let before = [];
+    const keep = () => {
       const view = document.querySelector('[role="log"]').getBoundingClientRect();
-      const rows = texts().filter((text) => {
+      rows = texts().filter((text) => {
         const { top, bottom } = text.getBoundingClientRect();
         return bottom > view.top && top < view.bottom;
       });
-      const before = rows.map(places);
-      const early = namesIn(rows).length;
-      driver.nameLanes(lanes.length);
-      await pause(landed);
-      const stayed = rows.every((text) => text.isConnected);
+      before = rows.map(places);
+      return namesIn(rows).length;
+    };
+    const compare = (word) => {
       const went = rows.flatMap((text, row) =>
         places(text).map(([left, top], at) => ({
           px: Math.max(Math.abs(left - before[row][at][0]), Math.abs(top - before[row][at][1])),
@@ -207,18 +191,55 @@ const findLate = (page, theme) =>
           at,
         })),
       );
-      const moved = went.filter(({ px }) => px > word).length;
-      const farthest = went.reduce((most, each) => (each.px > most.px ? each : most), { px: 0 });
-      const late = namesIn(rows);
-      driver.show("start", mode);
-      await pause(landed);
+      return {
+        rows: rows.length,
+        stayed: rows.every((text) => text.isConnected),
+        moved: went.filter(({ px }) => px > word).length,
+        farthest: went.reduce((most, each) => (each.px > most.px ? each : most), { px: 0 }),
+        late: namesIn(rows),
+      };
+    };
+    globalThis.__mentions = { keep, compare, shown: () => namesIn(texts()) };
+  });
+
+/**
+ * Opens a room whose list of agents failed and whose rows name agents, then brings the names, and
+ * opens the room again. Answers how many letters of the rows in view stand elsewhere in their text
+ * once the names are found, the letter that went farthest, and how the names look then and when
+ * opened again. Only the rows in view count: on a slow machine older rows still land above them, a
+ * row out of view leaves the page, where its letters have no place, and one that comes then shows its
+ * names as a conversation opened again does.
+ */
+async function findLate(page, theme) {
+  const lanes = Array.from({ length: AGENTS }, (_, agent) => callingLane(agent));
+  await readsMentions(page);
+  await page.evaluate(
+    ([mode, brought]) => {
+      const driver = globalThis.__mainArea;
       driver.open(mode);
-      driver.bringLanes(lanes);
-      await pause(landed);
-      return { rows: rows.length, stayed, early, moved, farthest, late, again: namesIn(texts()) };
+      driver.awaitNames();
+      driver.bringLanes(brought);
+      driver.failNames();
     },
-    [theme, Array.from({ length: AGENTS }, (_, agent) => callingLane(agent)), LANDED_MS, WORD_PX],
+    [theme, lanes],
   );
+  await settle(page);
+  const early = await page.evaluate(() => globalThis.__mentions.keep());
+  await page.evaluate((count) => globalThis.__mainArea.nameLanes(count), lanes.length);
+  await settle(page);
+  const found = await page.evaluate((word) => globalThis.__mentions.compare(word), WORD_PX);
+  await page.evaluate((mode) => globalThis.__mainArea.show("start", mode), theme);
+  await settle(page);
+  await page.evaluate(
+    ([mode, brought]) => {
+      globalThis.__mainArea.open(mode);
+      globalThis.__mainArea.bringLanes(brought);
+    },
+    [theme, lanes],
+  );
+  await settle(page);
+  return { ...found, early, again: await page.evaluate(() => globalThis.__mentions.shown()) };
+}
 
 const mentionsKeepTheirPlace = (theme) => [
   `a mention found after its text was painted moves no word until it is opened again, in ${theme}`,
@@ -252,7 +273,9 @@ export const lateNamesChecks = (theme) => [
   ...STANDS.map((up) => [
     `names that come after their list failed open their lines, ${up} px above the end, in ${theme}`,
     async (page) => {
-      const { rows, stayed, named, held } = await nameLate(page, theme, up);
+      await standAbove(page, theme, up);
+      await holdOpenings(page);
+      const { rows, stayed, named, held } = await nameLate(page);
       const told = `${theme}: ${JSON.stringify({ rows, stayed, named, held })}`;
       assert.ok(rows >= LEAST_ROWS && stayed, `${told}: too few rows in view to judge`);
       assert.ok(named >= LEAST_LINES, `${told}: too few speaker lines came`);
