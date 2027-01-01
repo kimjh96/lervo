@@ -15,6 +15,7 @@ const COMPILE = "scripts/compile.mjs";
 const FLAGS = "scripts/flags.mjs";
 const MANIFEST = "packages/one/package.json";
 const BUILT = "packages/one/dist/index.js";
+const SETUP_DATA = "packages/two/schema/first.json";
 const entries = workspaceEntries(
   { "@lervo/two": `/root/${TWO}`, "@lervo/two/part": `/root/${TWO_PART}` },
   "/root",
@@ -70,6 +71,7 @@ export function never() {
   [FLAGS]: `export const flags = [];\n`,
   "packages/one/fixtures/data.json": `{"a":1}`,
   "packages/one/native/addon.c": `int a;`,
+  [SETUP_DATA]: "{}",
   "pnpm-lock.yaml": lockfile("2.0.0"),
   "README.md": "Read me.",
 };
@@ -90,6 +92,16 @@ const proof = {
   dependencies: ["pnpm:yaml@2.0.0"],
   uncacheableReasons: [],
 };
+/** What Vitest's global setup used before the recorded test ran. */
+const setup = {
+  inputs: [SETUP_DATA],
+  read: [SETUP_DATA],
+  listings: [["packages/two/schema", "plain"]],
+  trees: [],
+  absent: [],
+  dependencies: ["pnpm:@scope+other@1.0.0"],
+  uncacheableReasons: [],
+};
 
 describe("a passed test as a proof for another tree (ADR-1183)", () => {
   let repository;
@@ -101,12 +113,13 @@ describe("a passed test as a proof for another tree (ADR-1183)", () => {
   afterAll(() => repository.remove());
 
   /** The reasons that end `over` beside the recorded proof once `files` changed. */
-  async function endedBy(files, over = {}, outputs = new Map()) {
+  async function endedBy(files, over = {}, outputs = new Map(), used = setup) {
     repository.git("checkout", "--quiet", "--detach", before);
     const after = await repository.commit(files);
     const comparison = createProofComparison({
       trees: compareTrees(repository.root, before, after),
       outputs,
+      setup: used,
       entries,
       builders: workspaceBuilders(repository.root),
     });
@@ -144,10 +157,7 @@ describe("a passed test as a proof for another tree (ADR-1183)", () => {
       "a version in a manifest the test did not read",
       { "packages/one/package.json": base["packages/one/package.json"].replace("1.0.0", "1.0.1") },
     ],
-    [
-      "another package's version",
-      { "pnpm-lock.yaml": lockfile("2.0.0").replace("other@1", "other@2") },
-    ],
+    ["another package's version", { "pnpm-lock.yaml": lockfile("2.0.0", "7.2.0") }],
   ])("holds after a change to %s", async (_name, files) => {
     expect(await endedBy(files)).toEqual([]);
   });
@@ -186,7 +196,8 @@ describe("a passed test as a proof for another tree (ADR-1183)", () => {
         [],
       );
       const other = { "pnpm-lock.yaml": lockfile("2.0.0").replace("other@1", "other@2") };
-      expect(await endedBy(other, over, outputs)).toEqual([]);
+      const noSetup = { ...setup, dependencies: [] };
+      expect(await endedBy(other, over, outputs, noSetup)).toEqual([]);
     });
   });
 
@@ -272,6 +283,58 @@ describe("a passed test as a proof for another tree (ADR-1183)", () => {
     ],
   ])("ends after a change to %s", async (_name, files, reason) => {
     expect(await endedBy(files)).toContain(reason);
+  });
+
+  describe("through the global setup of its run (ADR-1225)", () => {
+    it.each([
+      ["a file it read", { [SETUP_DATA]: "{}\n" }, `input_changed ${SETUP_DATA}`],
+      [
+        "a directory it listed",
+        { "packages/two/schema/second.json": "{}" },
+        "listing_changed packages/two/schema/second.json",
+      ],
+      [
+        "the version of a package it used",
+        { "pnpm-lock.yaml": lockfile("2.0.0").replace("other@1", "other@2") },
+        "dependency_changed @scope/other",
+      ],
+    ])("ends after a change to %s", async (_name, files, cause) => {
+      expect(await endedBy(files)).toEqual([`setup_changed ${cause}`]);
+    });
+
+    it("ends when nobody recorded the setup, whatever changed", async () => {
+      expect(await endedBy({}, {}, new Map(), null)).toEqual(["setup_unrecorded global setup"]);
+    });
+
+    it("ends after any change when something the setup used was not seen", async () => {
+      const used = { ...setup, uncacheableReasons: ["unobserved_child"] };
+      const files = { "packages/one/README.md": "Other.\n" };
+      expect(await endedBy(files)).toEqual([]);
+      expect(await endedBy(files, {}, new Map(), used)).toEqual([
+        "setup_changed unseen_input unobserved_child: packages/one/README.md",
+      ]);
+      expect(await endedBy({}, {}, new Map(), used)).toEqual([]);
+    });
+
+    it("ends with the maker of a built file the setup used, unless its sources name makers", async () => {
+      const used = { ...setup, inputs: [BUILT], read: [BUILT] };
+      const files = { [COMPILE]: `${base[COMPILE]}// Other.\n` };
+      const flags = edited(FLAGS, "[]", `["--strict"]`);
+      const ended = (changed, sources) => endedBy(changed, {}, new Map([[BUILT, sources]]), used);
+      expect(await ended(files, [INDEX])).toEqual([`build_changed ${COMPILE}`]);
+      expect(await ended(files, [INDEX, COMPILE])).toEqual([
+        `setup_changed input_changed ${COMPILE}`,
+      ]);
+      expect(await ended(flags, [INDEX, COMPILE])).toEqual([]);
+    });
+  });
+
+  it("ends when a listed built directory follows a source whose text changed", async () => {
+    const outputs = new Map([["packages/one/dist", [LIMITS]]]);
+    const over = { inputs: [], listings: [["packages/one/dist", "plain", []]] };
+    expect(await endedBy(edited(LIMITS, `"never"`, `"ever"`), over, outputs)).toEqual([
+      `listing_changed ${LIMITS}`,
+    ]);
   });
 
   it("counts a module by its bytes when a process read it, or when nothing was recorded", async () => {

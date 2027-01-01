@@ -1,15 +1,24 @@
 // What the processes of one test file left in the recorder's spool, joined into one account of the
 // file (ADR-0565). `ci-test-ledger.mjs` judges that account and writes it down.
 
+import setupIdentity from "./ci-test-setup-identity.cjs";
+
 /** How many examples a ledger keeps of what it otherwise only counts. */
 export const MAXIMUM_SAMPLES = 32;
 
+const { CI_TEST_SETUP_END, CI_TEST_SETUP_ROLE } = setupIdentity;
+
 /**
  * A process record is complete once it spooled at `exit`. A Vitest worker's record is complete
- * once it spooled after its file's last hook, because the pool kills workers after that.
+ * once it spooled after its file's last hook, because the pool kills workers after that. The record
+ * of the global setup is complete once the last setup file ended it.
  */
 const isComplete = (record) =>
-  record.end === "exit" || (record.role === "worker" && record.end === "file");
+  record.end === "exit" || (record.role === "worker" && record.end === "file") || isSetup(record);
+
+/** The whole record of Vitest's global setup, which ended before the first worker started. */
+export const isSetup = (record) =>
+  record.role === CI_TEST_SETUP_ROLE && record.end === CI_TEST_SETUP_END;
 
 const tailMatches = (parent, child) =>
   child.length > 0 &&
@@ -69,7 +78,7 @@ function createAccumulator() {
     records: 0,
     completeRecords: 0,
     endedAt: -Infinity,
-    completeWorker: false,
+    completeRoot: false,
     truncated: false,
   };
 }
@@ -78,7 +87,7 @@ function absorb(accumulator, record) {
   accumulator.records += 1;
   accumulator.endedAt = Math.max(accumulator.endedAt, record.spooledAt ?? Infinity);
   if (isComplete(record)) accumulator.completeRecords += 1;
-  if (record.role === "worker" && isComplete(record)) accumulator.completeWorker = true;
+  if (record.role !== "process" && isComplete(record)) accumulator.completeRoot = true;
   if (record.truncated) accumulator.truncated = true;
   for (const path of record.reads ?? []) accumulator.read.add(path);
   for (const path of [...(record.inputs ?? []), ...(record.modules ?? [])])

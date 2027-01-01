@@ -477,6 +477,7 @@ it("maps built outputs to sources as notes and reports unmapped ones as untracke
           "packages/core/dist",
           "packages/schemas/dist/generated/validators.js",
           "packages/schemas/dist/generated/by-name/event.js",
+          "packages/schemas/dist/generated/by-name",
           "packages/generated/dist/validators.js",
         ],
       }),
@@ -518,6 +519,11 @@ it("maps built outputs to sources as notes and reports unmapped ones as untracke
       "packages/schemas/src/event.ts",
       "pnpm-lock.yaml",
     ],
+    "packages/schemas/dist/generated/by-name": [
+      "schema_validator_manifest",
+      "packages/schemas/src/event.ts",
+      "pnpm-lock.yaml",
+    ],
     "packages/schemas/dist/generated/by-name/event.js": [
       "schema_validator_manifest",
       "packages/schemas/src/event.ts",
@@ -528,6 +534,43 @@ it("maps built outputs to sources as notes and reports unmapped ones as untracke
   const [file] = ledger.files;
   expect(file.uncacheableReasons).toEqual(["untracked_input"]);
   expect(file.untracked.map(name)).toEqual(["packages/generated/dist/validators.js"]);
+});
+
+it("keeps what the global setup used apart from every test file (ADR-1225)", () => {
+  const setup = worker("<global setup>", {
+    role: "setup",
+    end: "setup",
+    inputs: ["a/src/schema.ts"],
+    reads: ["a/src/schema.ts"],
+    writes: ["a/src/read-later.json"],
+    dependencies: ["pnpm:ajv@8.0.0"],
+    children: [{ command: "tool", args: ["tool"], cwd: ".", pid: 9, inherited: false, count: 1 }],
+  });
+  const test = worker("a.test.ts", { inputs: ["a/src/read-later.json"] });
+  const tracked = ["a.test.ts", "a/src/schema.ts", "a/src/read-later.json"];
+  const ledgerWith = (...records) =>
+    createCiTestLedger({
+      results: [result("a.test.ts")],
+      records,
+      tracked: new Set(tracked),
+      generated: new Map(),
+      workspaces: new Map(),
+      toolchain,
+      run: { id: "1", shard: { index: 1, count: 1 } },
+    });
+  const ledger = ledgerWith(setup, test);
+  const names = (ids) => ids.map((id) => ledger.paths[id]);
+  expect(names(ledger.setup.read)).toEqual(["a/src/schema.ts"]);
+  expect(names(ledger.setup.dependencies)).toEqual(["pnpm:ajv@8.0.0"]);
+  expect(ledger.setup.unobserved).toEqual({ "tool (no recorder)": 1 });
+  expect(ledger.setup.uncacheableReasons).toContain("unobserved_child");
+  // It wrote before the test started, so the test's closure stays whole.
+  expect(names(ledger.files[0].inputs)).toEqual(["a/src/read-later.json"]);
+  expect(ledger.files[0].uncacheableReasons).toEqual([]);
+  expect(ledger.summary.unboundRecords).toBe(0);
+  expect(ledgerWith(test).setup).toBeNull();
+  // A setup that never ended says too little.
+  expect(ledgerWith({ ...setup, end: null }, test).setup).toBeNull();
 });
 
 it("keeps a full shard's ledger within a few megabytes", () => {

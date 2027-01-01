@@ -10,6 +10,7 @@ import {
   readCiTestLedgerStart,
   writeCiTestLedger,
 } from "./ci-test-ledger-output.mjs";
+import { startSetupRecord } from "./ci-test-setup-record.mjs";
 
 /**
  * Vitest reporter that writes the shard's test input ledger (ADR-0565). It only observes: it
@@ -52,6 +53,7 @@ const failedUnnamed = (testModules, errors, reason) =>
   errors.length > 0 ||
   (reason !== "passed" && !testModules.some((testModule) => testModule.state() === "failed"));
 
+const SETUP_NOT_RECORDED = "ci_test_setup_not_recorded";
 const TREES_NOT_COMPARED = "ci_test_trees_not_compared";
 const comparisonNotice = (error) =>
   process.stdout.write(
@@ -95,6 +97,14 @@ export default class CiTestLedgerReporter {
       this.#tree = readCiTestTree(this.#vitest.config.root);
     } catch (error) {
       comparisonNotice(error);
+    }
+    try {
+      startSetupRecord();
+    } catch (error) {
+      process.stdout.write(
+        `${SETUP_NOT_RECORDED}: this shard does not know what its global setup reads` +
+          ` (${error?.message ?? error}). Its passes prove nothing for another tree.\n`,
+      );
     }
   }
 

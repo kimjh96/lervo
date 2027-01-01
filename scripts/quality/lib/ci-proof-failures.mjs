@@ -13,6 +13,7 @@ export const PROOF_UNKNOWN = {
   notTried: "tree_not_tried",
   failsThere: "does_not_pass_there",
   unrecorded: "functions_unrecorded",
+  setupUnrecorded: "setup_unrecorded",
   notRepaired: "no_repair_seen",
 };
 

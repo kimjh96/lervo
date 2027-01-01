@@ -23,7 +23,7 @@ Step 3 of ADR-1183 asks, in shadow, whether proofs by functions would have run e
    - It waits four days for a repair and then counts as unknown. A failure that waits or is unknown and would have been skipped is no miss, but the report names it, and a person reads it before step 4 opens.
 4. **Two files of the repository hold what people decide:** the settlements, and the time from which the count runs. A miss starts the count again by moving that time.
 5. **Only the first attempt of a run records.** The main guard runs failed jobs again and reverts a merge when they fail twice. A test that fails because of the recorder then passes in the second attempt, which judges without it.
-6. **This step may be built before steps 1 and 2 are measured.** It changes no check and only watches, and its count takes at least a week. The order of ADR-1183 holds for its merge: it follows the landing step on `main`.
+6. **This step may be built before steps 1 and 2 are measured.** It changes no check and only watches. The order of ADR-1183 holds for its merge: it follows the landing step on `main`.
 
 ## Alternatives
 
@@ -35,11 +35,15 @@ Step 3 of ADR-1183 asks, in shadow, whether proofs by functions would have run e
 
 - A failure costs about three trees with an install, a build, and three runs each, instead of one tree and one run. At most 16 trees run in one sweep, two at a time, and the rest wait for the next.
 - A tree that GitHub no longer has, or that lacks the recorder, leaves the mark unknown. The first days hold many of these, because every tree from before this change lacks it.
-- The recorder makes the whole runs of `main` slower. Fourteen small test files, run six times with it and six times without in alternation on a Mac under load, took 483 instead of 345 seconds: 40% more, mostly while modules load. ADR-1183 expected up to a third. What it costs on GitHub's runners is not measured yet. Recording stops when an earlier run of `main` still tests.
+- No slowdown from the recorder was measured on GitHub's runner. On 2027-01-01 one runner ran 62 of the 2,515 test files seven times with it and seven times without, in alternation: a median of 105.8 against 108.0 seconds, and paired rounds differ by -6.4% to +1.1% (95%). One runner and 62 files do not show what a whole run costs. ADR-1183 expected up to a third more. On a Mac under load, 14 small files had taken 483 instead of 345 seconds, 40% more; why is not known. Recording stops when an earlier run of `main` still tests.
 
 ## Limits
 
-- **How long the count takes is not known.** In a trial reading of 48 hours on 2027-01-01, 62 of 590 ended runs had failed. About 26 of them were read, and 3 had a failed test file. Few failures a day can make 100 take longer than the seven days.
+- **How long the count takes is not known.** In a trial reading of 48 hours on 2027-01-01, 62 of 590 ended runs had failed. About 26 of them were read, and 3 had a failed test file. At so few failures a day 100 would take weeks, so failures of the weeks before are run again with the recorder laid over their trees, and they count too.
+- **Past failures were all marked to run.** On 2027-01-01, 102 failures from 47 changes failed three times of three on their own tree and passed three times of three on the tree before. None was missed and none unknown, with the comparison of this decision and again with that of [ADR-1211](1211-choose-tests-from-the-proof-sets-that-runs-leave-behind-a-switch.md). The 102 are not independent: one change gives 20, and 16 are the same test file failing again on the same branch before its repair. By branch and test file they are 86, from 40 branches. Whoever turns step 4 on decides whether that fills the 100. They are not all past failures either: 45 of the chosen changes were not run, because the trial was stopped once 100 had been reached. Of 41 more files, 31 passed on both trees here, 8 failed on both and have no mark, and 2 were unsteady. They were not counted. The recorder laid over an old tree replaces some of its files, and that undid the fault of one change.
+- **Two past failures would have been skipped.** Both passed three times of three on both trees when run again, and a reviewer read each. Neither seems to come from its change, so neither counts as a miss:
+  - `apps/cli/test/managed-deliberation.test.ts` (commit `2035150e3b`, run 51164409864): the change is in `apps/ade` and `packages/ui`, and the test ends a stalled provider in time.
+  - `packages/repository-knowledge-runtime/test/loop-owner-deadline.test.ts` (commit `14e52540fb`, run 51845947147): the change is one other test file, and the test counts timers.
 - A rare unsteady test can fail three times of three and then pass. It then counts as repaired.
 - Planted faults are not made by this change.
 
