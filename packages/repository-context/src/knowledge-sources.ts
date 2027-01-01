@@ -1,3 +1,4 @@
+import { inOneOrder } from "@lervo/name-order-contract";
 import {
   collectRecentExecutionEventSources,
   collectVerificationResultSources,
@@ -29,7 +30,7 @@ export async function collectLocalKnowledgeSources(
       anchorRoot: repositoryRoot,
     });
     return [...verificationSources, ...recent].sort((left, right) =>
-      left.path.localeCompare(right.path),
+      inOneOrder(left.path, right.path),
     );
   } finally {
     await storage.close();
@@ -113,7 +114,7 @@ export async function collectInteractiveKnowledgeSources(
     }
     return {
       sources: [...verificationSources, ...recent].sort((left, right) =>
-        left.path.localeCompare(right.path),
+        inOneOrder(left.path, right.path),
       ),
       evidence: { verificationResults, executionEvents },
     };

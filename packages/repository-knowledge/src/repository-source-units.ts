@@ -317,7 +317,7 @@ export function extractUnitsWithOutcome(
     codeUnits = codeSymbolUnits(projectId, source);
     jsonUnits = jsonKeyUnits(projectId, source);
     yamlUnits = yamlKeyUnits(projectId, source);
-    cssSpans = source.path.toLocaleLowerCase().endsWith(".css")
+    cssSpans = source.path.toLowerCase().endsWith(".css")
       ? extractCssSymbolSpans(source.content)
       : [];
   } catch (error) {

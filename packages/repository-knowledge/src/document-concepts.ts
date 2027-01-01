@@ -43,7 +43,7 @@ export function documentConceptTitle(
     return firstHeading;
   const segments = document.path.split("/");
   const fallback =
-    basename(document.path).toLocaleLowerCase() === "skill.md"
+    basename(document.path).toLowerCase() === "skill.md"
       ? (segments.at(-2) ?? "skill")
       : basename(document.path, extname(document.path));
   const normalized = fallback.replaceAll(/[-_]/g, " ");

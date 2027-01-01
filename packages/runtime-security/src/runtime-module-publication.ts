@@ -1,5 +1,7 @@
 import { lstat, open, readdir } from "node:fs/promises";
 import { resolve } from "node:path";
+
+import { inOneOrder } from "@lervo/name-order-contract";
 import { runtimeModuleManifest } from "./runtime-module-contract.js";
 import {
   readRuntimeModuleArtifact,
@@ -26,8 +28,7 @@ export async function publishRuntimeModuleArtifact(
   // Install the manifest last; a partial artifact cannot pass complete inventory verification.
   missing.sort(
     (a, b) =>
-      Number(a === runtimeModuleManifest) - Number(b === runtimeModuleManifest) ||
-      a.localeCompare(b),
+      Number(a === runtimeModuleManifest) - Number(b === runtimeModuleManifest) || inOneOrder(a, b),
   );
   for (const name of missing) {
     try {

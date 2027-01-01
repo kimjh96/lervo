@@ -1,3 +1,4 @@
+import { inOneOrder } from "@lervo/name-order-contract";
 import {
   conditionalDefaultDocumentRolePath,
   defaultRepositoryDocumentPolicy,
@@ -37,7 +38,7 @@ export function placeableDocumentRoles(taxonomy: DecisionTaxonomy): PlaceableDoc
       path: role.path,
       legacyAliases: [...(role.legacyAliases ?? [])].sort(),
     }))
-    .sort((left, right) => left.roleId.localeCompare(right.roleId));
+    .sort((left, right) => inOneOrder(left.roleId, right.roleId));
   catalogs.set(taxonomy, catalog);
   return catalog;
 }

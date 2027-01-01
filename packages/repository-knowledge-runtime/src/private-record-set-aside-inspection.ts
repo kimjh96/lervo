@@ -1,6 +1,8 @@
 // Read-only: the private records kept aside wherever a repository's stages write their state.
 import { resolve } from "node:path";
 
+import { inOneOrder } from "@lervo/name-order-contract";
+
 import { knowledgeStoreViewInspection } from "./knowledge-store-view-inspection.js";
 import {
   readSetAsidePrivateRecords,
@@ -27,5 +29,5 @@ export async function inspectSetAsidePrivateRecords(
       path: resolve(stateRoot, record.path),
       keptAt: resolve(stateRoot, record.keptAt),
     })),
-  ].sort((left, right) => left.at.localeCompare(right.at));
+  ].sort((left, right) => inOneOrder(left.at, right.at));
 }

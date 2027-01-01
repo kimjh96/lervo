@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_9c159457a9d4bf2ffe557142"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "A line that opens now goes on to the new height when what it shows grows or shrinks meanwhile, instead of jumping there once it is open."

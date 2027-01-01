@@ -13,5 +13,8 @@
   },
   "scripts": {
     "build": "tsc --project tsconfig.json && node ../../scripts/distribution/mark-build-output.mjs ."
+  },
+  "dependencies": {
+    "@lervo/name-order-contract": "workspace:*"
   }
 }

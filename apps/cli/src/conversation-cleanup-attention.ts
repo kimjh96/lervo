@@ -6,6 +6,7 @@ import type {
   ConversationsCleanedAttentionItemV1,
   ConversationsUnrecoverableAttentionItemV1,
 } from "@lervo/application-contract";
+import { inOneOrder } from "@lervo/name-order-contract";
 
 import type {
   ConversationCleanupReport,
@@ -41,7 +42,7 @@ function cleanedItem(
   const seen = report.acknowledgedAt;
   const removed = report.removed
     .filter((entry) => entry.projectId === projectId && (seen === null || entry.removedAt > seen))
-    .sort((a, b) => b.removedAt.localeCompare(a.removedAt));
+    .sort((a, b) => inOneOrder(b.removedAt, a.removedAt));
   const unseen = removed.filter((entry) => entry.insidePlace === undefined);
   const worktrees = removed
     .filter((entry) => entry.insidePlace === true)

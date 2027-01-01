@@ -3,7 +3,7 @@ import { dirname, resolve } from "node:path";
 import { validateSchema, type SkillManifest } from "@lervo/schemas";
 import { hashSkillPackage } from "@lervo/skills";
 
-import { inOneOrder } from "./one-order.js";
+import { inOneOrder } from "@lervo/name-order-contract";
 import type { RepositorySource } from "./types.js";
 import { RepositoryKnowledgeError } from "./types.js";
 

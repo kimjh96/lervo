@@ -9,6 +9,7 @@ import { open, opendir, rename, rm } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { isAbsolute, resolve } from "node:path";
 
+import { inOneOrder } from "@lervo/name-order-contract";
 import { sha256, type TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 import { terminalIntegrationDirectory } from "./terminal-integration-directory.js";
 import {
@@ -184,7 +185,7 @@ export async function listTerminalTurnSettlements(
         await rm(path, { force: true });
       else requests.push(value);
     }
-    return requests.sort((left, right) => left.requestedAt.localeCompare(right.requestedAt));
+    return requests.sort((left, right) => inOneOrder(left.requestedAt, right.requestedAt));
   } catch {
     return [];
   }

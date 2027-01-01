@@ -1,3 +1,5 @@
+import { isSameName } from "@lervo/name-order-contract";
+
 import { type WorkforceEventRecorder, type WorkforceAgent } from "./types.js";
 import { AGENT_ID, fail } from "./workforce-state-validation.js";
 import { validAgentDisplayName, withAgentDisplayIdentity } from "./agent-display-identity.js";
@@ -28,13 +30,7 @@ export async function changeAgentDisplayName(input: {
     current.value.agents.some(
       (candidate) =>
         candidate.agentId !== input.agentId &&
-        withAgentDisplayIdentity(candidate).displayName.localeCompare(
-          input.displayName,
-          undefined,
-          {
-            sensitivity: "accent",
-          },
-        ) === 0,
+        isSameName(withAgentDisplayIdentity(candidate).displayName, input.displayName),
     )
   ) {
     fail("agent_state_conflict", "The agent revision, lifecycle, or display name conflicts.");

@@ -7,6 +7,7 @@ import {
   workRecordEventSchemaVersion,
   writerEventSchemaVersion,
 } from "@lervo/event-contract";
+import { inOneOrder } from "@lervo/name-order-contract";
 import type { KnowledgeStoreStorage, ProjectStorage } from "@lervo/project-storage";
 import {
   adoptionCounts,
@@ -46,7 +47,7 @@ export async function readOldCommitments(storage: KnowledgeStoreStorage): Promis
       ({ entry }) =>
         entry.kind === "commitment" && entry.level === "agent" && (entry.dormant ?? null) === null,
     )
-    .sort((left, right) => left.itemId.localeCompare(right.itemId));
+    .sort((left, right) => inOneOrder(left.itemId, right.itemId));
   const lost = [...unreadable].sort();
   return {
     digest: sha256(
@@ -70,7 +71,7 @@ export function oldOwedAnswers(
 ): OldSource {
   const key = (item: OldOwedAnswer) =>
     canonicalJson([item.workspaceId, item.agentId, item.waiting]);
-  const ordered = [...owed].sort((left, right) => key(left).localeCompare(key(right)));
+  const ordered = [...owed].sort((left, right) => inOneOrder(key(left), key(right)));
   return {
     digest: sha256(
       canonicalJson({

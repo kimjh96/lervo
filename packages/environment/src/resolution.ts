@@ -1,3 +1,5 @@
+import { inOneOrder } from "@lervo/name-order-contract";
+
 import type {
   EnvironmentObservation,
   EnvironmentResolution,
@@ -46,9 +48,9 @@ export function resolveEnvironmentTarget(input: {
     (left, right) =>
       (preference.get(left.sourceId) ?? Number.MAX_SAFE_INTEGER) -
         (preference.get(right.sourceId) ?? Number.MAX_SAFE_INTEGER) ||
-      right.observedAt.localeCompare(left.observedAt) ||
-      left.sourceId.localeCompare(right.sourceId) ||
-      left.subject.subjectId.localeCompare(right.subject.subjectId),
+      inOneOrder(right.observedAt, left.observedAt) ||
+      inOneOrder(left.sourceId, right.sourceId) ||
+      inOneOrder(left.subject.subjectId, right.subject.subjectId),
   );
   const bestPreference = preference.get(candidates[0]!.sourceId) ?? Number.MAX_SAFE_INTEGER;
   const bestTime = candidates[0]!.observedAt;

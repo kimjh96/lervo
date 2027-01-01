@@ -2,6 +2,8 @@
 // slot now. Fewer than the cap hold, and the oldest waiting tickets fill the free slots first.
 
 /** One waiting or holding process. It names no command, path, repository, or session. */
+import { inOneOrder } from "@lervo/name-order-contract";
+
 export interface CheckSlotTicket {
   readonly ticket: string;
   readonly ownerPid: number;
@@ -44,7 +46,7 @@ export type CheckSlotStanding =
     };
 
 const oldestFirst = (left: CheckSlotTicket, right: CheckSlotTicket) =>
-  left.requestedAt - right.requestedAt || left.ticket.localeCompare(right.ticket);
+  left.requestedAt - right.requestedAt || inOneOrder(left.ticket, right.ticket);
 
 /** Where `ticket` stands among the live tickets under `cap`. A ticket not among them is last. */
 export function checkSlotStanding(

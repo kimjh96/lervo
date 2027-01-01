@@ -1,6 +1,7 @@
 // ADR-0710: held capture items are reviewed once against the rules in force, so one that says what a
 // stored rule already says, or only settles one piece of work's choice (ADR-0702 decision 2), stops
 // being Lervo debt with a named reason instead of waiting 30 days to expire.
+import { inOneOrder } from "@lervo/name-order-contract";
 import {
   catalogRuleTexts,
   coveredByReason,
@@ -75,7 +76,7 @@ async function reviewable(root: string, state: InstructionCaptureState): Promise
     ...(await readHeldOwnerRules(root)).map((item) => ({ item, file: true })),
   ]
     .filter(({ item }) => item.reopenedAt === undefined)
-    .sort((left, right) => left.item.capturedAt.localeCompare(right.item.capturedAt));
+    .sort((left, right) => inOneOrder(left.item.capturedAt, right.item.capturedAt));
 }
 
 /** Whether a cycle with nothing queued still has a held item to review. */

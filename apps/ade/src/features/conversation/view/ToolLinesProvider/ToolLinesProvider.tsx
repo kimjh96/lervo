@@ -4,10 +4,14 @@ import { createContext, type PropsWithChildren, useContext, useState } from "rea
 // eslint-disable-next-line no-restricted-imports -- presentation state, no I/O
 import { createStore, type StoreApi, useStore } from "zustand";
 
-/** Which tool lines of one conversation the user opened. It is view state, not conversation data. */
+/**
+ * Which tool lines of one conversation the user opened, each by its row's name (`rowOf`): a session
+ * host that starts again can give a line's item ID to another item. It is view state, not
+ * conversation data.
+ */
 interface ToolLinesState {
   readonly opened: ReadonlySet<string>;
-  readonly toggle: (itemId: string) => void;
+  readonly toggle: (line: string) => void;
 }
 
 type ToolLinesStore = StoreApi<ToolLinesState>;
@@ -16,10 +20,10 @@ type ToolLinesStore = StoreApi<ToolLinesState>;
 export function createToolLinesStore(opened: Iterable<string> = []): ToolLinesStore {
   return createStore<ToolLinesState>()((set) => ({
     opened: new Set(opened),
-    toggle: (itemId) =>
+    toggle: (line) =>
       set((state) => {
         const next = new Set(state.opened);
-        if (!next.delete(itemId)) next.add(itemId);
+        if (!next.delete(line)) next.add(line);
         return { opened: next };
       }),
   }));
@@ -53,10 +57,10 @@ function useToolLinesStore(): ToolLinesStore {
   return store;
 }
 
-/** Whether the tool line `itemId` is open, and how to open or close it. */
-export function useToolLine(itemId: string): readonly [opened: boolean, toggle: () => void] {
+/** Whether the tool line in the row `line` names is open, and how to open or close it. */
+export function useToolLine(line: string): readonly [opened: boolean, toggle: () => void] {
   const store = useToolLinesStore();
-  const opened = useStore(store, (state) => state.opened.has(itemId));
+  const opened = useStore(store, (state) => state.opened.has(line));
   const toggle = useStore(store, (state) => state.toggle);
-  return [opened, () => toggle(itemId)];
+  return [opened, () => toggle(line)];
 }

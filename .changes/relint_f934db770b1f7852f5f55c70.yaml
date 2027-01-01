@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_f934db770b1f7852f5f55c70"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A knowledge inspection right after an edit keeps its scan, so the next one reads only what changed, and a scan with more than a tenth of its files changed is made in full."

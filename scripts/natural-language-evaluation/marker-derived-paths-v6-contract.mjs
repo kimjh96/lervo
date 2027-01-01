@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 
+import { inOneOrder } from "../../packages/name-order-contract/src/index.mjs";
 import { boundedString, record } from "./contract-common.mjs";
 import {
   buildReferenceMarkerAssistedV5Coverage,
@@ -166,7 +167,7 @@ export function buildMarkerDerivedPathsV6NoHitCatalog(corpus, maximumBytes) {
       sourceToken: opaqueToken("sv6", source),
       inspectionToken: opaqueToken("iv6", source),
     }))
-    .sort((left, right) => left.path.localeCompare(right.path));
+    .sort((left, right) => inOneOrder(left.path, right.path));
   const content = [
     "# Repository source catalog v6",
     "",

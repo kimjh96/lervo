@@ -1,3 +1,4 @@
+import { inOneOrder } from "@lervo/name-order-contract";
 import {
   documentFreshnessHeld,
   documentFreshnessPolicy,
@@ -108,10 +109,10 @@ export async function inspectDocumentFreshnessStatus(
   ]);
   const open = candidates
     .filter(documentFreshnessHeld)
-    .sort((left, right) => left.detectedAt.localeCompare(right.detectedAt));
+    .sort((left, right) => inOneOrder(left.detectedAt, right.detectedAt));
   const applied = candidates
     .filter((candidate) => candidate.approval !== null && candidate.state !== "superseded")
-    .sort((left, right) => right.approval!.approvedAt.localeCompare(left.approval!.approvedAt))
+    .sort((left, right) => inOneOrder(right.approval!.approvedAt, left.approval!.approvedAt))
     .slice(0, 10);
   return {
     schemaVersion: 1,

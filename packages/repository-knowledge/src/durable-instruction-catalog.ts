@@ -1,3 +1,5 @@
+import { inOneOrder } from "@lervo/name-order-contract";
+
 import {
   GENERATED_DURABLE_INSTRUCTION_DIRECTORY,
   INSTRUCTION_DIRECTORY,
@@ -82,7 +84,7 @@ export function inspectDurableInstructionCatalog(input: {
         (input.ownerRules === undefined || !source.path.startsWith(generated)),
     ),
     ...(input.ownerRules ?? []),
-  ].sort((left, right) => left.path.localeCompare(right.path));
+  ].sort((left, right) => inOneOrder(left.path, right.path));
   const complete = sources.length <= MAXIMUM_CATALOG_ENTRIES;
   const named = sources.slice(0, MAXIMUM_CATALOG_ENTRIES).map((source) => ({
     path: source.path,
@@ -97,7 +99,7 @@ export function inspectDurableInstructionCatalog(input: {
     const a = versions.get(left.path);
     const b = versions.get(right.path);
     if (a === undefined || b === undefined) return a === b ? 0 : a === undefined ? -1 : 1;
-    return b - a || left.path.localeCompare(right.path);
+    return b - a || inOneOrder(left.path, right.path);
   });
   const quoted = new Set<string>();
   let used = 0;
@@ -143,7 +145,7 @@ export function durableInstructionCatalogDigest(
     canonicalJson({
       entries: entries
         .map((entry) => ({ path: entry.path, contentHash: entry.contentHash }))
-        .sort((left, right) => left.path.localeCompare(right.path)),
+        .sort((left, right) => inOneOrder(left.path, right.path)),
     }),
   );
 }

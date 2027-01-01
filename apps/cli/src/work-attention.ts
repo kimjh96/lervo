@@ -2,6 +2,7 @@
 // for the owner, work that does not start, and the repositories whose records cannot be used. A
 // repository that calls nobody must not look like one with nothing to do.
 import { workRecordEventSchemaVersion, writerEventSchemaVersion } from "@lervo/event-contract";
+import { inOneOrder } from "@lervo/name-order-contract";
 import { openReadOnlyProjectStorage, type ProjectStorage } from "@lervo/project-storage";
 import {
   OPEN_RECORDS,
@@ -177,10 +178,10 @@ export async function readWorkAttention(
     unavailableWorkRecords: found
       .map(({ records }) => records)
       .filter((item) => item !== null)
-      .sort((left, right) => left.path.localeCompare(right.path)),
+      .sort((left, right) => inOneOrder(left.path, right.path)),
     unkeptWorkLedgerFolds: found
       .map(({ fold }) => fold)
       .filter((item) => item !== null)
-      .sort((left, right) => left.path.localeCompare(right.path)),
+      .sort((left, right) => inOneOrder(left.path, right.path)),
   };
 }
