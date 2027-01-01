@@ -42,6 +42,8 @@ Every step keeps every check. No test is deleted or loosened before step 6.
 - [ ] **5. Close the gaps.** The recorder sees child processes that start without it (388 files, 4,334 seconds). ADE scenes get proofs of their own. The product asks Git once for each fence instead of 5,548 times in one test file. Done when each is measured before and after.
 - [ ] **6. Overlapping tests.** 1,619 files run no function that another file does not run. Each candidate is judged alone: plant faults in what it runs, and let it go only when others catch them all. Done when the count of judged, removed, and kept files is written, in changes reviewed on their own.
 
+Beside the steps, a watch names what grows again, with the pull request that came with it ([ADR-1224](../../decisions/operations/services/check-times/1224-notice-growing-test-and-check-times-and-name-their-cause.md)). It is done when a finding of its scheduled sweep on `main` has reached the agent of that pull request.
+
 ## Decided by the owner
 
 - **No paid runners.** On 2027-01-01 the owner decided to stay with the 20 runners of the free plan and to need fewer of them. 40 runners would bring the check and the landing together from a replayed 23 minutes to 11, and from 44 to 12 while the recorder's gaps are open. They would carry twice the pull requests in 16 minutes once those gaps are closed and in 28 (67 at p90) while they are open. On 20 runners that takes 334 and 492.

@@ -297,6 +297,10 @@ routes:
     path: operations/services/main-test-place
     priority: 62
     description: "Which run of main tests while merges continue, when it gives the full test place back, and which waiting run takes it next."
+  - id: operations.services.check-times
+    path: operations/services/check-times
+    priority: 62
+    description: "How long tests, checks, and landings take over time: what counts as growth, and who is told which change brought it."
   - id: operations.services.run-recovery
     path: operations/services/run-recovery
     priority: 62
