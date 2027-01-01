@@ -94,13 +94,17 @@ process.on("message", (message, socket) => {
   });
   connection.resume();
 });
-process.send({ type: "ready" });
+// The test says when the lane has loaded.
+const load = () =>
+  existsSync(process.argv[4]) ? process.send({ type: "ready" }) : setTimeout(load, 10);
+load();
 `;
 
 it("serves one hook itself, and starts a lane process for the hooks that overflow", async () => {
   const root = await directory();
   await writeFile(resolve(root, "lane.mjs"), LANE);
   const release = resolve(root, "release");
+  const loaded = resolve(root, "loaded");
   const served: [number, unknown][] = [];
   let lanesReady!: () => void;
   const readiness = new Promise<void>((done) => (lanesReady = done));
@@ -109,7 +113,7 @@ it("serves one hook itself, and starts a lane process for the hooks that overflo
   const lanes = startTerminalContextLanes({
     count: 1,
     start: (lane) =>
-      spawn(process.execPath, [resolve(root, "lane.mjs"), String(lane), release], {
+      spawn(process.execPath, [resolve(root, "lane.mjs"), String(lane), release, loaded], {
         stdio: ["ignore", "ignore", "inherit", "ipc"],
       }),
     onStart: (lane) => starts.push(lane),
@@ -159,13 +163,14 @@ it("serves one hook itself, and starts a lane process for the hooks that overflo
   const first = hold({ kind: "stop", input: '{"hook_event_name":"Stop"}' });
   await first.acceptance;
   expect(starts).toEqual([]);
-  // Another session's Stop, which waits for no slot, is declined with nothing run for it, and
-  // starts a lane.
+  // Another session's Stop starts a lane. The lane has not loaded once the Stop's wait is over, so
+  // it is declined with nothing run for it.
   const overflowing = JSON.stringify(
     request({ kind: "stop", input: '{"hook_event_name":"Stop"}' }),
   );
   expect(await exchange(socketPath, overflowing)).toBe('{"declined":"busy"}\n');
   expect(starts).toEqual([2]);
+  await writeFile(loaded, "");
   await readiness;
   // The lane now takes a hook while the Stop still holds the server.
   const second = hold();

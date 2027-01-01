@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-08-19
+Amended by: [ADR-0195](../repository/0195-reviewed-document-content-normalization.md) (a reviewed rewrite of a body does not keep the bytes outside blocks)
 
 ## Context
 
@@ -67,17 +68,17 @@ Approval binds the plan ID and every candidate artifact ID/hash exactly once as 
 
 `document.migration.applied` contains plan and approval IDs, approval-source digest, before/after layout hashes, created document IDs and content hashes, apply time, and kind-specific artifact hashes. Structural migration also includes source-registry and archive-content hashes. Exclude approver identity, all paths, document bodies, manifests, and absolute coordinates. Local receipts may contain archive, deactivation, and sidecar paths plus skipped IDs without claiming those fields were emitted.
 
-| Code | Meaning |
-| --- | --- |
-| `review_required` | Detection cannot safely determine ownership, profile, or relations; preserve the source for review. |
-| `plan_stale` | Source or layout changed; write nothing and rescan. |
-| `migration_conflict` | ID, path ownership, sidecar, or layout conflict; do not apply partially. |
-| `unsupported_format` | No adapter; return an observed candidate and warning instead of excluding the source. |
-| `unsafe_source` | Safe path, type, size, or stable reading cannot be guaranteed. |
-| `invalid_approval`, `invalid_migration_artifact` | Approval or hash-bound artifact/plan is invalid; reject before writes. |
-| `invalid_legacy_registry` | Legacy schema or structural artifacts cannot be built safely. |
-| `telemetry_recording_failed` | Completion event failed; roll back sidecars and claim no completion. |
-| `migration_finalization_failed`, `rollback_failed` | Marker cleanup or pre-event recovery was unsafe; never report partial success. |
+| Code                                               | Meaning                                                                                             |
+| -------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `review_required`                                  | Detection cannot safely determine ownership, profile, or relations; preserve the source for review. |
+| `plan_stale`                                       | Source or layout changed; write nothing and rescan.                                                 |
+| `migration_conflict`                               | ID, path ownership, sidecar, or layout conflict; do not apply partially.                            |
+| `unsupported_format`                               | No adapter; return an observed candidate and warning instead of excluding the source.               |
+| `unsafe_source`                                    | Safe path, type, size, or stable reading cannot be guaranteed.                                      |
+| `invalid_approval`, `invalid_migration_artifact`   | Approval or hash-bound artifact/plan is invalid; reject before writes.                              |
+| `invalid_legacy_registry`                          | Legacy schema or structural artifacts cannot be built safely.                                       |
+| `telemetry_recording_failed`                       | Completion event failed; roll back sidecars and claim no completion.                                |
+| `migration_finalization_failed`, `rollback_failed` | Marker cleanup or pre-event recovery was unsafe; never report partial success.                      |
 
 Events contain neither source bodies nor absolute paths.
 

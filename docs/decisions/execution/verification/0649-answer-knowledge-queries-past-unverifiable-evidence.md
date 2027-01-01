@@ -42,7 +42,7 @@ A focused CLI test starts a real conversation with `workspace start` on schema 1
 
 ## Responsibility review
 
-`verification-source.ts` owns result binding and the strict-or-omit choice for each result. `evidence-read-errors.ts` owns which failures describe the evidence rather than the store. `loadVerificationSuiteIfPresent` in `@lervo/verification` owns what an absent suite is. `knowledge-sources.ts` in `@lervo/repository-context` owns which sources an interactive reader degrades. `knowledge-query-output.ts` owns the printed notes. The query command only composes them, and its length decreases.
+`verification-result-reading.ts` owns result binding, and `verification-source.ts` the strict-or-omit choice for each result. `evidence-read-errors.ts` owns which failures describe the evidence rather than the store. `loadVerificationSuiteIfPresent` in `@lervo/verification` owns what an absent suite is. `knowledge-sources.ts` in `@lervo/repository-context` owns which sources an interactive reader degrades. `knowledge-query-output.ts` owns the printed notes. The query command only composes them, and its length decreases.
 
 ## References
 

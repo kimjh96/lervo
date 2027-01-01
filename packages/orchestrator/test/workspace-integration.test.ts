@@ -36,6 +36,7 @@ import {
   completeWorkspaceIntegration,
   applyWorkspaceProvision,
   applyWorkspaceSeal,
+  captureRepositorySnapshot,
   planWorkspaceIntegrationCandidate,
   planWorkspaceCleanup,
   planWorkspaceProvision,
@@ -409,13 +410,16 @@ describe("workspace integration candidate orchestration", () => {
     ).resolves.toEqual(result);
     const artifacts = new MemoryArtifactStore();
     const events: ManagedEventSpec[] = [];
+    const gitEntries: unknown[] = [];
     const verification = await verifyWorkspaceIntegrationCandidate({
       plan: integrationPlan,
       integrationHost: current.integrationHost,
       suites: [integrationSuite],
       verifier: {
-        verify: ({ suite, repositoryRevision }) =>
-          passingVerification(artifacts, suite, repositoryRevision),
+        verify: ({ suite, repositoryRevision, gitEntry }) => {
+          gitEntries.push(gitEntry);
+          return passingVerification(artifacts, suite, repositoryRevision);
+        },
       },
       artifactStore: artifacts,
       append: (specs) => events.push(...specs),
@@ -432,6 +436,8 @@ describe("workspace integration candidate orchestration", () => {
       "verification.started",
       "verification.completed",
     ]);
+    const { gitEntry } = await captureRepositorySnapshot(current.integrationPath);
+    expect(gitEntries).toEqual([gitEntry]);
     expect(await git(current.root, "rev-parse", targetRef)).toBe(current.targetBeforeCommit);
   }, 20_000);
 

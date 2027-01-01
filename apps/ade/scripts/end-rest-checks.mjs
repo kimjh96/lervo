@@ -1,7 +1,7 @@
 // Where the conversation's list ends, which `check-main-area.mjs` runs. A scroll rests on whole pixels
 // and a row can be parts of one tall, so the newest message went up or down by a part of a pixel beside
-// the status line as the rows above a conversation just opened landed (pli_a8ec26c3). The list now ends
-// on a whole pixel (`endRest`), at the live end only, and only where it is longer than its view.
+// the status line as the rows above a conversation just opened landed (pli_a8ec26c3). The list now shows
+// with its end on a whole pixel, and from then on each row in view keeps its part of one (`endRest`).
 /* global document, getComputedStyle, requestAnimationFrame -- handed to the page */
 import assert from "node:assert/strict";
 
@@ -91,6 +91,37 @@ const firstRowPlaces = (page) =>
     [CAME, RESTS_MS],
   );
 
+/**
+ * Brings messages one by one to a conversation at its live end, and answers for each the part of a pixel
+ * its first row in view had gone and how tall the list was, after every frame. A row whose part changes
+ * is drawn again, and so was each in view in every frame of a message's opening (pli_3e678b88).
+ */
+const partsInView = (page) =>
+  page.evaluate(
+    async ([came, watched]) => {
+      const log = document.querySelector('main [role="log"]');
+      const told = [];
+      for (let at = 0; at < came; at += 1) {
+        const top = log.getBoundingClientRect().top;
+        const row = [...log.querySelectorAll("[data-index]")].find(
+          (each) => each.getBoundingClientRect().top >= top,
+        );
+        const frames = [];
+        const stood = row.getBoundingClientRect().top;
+        const start = performance.now();
+        globalThis.__mainArea.arrive("message", 50_000 + at);
+        while (performance.now() - start < watched) {
+          await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
+          const went = row.getBoundingClientRect().top - stood;
+          frames.push({ part: went - Math.round(went), long: log.scrollHeight });
+        }
+        told.push(frames);
+      }
+      return told;
+    },
+    [CAME, RESTS_MS],
+  );
+
 /** Wheels by `px` and waits until the scroll and the list rest. */
 async function wheels(page, px) {
   await page.mouse.wheel(0, px);
@@ -140,6 +171,21 @@ export const endRestChecks = (theme, show) => [
       const places = await firstRowPlaces(page);
       assert.ok(places.length > 1, `${theme}: the conversation filled its view at once`);
       assert.ok(apart(places) <= SAME_PX, `${theme}: the first row stood at ${told(places)}`);
+    },
+  ],
+  [
+    `a message that opens moves the rows over it by whole pixels alone, in ${theme}`,
+    async (page) => {
+      await show(page, LONG);
+      for (const [at, frames] of (await partsInView(page)).entries()) {
+        const says = `${theme}, message ${at + 1}`;
+        assert.ok(new Set(frames.map(({ long }) => long)).size > 2, `${says}: it never opened`);
+        const parts = frames.map(({ part }) => part);
+        assert.ok(
+          apart(parts) <= SAME_PX,
+          `${says}: the first row in view went by parts of a pixel ${told(parts)}`,
+        );
+      }
     },
   ],
   [

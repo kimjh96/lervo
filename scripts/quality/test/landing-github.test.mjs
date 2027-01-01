@@ -140,6 +140,20 @@ describe("building and merging a landing", () => {
     assert.deepEqual(await joinOn(null), { outcome: "contained" });
   });
 
+  it("tells a merge that the login may not write a workflow file for from any other refusal", async () => {
+    // The merges API answers 409, as for a conflict; the calls of Git's own merge answer 403.
+    for (const status of [409, 403]) {
+      const merges = () => {
+        throw new GitHubCallError(`HTTP ${status}`, status, { workflowText: true });
+      };
+      const { github, calls } = adapter({ "POST merges": merges });
+      assert.deepEqual(await github.join("landing/1-a", sha(1), "Merge"), {
+        outcome: "workflow_text",
+      });
+      assert.equal(calls.length, 1);
+    }
+  });
+
   it("calls a head refused only while GitHub still answers for the branch", async () => {
     const branch = "GET git/ref/heads/landing/1-a";
     const joinOn = (answers) => adapter(answers).github.join("landing/1-a", sha(1), "Merge");

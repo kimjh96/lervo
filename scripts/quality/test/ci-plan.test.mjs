@@ -390,8 +390,9 @@ describe("the plan step on a push to main (ADR-1044)", () => {
     expect(code, text).toBe(0);
     expect(outputs).toMatchObject({ baseRevision: revisions.unrelated, changedPathCount: "1" });
     expect(text).not.toContain("::notice::");
-    // One read finds the earlier pass, and one the newest whole run of main (ADR-1187).
-    expect(calls).toHaveLength(2);
+    // One read finds the earlier pass, one the newest whole run of main (ADR-1187), and one the
+    // earlier runs that still test it (ADR-1183, step 3).
+    expect(calls).toHaveLength(3);
   });
 
   it("names why it verifies everything when no earlier pass is known", async () => {
@@ -427,6 +428,7 @@ describe("the plan step on a push to main (ADR-1044)", () => {
       coverage: "landed",
       landedRun: "41",
       testSelection: "none",
+      recordFunctions: "false",
       distribution: "false",
       ade: "false",
     });
@@ -439,6 +441,7 @@ describe("the plan step on a push to main (ADR-1044)", () => {
       landedRun: "",
       mainRunReason: "whole_run_due",
       testSelection: "full",
+      recordFunctions: "true",
       distribution: "true",
     });
     expect((await push({ ...main, artifacts: known, attempt: 2 })).outputs).toMatchObject({

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { Stats } from "node:fs";
 import { chmod, lstat, mkdir, readdir, realpath, rename, rm } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
@@ -19,6 +20,8 @@ import {
 } from "./coordination-marker.js";
 import { ProjectStorageError, type RepositoryCoordinationHome } from "./types.js";
 
+const PERMISSION_BITS = 0o777;
+
 function invalid(message: string, cause?: unknown): never {
   throw new ProjectStorageError(
     "coordination_home_invalid",
@@ -27,8 +30,9 @@ function invalid(message: string, cause?: unknown): never {
   );
 }
 
-async function inspectRealDirectory(path: string, label: string): Promise<void> {
-  let info;
+/** What stands at `path`, which has to be a directory and no link. */
+async function inspectRealDirectory(path: string, label: string): Promise<Stats> {
+  let info: Stats;
   try {
     info = await lstat(path);
   } catch (error) {
@@ -36,6 +40,7 @@ async function inspectRealDirectory(path: string, label: string): Promise<void> 
   }
   if (!info.isDirectory() || info.isSymbolicLink())
     invalid(`${label} must be a real directory and cannot be a symbolic link.`);
+  return info;
 }
 
 async function ensurePrivateDirectory(path: string): Promise<void> {
@@ -46,8 +51,10 @@ async function ensurePrivateDirectory(path: string): Promise<void> {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
   }
-  await inspectRealDirectory(path, "Coordination directory");
-  if (process.platform !== "win32") await chmod(path, COORDINATION_DIRECTORY_MODE);
+  const { mode } = await inspectRealDirectory(path, "Coordination directory");
+  // Setting the mode it has still changes the directory's status time, which a file watch reports.
+  if (process.platform !== "win32" && (mode & PERMISSION_BITS) !== COORDINATION_DIRECTORY_MODE)
+    await chmod(path, COORDINATION_DIRECTORY_MODE);
 }
 
 async function coordinationRoot(repositoryRoot: string): Promise<{

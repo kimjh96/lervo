@@ -1,4 +1,6 @@
 import { writeCommandError } from "./command-error-output.js";
+import { messageText } from "@lervo/message-catalog";
+
 import { checkoutBundleLine } from "./checkout-bundle-line.js";
 import { KNOWLEDGE_BACKGROUND_TEXT } from "./knowledge-background-text.js";
 import { unstoredPreparationCacheLine } from "./knowledge-query-output.js";
@@ -35,6 +37,13 @@ export async function runResidentProjectionWorker(io: CliIo): Promise<number> {
         },
         (checkout, news) =>
           io.stderr(stampedTextLine(stamp(), `${checkoutBundleLine(oneLine(checkout), news)}\n`)),
+        (checkout, why) => {
+          const line = messageText("resident.lifecycleRecording.unkept", {
+            root: oneLine(checkout),
+            why: oneLine(why),
+          });
+          io.stderr(stampedTextLine(stamp(), `${line}\n`));
+        },
       ),
     );
   } catch (error) {

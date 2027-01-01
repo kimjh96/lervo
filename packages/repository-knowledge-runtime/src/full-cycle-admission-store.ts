@@ -1,7 +1,11 @@
-import { chmod, lstat, mkdir } from "node:fs/promises";
+import { lstat, mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { openSqliteDatabase, SQLITE_BUSY_TIMEOUT_MS } from "@lervo/sqlite-connection";
+import {
+  openSqliteDatabase,
+  restrictSqliteFileToOwner,
+  SQLITE_BUSY_TIMEOUT_MS,
+} from "@lervo/sqlite-connection";
 
 import { KnowledgeConvergenceRuntimeError } from "./failure.js";
 
@@ -58,7 +62,7 @@ export async function database(
   }
   const db = openSqliteDatabase(path, { busyTimeoutMs });
   try {
-    await chmod(path, 0o600);
+    restrictSqliteFileToOwner(path);
     // ADR-0576: every waiter writes a heartbeat each poll. In rollback-journal mode a commit
     // holds the file exclusively while it waits for readers and syncs, so co-hosted waiters
     // convoy past the busy timeout. WAL lets readers proceed and keeps each write short. The

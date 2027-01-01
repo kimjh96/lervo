@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_7d6860dc279784fddb7f2368"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Ask a second question about the words an approved document rewrite dropped, and write the document again when something was lost."

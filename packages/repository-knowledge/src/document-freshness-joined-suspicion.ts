@@ -4,6 +4,7 @@ import {
 } from "./document-freshness-assessment.js";
 import { suspicionChangedPaths } from "./document-freshness-queued-findings.js";
 import { documentFreshnessReasonAsks } from "./document-freshness-suspicion.js";
+import type { AskGit } from "./kept-git-answers.js";
 import { existingCommits, residentGit } from "./document-freshness-resident-git.js";
 import {
   MAXIMUM_SUSPICION_REASONS,
@@ -32,8 +33,8 @@ const raisedLookup = ({ headRevision, document }: QueuedDocumentFreshnessSuspici
 export interface RaisedRevisions {
   /** The object name of a suspicion's document at the suspicion's revision, or null when gone. */
   documents: ReadonlyMap<string, string | null>;
-  /** The base revisions that are still there: a view's commits can be pruned. */
-  bases: ReadonlySet<string>;
+  /** The revisions that are still there: a view's commits can be pruned. */
+  commits: ReadonlySet<string>;
 }
 
 /**
@@ -51,7 +52,10 @@ export async function raisedRevisions(
   return {
     documents:
       lookups.length === 0 ? new Map() : await gitDocumentStalenessPort(root).objectNames(lookups),
-    bases: await existingCommits(root, present(all.map(({ baseRevision }) => baseRevision))),
+    commits: await existingCommits(
+      root,
+      present(all.flatMap(({ baseRevision, headRevision }) => [baseRevision, headRevision])),
+    ),
   };
 }
 
@@ -115,19 +119,40 @@ function joined(
   };
 }
 
+/** Where the changes of a question are read, and how Git is asked for them. */
+interface ChangeReader {
+  root: string;
+  head: string;
+  ask: AskGit;
+}
+
 /**
  * The bytes of change under each path `suspicion` names, up to HEAD as the evidence reads them, or
  * null when they are more than one read takes. Without a base a question carries no change.
  */
 async function changeBytes(
-  root: string,
-  head: string,
+  { root, head, ask }: ChangeReader,
   suspicion: QueuedDocumentFreshnessSuspicion,
 ): Promise<((path: string) => number) | null> {
   const paths = suspicionChangedPaths(suspicion);
-  if (suspicion.baseRevision === null || paths.length === 0) return () => 0;
+  const { baseRevision } = suspicion;
+  if (baseRevision === null || paths.length === 0) return () => 0;
+  const files = await ask({ asks: ["change_bytes", baseRevision, paths], paths }, () =>
+    changedFileBytes(root, [baseRevision, head, "--", ...paths]),
+  );
+  if (files === null) return null;
+  return (path) =>
+    files
+      .filter((file) => file.path === path || file.path.startsWith(`${path.replace(/\/$/u, "")}/`))
+      .reduce((sum, { bytes }) => sum + bytes, 0);
+}
+
+/** The bytes of each file's diff in `range`, or null when they are more than one read takes. */
+async function changedFileBytes(
+  root: string,
+  range: readonly string[],
+): Promise<{ path: string; bytes: number }[] | null> {
   const format = ["--no-color", "--no-ext-diff", "--no-renames", "--src-prefix=a/"];
-  const range = [suspicion.baseRevision, head, "--", ...paths];
   const git = ["--literal-pathspecs", "-c", "core.quotePath=false", "diff"];
   let output: string;
   try {
@@ -136,7 +161,7 @@ async function changeBytes(
     if ((error as { code?: unknown }).code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") return null;
     throw error;
   }
-  const files = output
+  return output
     .split(/^diff --git /mu)
     .slice(1)
     .map((text) => {
@@ -144,15 +169,11 @@ async function changeBytes(
       const names = text.slice(0, text.indexOf("\n"));
       return { path: names.slice(2, (names.length - 1) / 2), bytes: Buffer.byteLength(text) };
     });
-  return (path) =>
-    files
-      .filter((file) => file.path === path || file.path.startsWith(`${path.replace(/\/$/u, "")}/`))
-      .reduce((sum, { bytes }) => sum + bytes, 0);
 }
 
 /** Every change `suspicion` asks about, or null when it is more than one read takes. */
-async function changeSize(root: string, head: string, suspicion: QueuedDocumentFreshnessSuspicion) {
-  const bytes = await changeBytes(root, head, suspicion);
+async function changeSize(reader: ChangeReader, suspicion: QueuedDocumentFreshnessSuspicion) {
+  const bytes = await changeBytes(reader, suspicion);
   return bytes === null
     ? null
     : suspicionChangedPaths(suspicion).reduce((sum, path) => sum + bytes(path), 0);
@@ -160,12 +181,11 @@ async function changeSize(root: string, head: string, suspicion: QueuedDocumentF
 
 /** Takes from `open`, newest first, what fits one question together, or null when nothing does. */
 async function fitting(
-  root: string,
-  head: string,
+  reader: ChangeReader,
   open: readonly [QueuedDocumentFreshnessSuspicion, ...QueuedDocumentFreshnessSuspicion[]],
 ): Promise<QueuedDocumentFreshnessSuspicion | null> {
   const all = joined(open);
-  const bytes = await changeBytes(root, head, all);
+  const bytes = await changeBytes(reader, all);
   if (bytes === null) return null;
   let taken: QueuedDocumentFreshnessSuspicion | null = null;
   for (const item of open) {
@@ -179,7 +199,7 @@ async function fitting(
   }
   if (taken === null || taken.baseRevision === all.baseRevision) return taken;
   // The sizes were read from the oldest base of all; from a later one a change can be larger.
-  const size = await changeSize(root, head, taken);
+  const size = await changeSize(reader, taken);
   return size !== null && size <= MAXIMUM_JOINED_CHANGE_BYTES ? taken : null;
 }
 
@@ -194,18 +214,19 @@ export async function joinedSuspicion(input: {
   root: string;
   head: string;
   open: readonly QueuedDocumentFreshnessSuspicion[];
-  revisions: Pick<RaisedRevisions, "bases">;
+  revisions: Pick<RaisedRevisions, "commits">;
+  ask: AskGit;
 }): Promise<QueuedDocumentFreshnessSuspicion | undefined> {
-  const { root, head, open } = input;
+  const { open } = input;
   if (open.length < 2) return open[0];
   // A base that is gone gives no change to read, so the others' bases say where the question starts.
   const [newest, ...older] = open.map((item) =>
-    item.baseRevision === null || input.revisions.bases.has(item.baseRevision)
+    item.baseRevision === null || input.revisions.commits.has(item.baseRevision)
       ? item
       : { ...item, baseRevision: null },
   );
   for (let count = older.length; count > 0; count = Math.floor(count / 2)) {
-    const taken = await fitting(root, head, [newest!, ...older.slice(0, count)]);
+    const taken = await fitting(input, [newest!, ...older.slice(0, count)]);
     if (taken !== null) return taken;
   }
   return open[0];

@@ -14,7 +14,8 @@ const chunkKey = (chunk: readonly string[]): string => sha256(chunk.join("\0"));
 
 /**
  * The author histories one repository's earlier lint read (ADR-1058). A chunk's history holds for a
- * later commit when no commit since changed one of the chunk's paths; any other chunk is read.
+ * later commit when no commit between the two changed one of the chunk's paths; any other chunk is
+ * read.
  * The caller answers for a repository where a commit's name decides its history.
  */
 export class StoredAuthorHistory implements KeptAuthorHistories {
@@ -41,7 +42,7 @@ export class StoredAuthorHistory implements KeptAuthorHistories {
     const history = this.stored.get(chunkKey(chunk));
     if (history === undefined || this.storedCommit === null) return null;
     const changed = await this.changesSince(this.storedCommit, commit);
-    if (changed === null || chunk.some((path) => changed.has(path))) return null;
+    if (changed === null || chunk.some((path) => changed.paths.has(path))) return null;
     this.use(commit, chunk, history);
     return history;
   }

@@ -66,3 +66,11 @@ it("names the view's assembled commit and its checkout to the observation, and n
     }),
   );
 });
+
+it("gives the observation its own clock, to end between questions by (ADR-1206)", async () => {
+  observe.mockResolvedValue({ status: "unavailable" });
+  const { checkoutRoot } = await checkoutWithView("a".repeat(40));
+  await cycle(checkoutRoot);
+  const { clock } = observe.mock.lastCall![0] as { clock(): Date };
+  expect(clock()).toEqual(new Date("2026-12-22T09:00:00.000Z"));
+});

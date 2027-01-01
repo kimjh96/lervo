@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_e20babb492bbe0392e72ce3a"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Take zbus 6.12.0, which fixes RUSTSEC-2026-0752. Only the Linux app uses it, to show notifications."

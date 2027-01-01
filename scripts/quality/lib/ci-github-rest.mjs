@@ -10,12 +10,14 @@ export const STATUS_DESCRIPTION_LIMIT = 140;
 /**
  * A GitHub REST call that failed; `status` is the HTTP status, or 0 when none arrived. `rateLimited`
  * tells a spent limit, which also comes as HTTP 403, from a refusal of what the call asked.
+ * `workflowText` tells that the login may not write a workflow file the call would have written.
  */
 export class GitHubCallError extends Error {
-  constructor(message, status, { rateLimited = status === 429 } = {}) {
+  constructor(message, status, { rateLimited = status === 429, workflowText = false } = {}) {
     super(message);
     this.status = status;
     this.rateLimited = rateLimited;
+    this.workflowText = workflowText;
   }
 }
 
@@ -30,23 +32,34 @@ export const refusedCall = (error) =>
   error.status < 500 &&
   !error.rateLimited;
 
-/** GitHub names every limit in the answer's text; only some of these answers carry a header. */
-const isRateLimited = async (response) =>
-  response.status === 429 ||
-  (response.status === 403 && /rate limit/iu.test(await response.text().catch(() => "")));
+/**
+ * Why GitHub refused, which only the answer's text tells: it names every limit there, though only some
+ * of these answers carry a header, and it refuses workflow files with HTTP 403 or 409.
+ */
+async function refusalCauses(response) {
+  const text = await response.text().catch(() => "");
+  return {
+    rateLimited: response.status === 429 || (response.status === 403 && /rate limit/iu.test(text)),
+    workflowText: /refusing to allow .* to create or update workflow/u.test(text),
+  };
+}
 
 /** The Actions token's hour ran down to the release reserve (ADR-0718). */
 export class BudgetSpentError extends Error {}
 
+/** How long one call may take. */
+const CALL_TIMEOUT_MS = 30_000;
+
 /**
  * GitHub REST calls with the job's token: `api(path)` reads and `api(path, { method, body })`
- * writes. Each call fails after 30 seconds. With `limit`, the calls stop at that many and throw
+ * writes. Each call fails after `timeoutMs`. With `limit`, the calls stop at that many and throw
  * `BudgetSpentError` instead of spending the release reserve.
  */
 export function githubApi({
   token = process.env.GH_TOKEN,
   baseUrl = process.env.GITHUB_API_URL ?? "https://api.github.com",
   limit = Infinity,
+  timeoutMs = CALL_TIMEOUT_MS,
 } = {}) {
   let spent = 0;
   return async (path, { method = "GET", body } = {}) => {
@@ -63,7 +76,7 @@ export function githubApi({
           ...(body === undefined ? {} : { "content-type": "application/json" }),
         },
         body: body === undefined ? undefined : JSON.stringify(body),
-        signal: AbortSignal.timeout(30_000),
+        signal: AbortSignal.timeout(timeoutMs),
       });
     } catch (error) {
       throw new GitHubCallError(`github_call_failed: ${method} ${path}: ${error.message}`, 0);
@@ -72,7 +85,7 @@ export function githubApi({
       throw new GitHubCallError(
         `github_call_failed: HTTP ${response.status} ${method} ${path}`,
         response.status,
-        { rateLimited: await isRateLimited(response) },
+        await refusalCauses(response),
       );
     return response.status === 204 ? null : response.json();
   };

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_37db49b91b3e15b204f19540"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Keep an open conversation from drawing again each time an agent in another conversation reports what it is doing"

@@ -146,6 +146,9 @@ const ENDED_WITHOUT_PASS = {
   checksSilent: () => `no check moved for ${SILENCE_LIMIT_HOURS} hours`,
 };
 
+/** The code of a head whose merge needs workflow text that only a person's login may write. */
+export const LEFT_FOR_WORKFLOW_TEXT = "landing_workflow_text";
+
 /** Why a head left the queue, as its commit status says it. */
 const LEFT_QUEUE = {
   withdrawn: () => `${OUTCOMES.withdrawn.code}: ask again to land this head.`,
@@ -167,6 +170,8 @@ const LEFT_QUEUE = {
     `landing_main_unverified: #${number} failed, and no run says whether ${MAIN_BRANCH} was the cause. Ask again.`,
   joinRefused: ({ status }) =>
     `landing_join_refused: GitHub did not merge this head (HTTP ${status}). Check it and the scopes of \`gh\`, then ask again.`,
+  workflowText: () =>
+    `${LEFT_FOR_WORKFLOW_TEXT}: the merge needs a login that may write workflow files. Ask again with \`land\`, which makes it.`,
   mergeChanged: () =>
     `landing_merge_changed: GitHub did not keep Git's merge of this head as it is. Merge ${MAIN_BRANCH} into it, then ask again.`,
   conflictsWithMain: () =>
@@ -210,6 +215,10 @@ export const mergeRefusedLine = ({ landing, cause }) =>
 /** The log line of a look at the queue: its open `landing` and how many heads are `waiting`. */
 export const waitsLine = ({ landing, waiting }) =>
   `landing_waits: ${landing ? `#${landing} is being verified` : "no landing is open"}, ${waiting} asked for.`;
+
+/** The log line of merged workflow text that `land` put on `branch`, after which it asked again. */
+export const workflowTextLine = ({ number, branch }) =>
+  `${LEFT_FOR_WORKFLOW_TEXT}: merged #${number} on ${branch} for the landing step, and asked again.`;
 
 /** The log line of a look GitHub did not answer. */
 export const failedLookLine = (cause) =>

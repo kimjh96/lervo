@@ -10,6 +10,9 @@ import type { FreshnessCycleState } from "./freshness-state-store.js";
 
 type Entry = PrioritizedDocumentFreshnessFinding;
 
+/** ADR-1205: Git did not give the committed bytes of the found documents, so the next cycle looks again. */
+export const COMMITTED_DOCUMENTS_UNREAD = "freshness_committed_documents_unread";
+
 /** How long one cycle goes on asking smaller questions about one document. */
 const NARROWING_MILLISECONDS = 20_000;
 
@@ -23,14 +26,19 @@ export function narrowerFreshnessQuestions(input: {
   policy: DocumentFreshnessPolicy;
   now(): Date;
   signal: AbortSignal;
-  /** The finding with its bytes and priority, or undefined when its document is being edited. */
-  prioritize(finding: DocumentFreshnessFindingV1): Promise<Entry | undefined>;
+  /** `prioritizeCommittedFindings`: no entry when the document is being edited, null when unread. */
+  prioritize(
+    findings: readonly DocumentFreshnessFindingV1[],
+  ): Promise<{ firstSeen: Record<string, string>; ordered: readonly Entry[] } | null>;
+  /** When each finding was first seen; a smaller question is added to it. */
+  firstSeen: Record<string, string>;
   /** Whether the question may be asked now, as admission decides for every other. */
   admits(entry: Entry): boolean;
 }) {
   const startedAt = new Map<string, number>();
   const replaced = new Map<string, Entry>();
   const passed = new Set<string>();
+  let unread = false;
   return {
     /**
      * The question to ask in place of `entry`, or null when nothing smaller may be asked now.
@@ -50,12 +58,17 @@ export function narrowerFreshnessQuestions(input: {
         return null;
       // A question given up earlier is the whole one again: nothing smaller is left.
       if (questions.givenUp(smaller) !== null) return null;
-      const entry = await input.prioritize(smaller);
+      const prioritized = await input.prioritize([smaller]);
+      unread ||= prioritized === null;
+      const entry = prioritized?.ordered[0];
       if (entry === undefined) return null;
+      Object.assign(input.firstSeen, prioritized!.firstSeen);
       for (const key of questions.passed) passed.add(key);
       replaced.set(documentPath, entry);
       return input.admits(entry) ? entry : null;
     },
+    /** Why a smaller question waits for the next cycle, or null when none does. */
+    deferred: () => (unread ? COMMITTED_DOCUMENTS_UNREAD : null),
     /** The recovery keys of the questions a smaller one replaced. */
     passed: passed as ReadonlySet<string>,
     /** `entries` as this cycle asked them. */

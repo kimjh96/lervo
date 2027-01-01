@@ -79,13 +79,18 @@ function host(
 /** The rooms a test opened: one left open goes on writing to the store the next test reads. */
 const rooms: RoomMembers[] = [];
 
-/** The room of `client`, which knows `follows` unless told otherwise, closed as the test ends. */
-function roomOver(client: SessionHost, follows = true): RoomMembers {
+/**
+ * The room of `client`, which knows `follows` unless told otherwise, on the clock `now` when given,
+ * closed as the test ends.
+ */
+function roomOver(client: SessionHost, follows = true, now?: () => number): RoomMembers {
   const room = new RoomMembers(
     client,
     "agt_elio",
     () => follows,
     () => false,
+    undefined,
+    now,
   );
   rooms.push(room);
   return room;
@@ -95,8 +100,14 @@ const settle = async () => {
   for (let turn = 0; turn < 4; turn += 1) await new Promise((resolve) => setTimeout(resolve, 0));
 };
 
+// A row that arrived is forgotten a moment later (`forgetArrivals`), also once its test ended: it
+// then took the arrival of a row that had the same name in the next one.
+const timers = vi.spyOn(globalThis, "setTimeout");
+
 afterEach(() => {
   for (const room of rooms.splice(0)) room.close();
+  for (const { value } of timers.mock.results) clearTimeout(value as NodeJS.Timeout);
+  timers.mockClear();
   useWorkspaceStore.setState({ statuses: {} });
   useRoomStore.setState(useRoomStore.getInitialState());
   useConversationStore.setState(useConversationStore.getInitialState());
@@ -310,12 +321,18 @@ describe("a joined agent's session in the open conversation", () => {
     const reports = (status: "working" | "ended") =>
       useWorkspaceStore.setState({ statuses: { ses_arin: status } });
 
-    /** Follows one agent that rests, whose index holds one item, in a conversation that shows. */
-    async function resting() {
-      const stands = { runs: false, items: [at(5)] };
+    /**
+     * Follows one agent that rests, whose index holds one item, in a conversation that shows. The
+     * page is asked for at 6 on the clock and answered at `answeredAt`.
+     */
+    async function resting(answeredAt = 6) {
+      const stands = { runs: false, items: [at(5)], now: 6 };
       const running = host(
         () => stands.runs,
-        async () => ({ ...page, items: stands.items, stored: !stands.runs }),
+        async () => {
+          stands.now = answeredAt;
+          return { ...page, items: stands.items, stored: !stands.runs };
+        },
       );
       const connection = { tell: (_: string) => {} };
       const client = {
@@ -326,9 +343,10 @@ describe("a joined agent's session in the open conversation", () => {
         },
       } as unknown as SessionHost;
       useConversationStore.setState({ sessionId: "ses_lead" });
-      roomOver(client).follow([member]);
+      const room = roomOver(client, true, () => stands.now);
+      room.follow([member]);
       await settle();
-      return { stands, connection };
+      return { stands, room, connection };
     }
 
     it("brings what was said since the lane's last item as arrivals", async () => {
@@ -338,6 +356,24 @@ describe("a joined agent's session in the open conversation", () => {
       reports("working");
       await settle();
       expect(arrived()).toEqual(["ses_arin:itm_9"]);
+    });
+
+    it("brings what was said while its stored page was on its way", async () => {
+      const { stands } = await resting(20);
+      useRoomStore.setState({ arrived: new Set() });
+      Object.assign(stands, { runs: true, items: [at(5), at(12)] });
+      reports("working");
+      await settle();
+      expect(arrived()).toEqual(["ses_arin:itm_12"]);
+    });
+
+    it("restores the last words of a session never seen running, rebuilt later in time", async () => {
+      const { stands } = await resting();
+      useRoomStore.setState({ arrived: new Set() });
+      Object.assign(stands, { runs: true, items: [at(5), at(6), at(12)] });
+      reports("working");
+      await settle();
+      expect(arrived()).toEqual(["ses_arin:itm_12"]);
     });
 
     it("brings the first words of an agent that joins now, and none of its history", async () => {
@@ -408,6 +444,21 @@ describe("a joined agent's session in the open conversation", () => {
         expect(shown()).toMatchObject([{ itemId: "itm_8" }, { itemId: "itm_9" }]);
       });
 
+      it("says nothing of a failed read while its session started again meanwhile", async () => {
+        const read = await answering();
+        reports("ended");
+        reports("working");
+        const said: unknown[] = [];
+        const stop = useRoomStore.subscribe(() => said.push(...(shown() ?? [])));
+        read.fails(new RequestFailure("request_timeout"));
+        await settle();
+        stop();
+        expect(said).toEqual([]);
+        read.lands({ ...page, items: [asked, at(9)] });
+        await settle();
+        expect(shown()).toMatchObject([{ itemId: "itm_8" }, { itemId: "itm_9" }]);
+      });
+
       it("shows the answer after the line of a read that failed", async () => {
         const read = await answering();
         read.fails(new RequestFailure("request_timeout"));
@@ -442,6 +493,7 @@ describe("a joined agent's session in the open conversation", () => {
       Object.assign(stands, { runs: true, items: [at(5), at(9)] });
       reports("working");
       await settle();
+      stands.now = 10;
       reports("ended");
       useRoomStore.setState({ arrived: new Set() });
       stands.items = [at(5), at(9), at(12)];
@@ -480,6 +532,31 @@ describe("a joined agent's session in the open conversation", () => {
       await settle();
       expect(useRoomStore.getState().members["ses_arin"]?.window.items).toHaveLength(3);
       expect(arrived()).toEqual([]);
+    });
+
+    it("restores what an agent said that joined while the connection was gone", async () => {
+      const { stands, room, connection } = await resting();
+      connection.tell("connecting");
+      Object.assign(stands, { runs: true, items: [at(7), at(8), at(12)], now: 10 });
+      connection.tell("connected");
+      room.follow([{ agentId: "agt_noor", sessionId: "ses_noor" }]);
+      await settle();
+      expect(useRoomStore.getState().members["ses_noor"]?.window.items).toHaveLength(3);
+      expect(arrived()).toEqual(["ses_noor:itm_12"]);
+    });
+
+    it("restores the last words of an ended session that only its rebuilt index holds", async () => {
+      const { stands } = await resting();
+      Object.assign(stands, { runs: true, items: [at(5), at(7)] });
+      reports("working");
+      await settle();
+      stands.now = 10;
+      reports("ended");
+      useRoomStore.setState({ arrived: new Set() });
+      stands.items = [at(5), at(7), at(8), at(12)];
+      reports("working");
+      await settle();
+      expect(arrived()).toEqual(["ses_arin:itm_12"]);
     });
   });
 

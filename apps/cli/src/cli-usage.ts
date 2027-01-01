@@ -23,7 +23,7 @@ import { projectUsage } from "./project-command.js";
 import { terminalUsage } from "./terminal-command.js";
 import { workstreamUsage } from "./workstream-command.js";
 import { planUsage } from "./plan-command.js";
-import { workUsage } from "./work-command-arguments.js";
+import { workUsage } from "./work-command-usage.js";
 import { modelUsage } from "./model-command.js";
 import { workspaceUsage } from "./workspace-command.js";
 import { workforceUsage } from "./workforce-command.js";
@@ -54,7 +54,7 @@ ${projectUsage}
 ${terminalUsage}
 ${workstreamUsage}
 ${planUsage}
-${workUsage}
+${workUsage()}
 ${modelUsage}
 ${workspaceUsage}
 ${workforceUsage}

@@ -59,6 +59,17 @@ export const useRoomStore = create<RoomStore>(() => ({
   latestFailure: null,
 }));
 
+/** Begins the room of a conversation `leadAgentId` leads: no agent has joined it yet. */
+export function beginRoom(leadAgentId: string | null): void {
+  useRoomStore.setState({
+    leadAgentId,
+    members: {},
+    opening: new Set(),
+    earlierFailure: null,
+    latestFailure: null,
+  });
+}
+
 /** Keeps the core's `code` for the workspace's last turn, or forgets it with null: it routed. */
 export function noteRouting(workspaceId: string, code: string | null): void {
   useRoomStore.setState(({ unrouted }) => {

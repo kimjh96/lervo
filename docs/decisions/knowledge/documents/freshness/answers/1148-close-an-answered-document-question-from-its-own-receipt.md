@@ -39,6 +39,9 @@ No event, field, or state is new. A version before this decision reads what the 
 - The stage rests while nothing is committed and the day is the same, so a finding is closed at the first cycle after either.
 - Candidates are removed 30 days after they settle, and past the bound on their number. A finding whose candidate is gone is asked again, as before.
 - A lost answer whose suspicion is not open now is not looked for.
+- A question that only names a removed file, with no suspicion behind it, is not closed from its receipt. It is asked once more each time its answer is lost.
+- Keeping an answer again writes `answeredQuestions` also when it is empty. The answer then differs from the one in the receipt, so a second receipt and its event are written.
+- When the question goes beside an answer that is still kept, the `answeredNames` of the old receipt are not carried over.
 - When the file of kept answers cannot be read, this step waits. What a new answer does to such a file is not decided here.
 - How many findings an installed release closes this way is not measured yet.
 

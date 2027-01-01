@@ -15,7 +15,7 @@ import { MemberLanes, type RoomMember } from "./member-lanes";
 import { showsNothing, stillOpens } from "./opening";
 import { PageReader } from "./page-reader";
 import type { MemberLane } from "./room";
-import { useRoomStore } from "./room-store";
+import { beginRoom, useRoomStore } from "./room-store";
 import { newestShownAt, StartPoints } from "./start-points";
 import { useConversationStore } from "./store";
 import { applyAppended, applyAttaching, applyReaderAtLiveEnd, emptyWindow } from "./window";
@@ -73,6 +73,8 @@ export class RoomMembers {
     pagesNameSequence: () => boolean,
     /** Runs `run` in the next frame, where streamed text reaches the lanes, as the lead's does. */
     nextFrame: (run: () => void) => void = (run) => requestAnimationFrame(run),
+    /** The time now, on the clock the session host dates its items by. */
+    private readonly now: () => number = () => Date.now(),
   ) {
     this.deltas = new DeltaBuffer((deltas, arrived) => {
       for (const [sessionId, itemIds] of this.lanes.grow(deltas, arrived))
@@ -84,18 +86,12 @@ export class RoomMembers {
     this.landing = new LaneLanding(read, this.lanes);
     const atLiveEnd = () => this.live;
     this.pages = new LanePages(this.lanes, read, () => !this.closed, atLiveEnd);
-    useRoomStore.setState({
-      leadAgentId,
-      members: {},
-      opening: new Set(),
-      earlierFailure: null,
-      latestFailure: null,
-    });
+    beginRoom(leadAgentId);
     this.unsubscribe.push(
       this.client.onMessage((message) => this.receive(message)),
       this.client.onState((state) => {
         this.attaches.clear();
-        this.starts.forget();
+        this.starts.connection(this.now());
         const shownUntil = newestShownAt();
         this.lanes.changeEach((window) => applyAttaching(window, shownUntil));
         if (state === "connected") for (const member of this.members.values()) this.attach(member);
@@ -210,7 +206,7 @@ export class RoomMembers {
   /** Takes the session's attach as ended with it: what its lane heard is all it said until now. */
   private ended(sessionId: string): void {
     if (this.attaches.isRead(sessionId))
-      this.starts.rest(sessionId, this.lanes.windowOf(sessionId));
+      this.starts.rest(sessionId, this.lanes.windowOf(sessionId), this.now());
     this.attaches.drop(sessionId);
   }
 
@@ -273,6 +269,7 @@ export class RoomMembers {
     try {
       // A running session attaches at once, even before its status report arrives.
       if (!unbroken) await this.attaches.ask(sessionId, () => this.sendAttach(member, ran));
+      const askedAtMs = this.now();
       const landing = await this.landing.read(sessionId, this.live).finally(() => {
         ended = !this.attaches.has(sessionId);
       });
@@ -280,11 +277,13 @@ export class RoomMembers {
       // A stored page comes from the index of a session that does not run.
       if (landing.page.stored === true) this.attaches.drop(sessionId);
       else this.attaches.read(sessionId);
-      this.land(member, landing);
+      this.land(member, landing, askedAtMs);
       // A live page after a refused attach: the session started between the two.
       if (landing.page.stored !== true && this.attaches.isRefused(sessionId))
         this.again.add(sessionId);
+      this.settle(sessionId, ran && !ended);
     } catch (failure) {
+      this.settle(sessionId, ran && !ended);
       // Read once more right after, the lane still waits for its page.
       if (!this.again.has(sessionId)) this.lanes.read(sessionId);
       const code = failureCode(failure);
@@ -293,36 +292,45 @@ export class RoomMembers {
       else if (!this.again.has(sessionId))
         this.lane(member, (lane) => ({
           ...lane,
-          window: withFailedRead(lane.window, { code, atMs: Date.now(), unbroken }),
+          window: withFailedRead(lane.window, { code, atMs: this.now(), unbroken }),
         }));
-    } finally {
-      // A lane that closed or was replaced meanwhile listens for no refusal.
-      if (!this.isFollowed(member)) this.attaches.drop(sessionId);
-      else if (this.unattached(sessionId, ran && !ended)) this.again.add(sessionId);
     }
   }
 
   /**
-   * Shows the member's newest page (`LaneLanding`). What a session that started in the open
-   * conversation said since arrives; its history, and what a new connection or a resync brings
-   * back, does not.
+   * Notes, as a read ends, whether the session is attached and read once more right after
+   * (`unattached`). A lane that closed or was replaced meanwhile has let its attach go already.
    */
-  private land(member: RoomMember, landing: Awaited<ReturnType<LaneLanding["read"]>>): void {
+  private settle(sessionId: string, ran: boolean): void {
+    if (this.unattached(sessionId, ran)) this.again.add(sessionId);
+  }
+
+  /**
+   * Shows the member's newest page (`LaneLanding`), asked for at `askedAtMs`. What a session that
+   * started in the open conversation said since arrives; its history, and what a new connection or
+   * a resync brings back, does not.
+   */
+  private land(
+    member: RoomMember,
+    landing: Awaited<ReturnType<LaneLanding["read"]>>,
+    askedAtMs: number,
+  ): void {
     if (!this.isFollowed(member)) return;
     const { sessionId } = member;
     const before = this.lanes.windowOf(sessionId) ?? emptyWindow;
     const window = this.landing.land(sessionId, before, landing, this.live);
     const said = this.starts.take(sessionId, before, window);
     this.lanes.update(member, (lane) => ({ ...lane, window }), stillOpens() ? [] : said);
-    if (landing.page.stored === true) this.starts.rest(sessionId, window);
+    // Said while the stored page was on its way, words are of the start that follows.
+    if (landing.page.stored === true) this.starts.rest(sessionId, window, askedAtMs);
   }
 
   /**
    * Counts an attach the session host refused as none, so the session is attached once it runs.
    * Whether to attach it now, since it was reported to run after the attach left (`ran` says
    * whether it has run since before that): that report found the lane still reading, or the
-   * refusal not heard. A session said to run already is not asked for again until the next report,
-   * so a session host that refuses it is asked once for each.
+   * refusal not heard. A session said to run already is not asked for again until a report changes
+   * what is known of any session, so a session host that refuses it is asked once for each.
    */
   private unattached(sessionId: string, ran: boolean): boolean {
     if (this.attaches.holds(sessionId)) return false;

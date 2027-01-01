@@ -20,6 +20,18 @@ async function failure(status, message) {
 }
 
 describe("a GitHub call that failed", () => {
+  it("ends after the time its caller gives it when nothing answers", async () => {
+    server = createServer(() => {});
+    await new Promise((done) => server.listen(0, "127.0.0.1", done));
+    const baseUrl = `http://127.0.0.1:${server.address().port}`;
+    const error = await githubApi({ token: "t", baseUrl, timeoutMs: 50 })("runs").catch(
+      (failed) => failed,
+    );
+    assert.ok(error instanceof GitHubCallError);
+    assert.equal(error.status, 0);
+    server.closeAllConnections();
+  });
+
   it.each([
     [403, "You have exceeded a secondary rate limit.", true],
     [403, "API rate limit exceeded for user ID 1.", true],
@@ -31,5 +43,17 @@ describe("a GitHub call that failed", () => {
     const error = await failure(status, message);
     assert.ok(error instanceof GitHubCallError);
     assert.deepEqual([error.status, error.rateLimited], [status, rateLimited]);
+  });
+
+  const refusing = (who, missing) =>
+    `refusing to allow ${who} to create or update workflow \`.github/workflows/a.yml\` without ${missing}`;
+  it.each([
+    [409, refusing("a GitHub App", "`workflows` permission"), true],
+    [403, refusing("an OAuth App", "`workflow` scope"), true],
+    [409, "Merge conflict", false],
+    [403, "Resource not accessible by integration", false],
+  ])("tells workflow text it may not write: HTTP %i %s", async (status, message, workflowText) => {
+    const error = await failure(status, message);
+    assert.deepEqual([error.status, error.workflowText], [status, workflowText]);
   });
 });

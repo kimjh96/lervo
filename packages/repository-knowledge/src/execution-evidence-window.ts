@@ -8,7 +8,12 @@ import {
   EXECUTION_EVENT_SOURCE_ADAPTER,
   executionEventSource,
 } from "./execution-event-evidence.js";
-import { discardWindow, openWindow, windowMissed } from "./execution-evidence-window-file.js";
+import {
+  discardWindow,
+  inWindow,
+  openWindow,
+  windowMissed,
+} from "./execution-evidence-window-file.js";
 import { dropOldestBeyond, heldTotals, recordTotals } from "./execution-window-totals.js";
 import type { RepositorySupplementalSource } from "./types.js";
 
@@ -37,6 +42,12 @@ export interface CarriedExecutionWindow {
 }
 
 /**
+ * Which members of a carried window a read takes: all within the reader's bounds, or the newest
+ * alone, which shows that the store still holds the window's end (ADR-1199).
+ */
+export type CarriedMembersRead = "within_bounds" | "newest_only";
+
+/**
  * How the carried window changes: `append` adds `insert` after its members and drops the oldest
  * until the window is within its bounds again; `replace` makes `insert` the whole window.
  */
@@ -45,7 +56,8 @@ export interface CarriedWindowChange {
   insert: readonly RepositorySupplementalSource[];
 }
 
-interface HeaderRow {
+/** The one row of `header`: what the window holds. */
+export interface HeaderRow {
   adapter: string;
   project_id: string;
   through_seq: number;
@@ -55,7 +67,8 @@ interface HeaderRow {
   maximum_bytes: number;
 }
 
-interface MemberRow {
+/** A row of `members`: one execution event of the window. */
+export interface MemberRow {
   position: number;
   event_id: string;
   type: string;
@@ -65,8 +78,12 @@ interface MemberRow {
 
 const hashOf = (content: string) => createHash("sha256").update(content).digest("hex");
 
+/** Whether a member still reads as it was written. */
+export const memberStands = (row: Pick<MemberRow, "content" | "content_hash">) =>
+  hashOf(row.content) === row.content_hash;
+
 /** The source a carried member stands for, shaped as `executionEventSource` shapes it. */
-function memberSource(row: MemberRow): RepositorySupplementalSource {
+export function memberSource(row: MemberRow): RepositorySupplementalSource {
   return {
     path: `@event/${row.event_id}`,
     kind: "execution_event",
@@ -102,7 +119,8 @@ const headerHead = (header: HeaderRow): CarriedWindowHead => ({
 const sameHead = (left: CarriedWindowHead, right: CarriedWindowHead) =>
   left.seq === right.seq && left.eventId === right.eventId && left.eventHash === right.eventHash;
 
-const headerHolds = (
+/** Whether a header names this project's window, kept within bounds at least `bounds`. */
+export const headerHolds = (
   header: HeaderRow | undefined,
   projectId: string,
   bounds: ExecutionWindowBounds,
@@ -118,7 +136,7 @@ const headerHolds = (
  * sequence, at or before `head`. Each hash covers its predecessor's, so the verified prefix the
  * window extends is then the one this store holds, wherever the anchor stands.
  */
-function windowHeadStands(
+export function windowHeadStands(
   events: Pick<EventStore, "get">,
   through: CarriedWindowHead,
   head: EventEnvelope,
@@ -145,9 +163,9 @@ function readSnapshot(
   db: DatabaseSync,
   projectId: string,
   bounds: ExecutionWindowBounds,
-): { header: HeaderRow; members: MemberRow[] } | null {
-  db.exec("BEGIN");
-  try {
+  read: CarriedMembersRead,
+): { header: HeaderRow; members: MemberRow[] } | "reshaped" | null {
+  return inWindow(db, "read", () => {
     const header = db.prepare("SELECT * FROM header WHERE id = 1").get() as HeaderRow | undefined;
     if (!headerHolds(header, projectId, bounds)) return null;
     const members: MemberRow[] = [];
@@ -156,15 +174,14 @@ function readSnapshot(
       db.prepare("SELECT * FROM members ORDER BY position DESC"),
     )) {
       const member = row as unknown as MemberRow;
+      if (read === "newest_only") return { header, members: [member] };
       const size = Buffer.byteLength(member.content);
       if (members.length >= bounds.maximumEvents || bytes + size > bounds.maximumBytes) break;
       members.push(member);
       bytes += size;
     }
     return { header, members: members.reverse() };
-  } finally {
-    db.exec("ROLLBACK");
-  }
+  });
 }
 
 /**
@@ -180,12 +197,13 @@ export function readCarriedExecutionWindow(input: {
   head: EventEnvelope;
   events: Pick<EventStore, "get">;
   bounds: ExecutionWindowBounds;
+  read: CarriedMembersRead;
 }): CarriedExecutionWindow | null {
   let db: DatabaseSync | undefined;
   try {
     db = openWindow(input.root);
-    const snapshot = readSnapshot(db, input.head.projectId, input.bounds);
-    if (snapshot === null) return null;
+    const snapshot = readSnapshot(db, input.head.projectId, input.bounds, input.read);
+    if (snapshot === null || snapshot === "reshaped") return null;
     const { header, members } = snapshot;
     const through = headerHead(header);
     if (!windowHeadStands(input.events, through, input.head)) return null;
@@ -194,7 +212,7 @@ export function readCarriedExecutionWindow(input: {
       (row, index) =>
         index === 0 || Number(row.position) === Number(members[index - 1]!.position) + 1,
     );
-    if (!unbroken || !members.every((row) => hashOf(row.content) === row.content_hash)) return null;
+    if (!unbroken || !members.every(memberStands)) return null;
     const sources = members.map(memberSource);
     if (!newestMemberStands(input.events, sources)) return null;
     return {
@@ -246,13 +264,8 @@ export function writeCarriedExecutionWindow(input: {
 function applyInTransaction(input: Parameters<typeof writeCarriedExecutionWindow>[0]): void {
   const db = openWindow(input.root);
   try {
-    db.exec("BEGIN IMMEDIATE");
-    try {
-      db.exec(applyChange(db, input) ? "COMMIT" : "ROLLBACK");
-    } catch (error) {
-      db.exec("ROLLBACK");
-      throw error;
-    }
+    // Into tables that another build made its own, nothing is written: its collection wrote them.
+    inWindow(db, "write", () => applyChange(db, input));
   } finally {
     db.close();
   }
@@ -261,12 +274,12 @@ function applyInTransaction(input: Parameters<typeof writeCarriedExecutionWindow
 function applyChange(
   db: DatabaseSync,
   input: Parameters<typeof writeCarriedExecutionWindow>[0],
-): boolean {
+): void {
   const { carried, change, head } = input;
   if (carried !== null) {
     const header = db.prepare("SELECT * FROM header WHERE id = 1").get() as HeaderRow | undefined;
-    if (!headerHolds(header, head.projectId, carried.bounds)) return false;
-    if (!sameHead(headerHead(header), carried.through)) return false;
+    if (!headerHolds(header, head.projectId, carried.bounds)) return;
+    if (!sameHead(headerHead(header), carried.through)) return;
   }
   const appending = change.kind === "append" && carried !== null;
   if (!appending) db.exec("DELETE FROM members");
@@ -302,5 +315,4 @@ function applyChange(
     input.bounds.maximumBytes,
   );
   recordTotals(db, totals);
-  return true;
 }

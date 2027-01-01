@@ -69,6 +69,11 @@ export interface KnowledgeWorkerCycleInput {
    * convergence stages of one round `yieldToUpgrade` answers as well (ADR-1028).
    */
   mustYield?: () => Promise<boolean>;
+  /**
+   * ADR-1205: a document check has read the repository and begins to ask. Until the returned function
+   * is called, or its time is over, `mustYield` and `yieldToUpgrade` answer true for an upgrade only.
+   */
+  beginAsking?: () => () => void;
   /** ADR-0982: whom the cycle gave way to; absent, always an upgrade. */
   yieldReason?: () => KnowledgeCycleYieldReason;
   /**

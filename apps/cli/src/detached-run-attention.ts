@@ -16,6 +16,10 @@ const WORKER: Record<Worker, { actor: string; nextRun: string }> = {
     actor: KNOWLEDGE_RESIDENT_ACTOR,
     nextRun: "the next cycle",
   },
+  knowledge_lifecycle_recording: {
+    actor: KNOWLEDGE_RESIDENT_ACTOR,
+    nextRun: "the next recording of the knowledge lifecycle",
+  },
 };
 
 /**

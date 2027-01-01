@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-29
 Amends: [ADR-1047](1047-land-passed-pull-requests-together-through-one-verified-landing.md), decision 3 (how a landing joins its heads, and when a head conflicts)
+Amended by: [ADR-1193](1193-let-one-run-on-main-land-what-passed.md) (decision 3: the command ends once the last three steps failed)
 Related: [ADR-1080](1080-run-every-landing-on-mains-own-code-and-let-a-wrongly-split-landing-stand-again.md), `pli_bfe6479eead835e6c83a01e2`
 
 ## Context
