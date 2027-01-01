@@ -168,7 +168,7 @@ export async function startWork(
     returnedHold: null,
   });
   let result: Awaited<ReturnType<typeof commands.run<"workspace.start">>>;
-  let lead: string | null = null;
+  let lead: string | null;
   const routes = useWorkspaceStore.getState().advertisedCommands?.includes("room.route") === true;
   try {
     // The first message then draws its images from the cache, under the session host's names. Work
