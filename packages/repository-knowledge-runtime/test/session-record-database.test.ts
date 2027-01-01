@@ -92,11 +92,20 @@ describe("a use of the session records", () => {
     const bound = (maximum: number) =>
       useSessionRecords(database, { write: true, waitMs: WAIT_MS }, (records) => {
         records.write({ name: "other", kind: "subagent", content: "x", changedAt: 0 });
-        records.bound(KIND, { maximum, rest: 2 });
+        records.bound(KIND, { maximum, rest: 2 }, "a");
         return records.names("");
       });
     expect(await bound(4)).toEqual(["a", "b", "c", "d", "other"]);
     expect(await bound(3)).toEqual(["a", "b", "other"]);
+  });
+
+  it("keeps the row just written when a clock set back makes it the oldest", async () => {
+    for (const [index, name] of ["a", "b", "c"].entries()) await put(name, "x", index);
+    const left = await useSessionRecords(database, { write: true, waitMs: WAIT_MS }, (records) => {
+      records.bound(KIND, { maximum: 2, rest: 1 }, "a");
+      return records.names("");
+    });
+    expect(left).toEqual(["a"]);
   });
 });
 

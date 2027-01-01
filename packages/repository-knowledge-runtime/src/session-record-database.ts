@@ -33,9 +33,10 @@ export interface SessionRecords {
   write(row: SessionRecordRow): void;
   /**
    * Past `maximum` rows of a kind, the least recently changed go until `rest` are left; of those
-   * changed at one time, the first made.
+   * changed at one time, the first made. The row named `written` stays whatever its time says: a
+   * clock set back leaves the row written now older than all others.
    */
-  bound(kind: string, limits: { maximum: number; rest: number }): void;
+  bound(kind: string, limits: { maximum: number; rest: number }, written: string): void;
 }
 
 export interface SessionRecordDatabase {
@@ -98,7 +99,7 @@ function recordsOf(connection: DatabaseSync): SessionRecords {
         )
         .run(name, kind, changedAt, content);
     },
-    bound: (kind, { maximum, rest }) => {
+    bound: (kind, { maximum, rest }, written) => {
       const [{ held }] = rows(
         "SELECT count(*) AS held FROM records WHERE kind = ?",
         kind,
@@ -107,9 +108,9 @@ function recordsOf(connection: DatabaseSync): SessionRecords {
       connection
         .prepare(
           `DELETE FROM records WHERE name IN
-           (SELECT name FROM records WHERE kind = ? ORDER BY changed_at, rowid LIMIT ?)`,
+           (SELECT name FROM records WHERE kind = ? AND name <> ? ORDER BY changed_at, rowid LIMIT ?)`,
         )
-        .run(kind, held - rest);
+        .run(kind, written, held - rest);
     },
   };
 }

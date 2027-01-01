@@ -34,6 +34,37 @@ export const sessionRows = (root: string, path: SessionRecordsPath): StoredSessi
         .all() as unknown as StoredSessionRow[],
   );
 
+/** Adds rows as they stand, and sets the change time of those already there. */
+export const addSessionRows = (
+  root: string,
+  path: SessionRecordsPath,
+  rows: readonly StoredSessionRow[],
+  othersChangedAt: number | null = null,
+): void =>
+  using(root, path, (database) => {
+    if (othersChangedAt !== null)
+      database.prepare("UPDATE records SET changed_at = ?").run(othersChangedAt);
+    const add = database.prepare(
+      "INSERT INTO records (name, kind, changed_at, content) VALUES (?, ?, ?, ?)",
+    );
+    database.exec("BEGIN");
+    for (const { name, kind, changed_at, content } of rows)
+      add.run(name, kind, changed_at, content);
+    database.exec("COMMIT");
+  });
+
+/** What a write refused by `refuseSessionWrites` says. */
+export const REFUSED_WRITE = "this state takes no write";
+/** Lets every read through and fails every write, until `allowSessionWrites`. */
+export const refuseSessionWrites = (root: string, path: SessionRecordsPath): void =>
+  using(root, path, (database) =>
+    database.exec(
+      `CREATE TRIGGER refused BEFORE INSERT ON records BEGIN SELECT RAISE(ABORT, '${REFUSED_WRITE}'); END`,
+    ),
+  );
+export const allowSessionWrites = (root: string, path: SessionRecordsPath): void =>
+  using(root, path, (database) => database.exec("DROP TRIGGER refused"));
+
 /** Puts a text in the place of every row's. */
 export const setSessionContent = (root: string, path: SessionRecordsPath, content: string): void =>
   using(root, path, (database) => {

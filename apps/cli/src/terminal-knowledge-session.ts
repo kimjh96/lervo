@@ -259,7 +259,7 @@ async function changeState(
       const content = storedKnowledgeSession(change(() => joinedState(row, file)));
       if (row?.content === content && changedAt - row.changedAt < SAME_STATE_RESTS_MS) return false;
       records.write({ name, kind, content, changedAt });
-      if (row === null) records.bound(kind, KEPT_STATES);
+      if (row === null) records.bound(kind, KEPT_STATES, name);
       return row === null;
     },
   );

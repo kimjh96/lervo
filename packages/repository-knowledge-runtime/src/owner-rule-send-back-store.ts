@@ -303,7 +303,7 @@ export async function updateSendBackRecord<T>(
       const changed = change(joined(row && parsed(databasePath, row), file));
       if (changed.record !== null) {
         records.write(rowOf(name, changed.record));
-        if (row === null) records.bound(KIND, SESSION_BOUND);
+        if (row === null) records.bound(KIND, SESSION_BOUND, name);
       }
       return {
         written: changed.record,

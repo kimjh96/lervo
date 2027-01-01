@@ -18,7 +18,7 @@ Writing the file another way does not help much. Twenty replacements of a 20 KB 
 3. **A change is one transaction.** It reads what the row holds by then, changes that, and writes it. Another writer is waited for, and past the wait nothing was written. The lock file of the send-backs and the draft files are gone. A commit survives a killed process; a power loss may take the last ones, as before.
 4. **A database that cannot be read fails the delivery** as a knowledge store that cannot open does, and the hook says so. Before, a state file that could not be read counted as an empty state and nothing was said. A row that does not parse still counts as a context that received nothing.
 5. **Each session's file is taken in at its first change** and removed after the commit that holds it. Nothing converts all files at once, so an unreadable send-back file stays and keeps being counted as unreadable. A file that stands beside a row was written by a process of an earlier release that still ran, or was left by one that ended before it removed it. Its send-backs are added to the row's. For delivery state the lists are joined and the delivered set is emptied, because neither side alone tells what the context still holds: the rules come again. Files that no session came back for go after 30 days.
-6. **The bounds stay:** 256 sessions of send-backs; 256 states of sessions and 256 of subagents, cut to 192 when passed. A state that did not change is not written again within an hour.
+6. **The bounds stay:** 256 sessions of send-backs; 256 states of sessions and 256 of subagents, cut to 192 when passed. The one just written stays, even when a clock set back makes it the oldest. A state that did not change is not written again within an hour.
 
 ## Alternatives
 
@@ -47,7 +47,7 @@ One script changed a real record 20 times through the functions the hooks call, 
 
 ## Verification
 
-- `packages/repository-knowledge-runtime/test/session-record-database.test.ts`: a use writes all or nothing; another writer is waited for, then given up with nothing written; a damaged database gives way or stays, as its owner says; a kept one is opened once, and anew when its file was removed or replaced; the ninth closes the one unused the longest; four processes that make the database at once and add to one row lose no change.
+- `packages/repository-knowledge-runtime/test/session-record-database.test.ts`: a use writes all or nothing; another writer is waited for, then given up with nothing written; the bound never takes the row just written; a damaged database gives way or stays, as its owner says; a kept one is opened once, and anew when its file was removed or replaced; the ninth closes the one unused the longest; four processes that make the database at once and add to one row lose no change.
 - `packages/repository-knowledge-runtime/test/owner-rule-send-back-store.test.ts`: an unreadable row, file, or database is never written over, and says so; a file is taken in before and beside its row; old files go after 30 days; the bound.
 - `apps/cli/test/terminal-knowledge-session-write.test.ts`: an unchanged state is written again only after an hour; a damaged database starts again; one that cannot be opened says so; a file is taken over with its marks; a file beside a row brings the rules again and keeps the rest; the bounds of each kind.
 - `apps/cli/test/delivery-marks-of-calls-at-once.test.ts` and `apps/cli/test/terminal-kept-session.test.ts`: what hooks running at once mark stands side by side.
