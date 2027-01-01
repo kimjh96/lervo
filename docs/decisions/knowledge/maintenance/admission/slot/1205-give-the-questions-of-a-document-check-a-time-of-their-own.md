@@ -2,8 +2,8 @@
 
 Status: `accepted`
 Decision date: 2027-01-01
-Amends: [ADR-0982](../0982-bound-how-long-one-cycle-holds-the-slot-while-others-wait.md) (a document check that ended its reading may start provider calls and findings past the 10 and the 20 minutes), [ADR-1184](../../../documents/freshness/answers/1184-settle-stale-documents-one-after-another-while-a-turn-has-calls.md) (decision 4: the slot is given up between two findings only once that time is over)
-Related: [ADR-1173](../../cycle-observation/1173-keep-what-a-document-check-read-when-its-turn-ends.md) (the reading), [ADR-1025](../../../documents/freshness/1025-settle-a-stale-document-finding-in-one-reserved-turn.md) (the calls of a turn), [ADR-1070](../../../documents/freshness/1070-give-every-suspect-document-its-turn-and-bind-a-judgment-only-to-what-it-read.md) (a finding that asks nothing), [ADR-1028](../1028-let-a-convergence-round-finish-past-the-share-of-the-slot.md) (why convergence keeps one clock)
+Amends: [ADR-0982](../0982-bound-how-long-one-cycle-holds-the-slot-while-others-wait.md) (a document check that ended its reading may start provider calls and findings past the 10 and the 20 minutes), [ADR-1184](../../../documents/freshness/answers/1184-settle-stale-documents-one-after-another-while-a-turn-has-calls.md) (decision 4: the slot is given up between two findings only once that time is over), [ADR-1025](../../../documents/freshness/1025-settle-a-stale-document-finding-in-one-reserved-turn.md) (the bound of ADR-0982 on a reserved turn: its questions get a time that starts when the reading ends)
+Related: [ADR-1173](../../cycle-observation/1173-keep-what-a-document-check-read-when-its-turn-ends.md) (the reading), [ADR-1070](../../../documents/freshness/1070-give-every-suspect-document-its-turn-and-bind-a-judgment-only-to-what-it-read.md) (a finding that asks nothing), [ADR-1028](../1028-let-a-convergence-round-finish-past-the-share-of-the-slot.md) (why convergence keeps one clock)
 Work record: `pli_ae480998`
 
 ## Context
