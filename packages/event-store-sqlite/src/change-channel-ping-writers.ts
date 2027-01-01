@@ -17,7 +17,7 @@ const openWriter = (path: string) =>
 /**
  * Keeps each writing end open between commits. macOS reports a written FIFO to its file event
  * service when it is closed, so a writer that opens and closes it for each ping makes one report a
- * commit and subscriber (ADR-1207). The byte itself reaches the subscriber at once either way.
+ * commit and subscriber (ADR-1212). The byte itself reaches the subscriber at once either way.
  *
  * A FIFO that was replaced has another inode, and is opened again.
  */

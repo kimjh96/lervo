@@ -19,7 +19,7 @@ afterEach(() => rm(home, { recursive: true, force: true }));
 /** A keeper over stores that only say when they were opened and closed. */
 function keeper() {
   const log: string[] = [];
-  const state = { schema: 20, failing: false, opened: 0 };
+  const state = { schema: 20, failing: false, opened: 0, closing: Promise.resolve() };
   const file = (root: string) => join(home, root, "events.sqlite");
   const stores = keepKnowledgeStores({
     locate: (root) =>
@@ -37,7 +37,10 @@ function keeper() {
       return {
         name,
         manifest,
-        close: () => Promise.resolve(void log.push(`close ${name}`)),
+        close: async () => {
+          await state.closing;
+          log.push(`close ${name}`);
+        },
       } as unknown as KnowledgeStoreStorage;
     },
   });
@@ -108,6 +111,18 @@ it("holds eight stores, and closes the one unused the longest for a ninth", asyn
   expect(log.filter((line) => line.startsWith("close"))).toEqual([]);
   await (await stores.open("s8")).close();
   expect(log.filter((line) => line.startsWith("close"))).toEqual(["close s1#2"]);
+});
+
+it("opens one store for two uses at once while the one it replaces still closes", async () => {
+  const { stores, log, state } = keeper();
+  for (let index = 0; index < 8; index += 1) await (await stores.open(`s${index}`)).close();
+  let closed = () => {};
+  state.closing = new Promise((done) => (closed = done));
+  const first = stores.open("s8");
+  const second = await stores.open("s8");
+  closed();
+  expect(nameOf(await first)).toBe(nameOf(second));
+  expect(log.filter((line) => line.startsWith("open s8"))).toHaveLength(1);
 });
 
 it("keeps no store that failed to open", async () => {

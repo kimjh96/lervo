@@ -10,7 +10,7 @@ import {
 const keeperOfRun = new AsyncLocalStorage<KnowledgeStoreKeeper>();
 
 /**
- * Runs a hook whose knowledge stores `keeper` holds open from one hook to the next (ADR-1207). Only
+ * Runs a hook whose knowledge stores `keeper` holds open from one hook to the next (ADR-1212). Only
  * a process that serves many hooks has one; a hook in a process of its own opens and closes them.
  */
 export function withKeptKnowledgeStores<T>(keeper: KnowledgeStoreKeeper, run: () => T): T {

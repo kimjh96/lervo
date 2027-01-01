@@ -72,7 +72,7 @@ function reader() {
 }
 const makeFifo = () => execFileSync("mkfifo", ["-m", "600", fifo]);
 
-describe.skipIf(process.platform === "win32")("the writing ends a store keeps (ADR-1207)", () => {
+describe.skipIf(process.platform === "win32")("the writing ends a store keeps (ADR-1212)", () => {
   beforeEach(async () => {
     root = await mkdtemp(resolve(tmpdir(), "lervo-ping-writers-"));
     const path = resolve(root, ".lervo/data/events.sqlite");
@@ -138,6 +138,18 @@ describe.skipIf(process.platform === "win32")("the writing ends a store keeps (A
     const again = writers.take(fifo, lstatSync(fifo));
     writers.close();
     expect(() => fstatSync(again)).toThrow("EBADF");
+  });
+
+  it("lets go of a kept end at the next commit once its FIFO is gone", () => {
+    const subscriber = openSync(fifo, constants.O_RDONLY | constants.O_NONBLOCK);
+    closers.push(() => closeSync(subscriber));
+    store.append(draft());
+    const buffer = Buffer.alloc(8);
+    expect(readSync(subscriber, buffer)).toBe(1);
+    rmSync(fifo);
+    store.append(draft());
+    // No writer stands any more.
+    expect(readSync(subscriber, buffer)).toBe(0);
   });
 
   it("closes the store's kept ends with the store", () => {

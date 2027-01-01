@@ -49,7 +49,7 @@ async function databaseFile(directory: string): Promise<string | null> {
  * Keeps the knowledge stores that a long-lived process opens again and again, as the hooks' context
  * server does for each hook. macOS reports a written file to its file event service when it is
  * closed, so a store opened for one event makes reports for its log and for each subscriber's FIFO
- * that one kept open does not (ADR-1207).
+ * that one kept open does not (ADR-1212).
  *
  * The checkout is asked each time which store it opens and which schema it writes, and a database
  * that was replaced is opened anew, so what is kept is never older than what an open would find.
