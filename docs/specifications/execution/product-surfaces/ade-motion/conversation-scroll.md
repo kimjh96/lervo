@@ -583,7 +583,7 @@ Drawn later, the rows could come too late. On flicks of up to 1,276 px a frame, 
 | 8 to 10 ms                                        | 0 of 58     |
 | 10 ms or more: the page began none for it         | 21 of 93    |
 
-So a late frame is not the whole of it: 22 of the 29 latest frames moved the view in time, and 25 of the 85 stops had a frame that began 5 to 8 ms before the refresh. A frame begins late when the page is at other work then, or waits for a CPU. In five windows of a copy of the app, 64 of 126 frames that began under 5 ms before the refresh had waited for a CPU for over half of the delay, and in 28 the page had run.
+So a late frame is not the whole of it: 22 of the 29 latest frames moved the view in time, and 25 of the 85 stops had a frame that began 5 to 8 ms before the refresh. A frame begins late when the page is at other work then, or waits for a CPU. In five windows of a copy of the app, 64 of 126 frames that began under 5 ms before the refresh had waited for a CPU for over half of the delay, and in 28 the page had run. The wait adds up all threads of the page, so how long its main thread waited is not known.
 
 **Rows made ahead did not help.** A branch that made the rows while the view rested put in none during a flick of about 600 px (3,092 frames with rows before, 0 after). No fewer stops were seen, and the page took more memory, so it was not merged. Made flicks, 8 windows of each build in turn for each row, at a load of 20 to 60:
 
@@ -597,8 +597,19 @@ So a late frame is not the whole of it: 22 of the 29 latest frames moved the vie
 
 A report that says what the last one said now changes no record (`keep` in `apps/ade/src/features/workspaces/model/controller.ts`), and the conversation reads the records of its own agents alone (`useLiveSessions` in `apps/ade/src/features/conversation/view/WorkspaceConversation/conversation-line.ts`). `apps/ade/test/reports-from-elsewhere.test.ts` counts the drawings.
 
+The change and `main` without it, flown in turn with the reports of every agent let through:
+
+| A copy of the app                                                     | Without              | With                 |
+| --------------------------------------------------------------------- | -------------------- | -------------------- |
+| Page CPU in the 41 ms after a report, median, one window of 42 s each | 4.3 ms (81 reports)  | 1.2 ms (42 reports)  |
+| Frames that began under 5 ms before the refresh, 4 windows each       | 432 of 2,194 (19.7%) | 346 of 2,187 (15.8%) |
+| Refreshes that stood still, the same windows                          | 74 of 2,194 (3.4%)   | 70 of 2,187 (3.2%)   |
+
+**The change draws less, and no fewer stops were seen.** The stops differ by -0.2 points (95% range by window -2.3 to 2.3), and the late frames by -3.9 (-11.0 to 3.2). The flicks were made, about 1,100 px each, at a load of 24 to 32, in a window of 1920 by 975 points. So the reports are a cost that is gone, not the cause of the stops the owner sees.
+
 What is left:
 
+- What makes most frames late is not known.
 - A report of an agent of the shown conversation still draws the whole conversation when it changes what the agent does.
 - Of the 64 bursts, 25 came with no message from the session host. What they are is not known.
 - A scroll's first refreshes stand still most: 37 of 104 at the first and 23 of 110 at the second, against 121 of 1,890 (6%) from the 13th on. Copies under made wheels stood at 1 of 32 and 10 of 156 there. Whether the reports explain that is not known.
