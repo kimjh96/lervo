@@ -10,7 +10,7 @@ import { CODE_QUALITY_WORKFLOW, headRuns } from "./ci-main-moved-head-runs.mjs";
 import { mainRunsOf } from "./landing-main.mjs";
 import { LANDING_CONTEXT, URGENT_CONTEXT } from "./landing-queue.mjs";
 import { requiredChecksOfPullRequest } from "./landing-required-checks.mjs";
-import { cancelRuns, newestOfRuns, rerunRun } from "./landing-run.mjs";
+import { cancelRuns, leftProvenOut, newestOfRuns, rerunRun } from "./landing-run.mjs";
 
 /** The workflow whose runs take the queue's steps. */
 const LANDING_WORKFLOW = "landing.yml";
@@ -105,6 +105,9 @@ export function landingGitHub({ api, repository, git }) {
     /** The newest check of the landing at `head`, or null; see `newestOfRuns`. */
     newestCheck: async (head) =>
       newestOfRuns(api, repository, await landingChecks(api, repository, head)),
+
+    /** Whether `run` left tests out because older passes prove them; see `leftProvenOut`. */
+    leftProvenOut: (run) => leftProvenOut(api, repository, run),
 
     /** Starts the check of a landing; see `startLandingCheck`. */
     startCheck: (landing) => startLandingCheck({ api, repository, ...landing }),

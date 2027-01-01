@@ -10,8 +10,10 @@ import {
   PREPARED_CLI_RELEASE_COMMIT,
   RELEASE_PREPARATION_SUBJECTS,
 } from "./ci-release-metadata.mjs";
+import { PROOFS_DECIDE } from "./ci-proof-admission.mjs";
+import { MISSES_ARTIFACT, MISSES_FILE, readMisses } from "./ci-proof-choice-report.mjs";
 import { CI_TEST_LEDGER_ARTIFACT_GLOB } from "./ci-test-ledger-artifacts.mjs";
-import { holdsEveryCiTestShard } from "./ci-test-shard-jobs.mjs";
+import { CI_TEST_JOB, holdsEveryCiTestShard } from "./ci-test-shard-jobs.mjs";
 import { readCiTestWorkspace, selectCiTests } from "./ci-test-selection.mjs";
 import {
   classifyFailure,
@@ -22,6 +24,7 @@ import {
 import { probeBranch, probedEntry } from "./main-guard-search.mjs";
 import { revertAfterMark } from "./main-guard-revert.mjs";
 import { contains, deleteMainRed, readMainRed, writeMainRed } from "./main-red-marker.mjs";
+import { proofsFoundWrong, STOPPED_BY } from "./proof-stop.mjs";
 
 /**
  * The main guard's effects (ADR-0725, decision 2) for one finished Code quality push run on
@@ -145,6 +148,30 @@ export function ledgers(gh, repository, runId, directory) {
   return found;
 }
 
+/** What the run says of failed tests that a proof stood for, or `null` when it left no such record. */
+function missesOf(gh, repository, runId, directory) {
+  const place = join(directory, MISSES_ARTIFACT);
+  try {
+    gh([
+      "run",
+      "download",
+      String(runId),
+      "--repo",
+      repository,
+      "--name",
+      MISSES_ARTIFACT,
+      "--dir",
+      place,
+    ]);
+    return readMisses(readFileSync(join(place, MISSES_FILE), "utf8"));
+  } catch (error) {
+    process.stdout.write(
+      `main_guard_misses_unread: run ${runId} does not say whether proofs stood for its failed tests. ${error.message}\n`,
+    );
+    return null;
+  }
+}
+
 /** Whether the merged pull request's own affected selection would have missed a failing file. */
 export function selectionMiss(git, repositoryRoot, commit, files) {
   if (files.length === 0) return null;
@@ -199,14 +226,25 @@ function observe({
   commit,
   ledgerDirectory,
   repositoryRoot,
+  proofsDecide,
 }) {
   const failed = conclusion === "failure" || conclusion === "timed_out";
   const jobs = failed ? failedJobs(gh, repository, runId, attempt) : [];
   const kind = failed ? classifyFailure(jobs) : null;
   const red = failed && attempt >= FINAL_ATTEMPT;
   const files = red ? failedLedgerFiles(ledgers(gh, repository, runId, ledgerDirectory)) : [];
+  const testsFailed = red && jobs.some(({ name }) => CI_TEST_JOB.test(name));
+  const wrongProofs = testsFailed
+    ? proofsFoundWrong({
+        misses: missesOf(gh, repository, runId, ledgerDirectory),
+        attempt,
+        decides: proofsDecide,
+      })
+    : null;
   return {
     kind,
+    wrongProofs,
+    proofMissed: wrongProofs?.cause === STOPPED_BY.missed,
     newestPush:
       conclusion === "cancelled" && attempt < FINAL_ATTEMPT
         ? isNewestPush(gh, repository, runId)
@@ -244,6 +282,7 @@ export function runMainGuard({ git, gh, repositoryRoot, environment, now, ledger
     commit,
     ledgerDirectory,
     repositoryRoot,
+    proofsDecide: environment.LERVO_CI_TEST_PROOFS === PROOFS_DECIDE,
   });
   for (let write = 1; ; write += 1) {
     const read = readMainRed(git);
@@ -309,6 +348,7 @@ export function runMainGuard({ git, gh, repositoryRoot, environment, now, ledger
       cause: decision.cause,
       ...(revert === null ? {} : { revert }),
       ...(search === null ? {} : { search }),
+      ...(seen.wrongProofs === null ? {} : { wrongProofs: seen.wrongProofs }),
     };
   }
 }

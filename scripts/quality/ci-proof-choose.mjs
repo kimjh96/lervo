@@ -28,6 +28,7 @@ import { readCiTestLedgerStart, readCiTestRun } from "./lib/ci-test-ledger-outpu
 import { readCiTestHistoryApi } from "./lib/ci-test-shadow-history-github.mjs";
 import { CI_TEST_SHARD_COUNT } from "./lib/ci-test-shard-jobs.mjs";
 import { failedBelow, gitPort } from "./lib/main-red-marker.mjs";
+import { proofStopFor } from "./lib/proof-stop.mjs";
 
 const COMMITTED_PROFILE = new URL("ci-test-durations.json", import.meta.url);
 /** Where the sets are unpacked, below the temporary directory of the job. */
@@ -67,6 +68,7 @@ const { sets, choice, carried } = await makeProofChoice({
       request: readCiTestHistoryApi,
     }),
   readRed: () => failedBelow(gitPort(root), revision),
+  readStop: () => proofStopFor(gitPort(root), revision)?.detail ?? null,
 });
 const record = choiceRecord({
   tested,

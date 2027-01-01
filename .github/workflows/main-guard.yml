@@ -98,4 +98,6 @@ jobs:
           RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
           CONCLUSION: ${{ github.event.workflow_run.conclusion }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          # Once proofs keep tests from running, a failure that nobody can judge stops them too (ADR-1214).
+          LERVO_CI_TEST_PROOFS: ${{ vars.LERVO_CI_TEST_PROOFS }}
         run: node scripts/quality/main-guard.mjs

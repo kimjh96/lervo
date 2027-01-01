@@ -62,8 +62,9 @@ function carriedFrom(sets, { proven }) {
 /**
  * `{ sets, choice, carried }` for a run of `head` on `branch` that tests `tested`. `readSets(places)` and
  * `readRed()` reach outside; the latter answers the files that failed on a red `main` below the tree,
- * or `null` when they cannot stand for its failure, which proves nothing. `carried` is then `null` too,
- * because no set was read.
+ * or `null` when they cannot stand for its failure, which proves nothing. `readStop()` answers why no
+ * proof counts now, or `null`. In both cases no set is read, so `carried` is `null` too, and the set of
+ * this run counts passes only from itself.
  */
 export async function makeProofChoice({
   root,
@@ -77,10 +78,13 @@ export async function makeProofChoice({
   files,
   readSets,
   readRed,
+  readStop,
 }) {
   const red = readRed();
-  const sets = red === null ? [] : await readSets(proofPlaces({ git, branch, head, tested }));
+  const stopped = readStop();
+  const mayProve = red !== null && stopped === null;
+  const sets = !mayProve ? [] : await readSets(proofPlaces({ git, branch, head, tested }));
   const compare = originComparisons({ root, git, tree: tested.tree, runtime, entries, builders });
-  const choice = chooseByProofs({ files, sets, failedOnMain: red ?? [], compare });
-  return { sets, choice, carried: red === null ? null : carriedFrom(sets, choice) };
+  const choice = chooseByProofs({ files, sets, failedOnMain: red ?? [], compare, stopped });
+  return { sets, choice, carried: mayProve ? carriedFrom(sets, choice) : null };
 }

@@ -42,6 +42,7 @@ function ownQueue(numbers, options = {}) {
       afterMerge,
       template,
       readMainRed: () => ({ status: "none" }),
+      readProofStop: () => null,
       log: () => {},
       sleep,
       now: () => (clock += 1),

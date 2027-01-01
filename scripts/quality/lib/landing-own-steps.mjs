@@ -4,13 +4,14 @@
 // cut off is continued by the next one.
 import { stepLine } from "./landing-notices.mjs";
 import { queueOf } from "./landing-queue.mjs";
-import { CHECK_ENDING, landingStep } from "./landing-step.mjs";
+import { CHECK_ENDING, landingStep, PROOFS_STOPPED } from "./landing-step.mjs";
 
 /** The steps after which the queue may have another one to take at once. */
 const LEADS_ON = new Set([
   "members_changed",
   "conflicts_with_main",
   "main_moved",
+  PROOFS_STOPPED,
   "merged",
   "split",
 ]);

@@ -80,6 +80,7 @@ async function scene({ endsAfter = 0, ...options } = {}) {
       workflowText,
       template: "## Summary\n",
       readMainRed: () => ({ status: "none" }),
+      readProofStop: () => null,
       log: (line) => log.push(line),
       sleep: async () => {},
       ...values,

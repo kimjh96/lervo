@@ -335,7 +335,12 @@ async function repository() {
 /** Answers the guard's gh calls from fixtures and records every call. */
 const PARENT_RUN = 70;
 
-function fakeGh({ parentConclusion = "success", ledgerFiles = [], jobs = null } = {}) {
+function fakeGh({
+  parentConclusion = "success",
+  ledgerFiles = [],
+  jobs = null,
+  misses = null,
+} = {}) {
   const calls = [];
   const gh = (args) => {
     calls.push(args);
@@ -368,6 +373,16 @@ function fakeGh({ parentConclusion = "success", ledgerFiles = [], jobs = null } 
           { name: "ESLint and Prettier", conclusion: "success", steps: [] },
         ],
       });
+    if (args[0] === "run" && args[1] === "download" && args.includes("lervo-ci-proof-misses")) {
+      if (misses === null) throw new Error("no such artifact");
+      const directory = args[args.indexOf("--dir") + 1];
+      mkdirSync(directory, { recursive: true });
+      writeFileSync(
+        resolve(directory, "misses.json"),
+        JSON.stringify({ contract: "lervo-ci-proof-misses-v1", ...misses }),
+      );
+      return "";
+    }
     if (args[0] === "run" && args[1] === "download") {
       if (ledgerFiles.length === 0) throw new Error("no artifacts");
       const directory = resolve(args[args.indexOf("--dir") + 1], "lervo-ci-test-ledger-2");
@@ -467,6 +482,38 @@ describe("main guard effects", () => {
     expect(third.calls.find(([command, sub]) => command === "pr" && sub === "close")).toContain(
       "1300",
     );
+  });
+
+  it("says that a proof stood for a failed file, and names that as the cause (ADR-1214)", async () => {
+    const { work, red } = await repository();
+    const file = "apps/cli/test/a.test.ts";
+    const failedTwice = { HEAD_SHA: red, CONCLUSION: "failure", RUN_ATTEMPT: "2" };
+    const missed = [{ file, run: 3 }];
+    const misses = { attempt: 2, complete: true, missed };
+    const first = guard(work, fakeGh({ misses }).gh, {
+      ...failedTwice,
+      RUN_ATTEMPT: "1",
+    });
+    expect(first).toEqual({ action: "rerun", cause: null });
+    expect(guard(work, fakeGh({ ledgerFiles: [file], misses }).gh, failedTwice)).toMatchObject({
+      action: "mark",
+      cause: "proof_missed",
+      wrongProofs: { cause: "proof_missed", missed },
+    });
+  });
+
+  it("calls the proofs unjudged only while they decide", async () => {
+    const { work, red } = await repository();
+    const failedTwice = { HEAD_SHA: red, CONCLUSION: "failure", RUN_ATTEMPT: "2" };
+    const ledgerFiles = ["apps/cli/test/a.test.ts"];
+    const observed = guard(work, fakeGh({ ledgerFiles }).gh, failedTwice);
+    expect(observed.wrongProofs).toBe(undefined);
+    const decided = { ...failedTwice, LERVO_CI_TEST_PROOFS: "on" };
+    const unjudged = guard(work, fakeGh({ ledgerFiles }).gh, decided);
+    expect(unjudged).toMatchObject({
+      cause: "combined",
+      wrongProofs: { cause: "proof_unjudged", missed: [] },
+    });
   });
 
   it("marks without a revert when the parent's check did not pass", async () => {

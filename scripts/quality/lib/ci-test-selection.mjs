@@ -19,7 +19,7 @@ const PLANNER =
   /^scripts\/quality\/(?:ci-plan\.mjs|lib\/(?:ci-verification-plan|ci-change-classification|ci-main-reach|ci-passed-base|ci-rerun-scope|ci-script-users|main-red-marker|main-guard|landing-queue)\.mjs)$/u;
 /** What compares a tree with older passes and chooses by them (ADR-1211). */
 const PROOF_JUDGE =
-  /^scripts\/quality\/(?:ci-proof-(?:set|choose)|lib\/ci-proof-(?!shadow-)[a-z-]+)\.mjs$/u;
+  /^scripts\/quality\/(?:ci-proof-(?:set|choose)|lib\/(?:ci-proof-(?!shadow-)[a-z-]+|proof-stop|marker-ref))\.mjs$/u;
 const TEST_TOOLCHAIN =
   /^scripts\/quality\/(?:ci-vitest\.config\.mjs|ci-test-durations\.json|lib\/test-[a-z-]+\.mjs|lib\/ci-test-(?!shadow-)[a-z-]+\.[cm]?js)$/u;
 const DEPENDENCY_FIELDS = [

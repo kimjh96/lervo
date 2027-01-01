@@ -18,6 +18,9 @@ export const CI_TEST_SHARD_JOB = /^Tests \(shard (\d+)\/(\d+)\)$/u;
  */
 export const CI_TEST_JOB = /^Tests(?: without a proof)? \(shard \d+\/\d+\)$/u;
 
+/** Whether the job `name` runs only the test files without a proof. */
+export const leavesProvenOut = (name) => CI_TEST_JOB.test(name) && !CI_TEST_SHARD_JOB.test(name);
+
 /** The step of a shard job that runs the tests, and so must leave a ledger. */
 export const CI_TEST_SHARD_STEP = "Run tests";
 

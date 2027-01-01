@@ -18,6 +18,10 @@ const CONFLICTING = "DIRTY";
 const NOT_COMPUTED = "UNKNOWN";
 /** The step while a landing passed and the run of its check goes on. */
 export const CHECK_ENDING = "check_ending";
+/** The step that closes a landing because proofs its check relied on were stopped (ADR-1214). */
+export const PROOFS_STOPPED = "proofs_stopped";
+/** The step while nobody can read whether proofs are stopped. */
+const PROOF_STOP_UNREAD = "proof_stop_unread";
 /** How long GitHub may refuse the merge of one landing before it closes, so that the others go on. */
 export const MERGE_REFUSED_LIMIT_MS = 10 * 60_000;
 /** The state of the landing status on a landing's own head, from its first refused merge on. */
@@ -64,6 +68,19 @@ async function endRefused({ github, landing, members, refused, openedAt, now }) 
   return { step: "split" };
 }
 
+/**
+ * The step that stands before the merge of a landing whose check `run` left tests out on proofs that
+ * `stop` may have ended after the run began (ADR-1183, decision 10), or `null`. A run that began later
+ * already knew the stop. While the stop does not read, nobody knows, and the landing waits.
+ */
+async function stoppedProofStep({ github, run, stop }) {
+  if (stop === null || run === null) return null;
+  const unread = stop.at === null;
+  if (!unread && Date.parse(run.run_started_at) > Date.parse(stop.at)) return null;
+  if (!(await github.leftProvenOut(run))) return null;
+  return unread ? PROOF_STOP_UNREAD : PROOFS_STOPPED;
+}
+
 /** Merges a landing that passed, unless one of its heads was withdrawn under a write of the queue. */
 async function mergePassed({ github, landing, members, openedAt, now, log }) {
   if ((await stillAsked({ github, requests: members })).length < members.length) {
@@ -77,7 +94,7 @@ async function mergePassed({ github, landing, members, openedAt, now, log }) {
 }
 
 /** Moves the open `landing` on; returns the step taken, and the `commit` of `main` that it made. */
-async function advance({ github, landing, requests, readMainRed, now, log }) {
+async function advance({ github, landing, requests, readMainRed, readProofStop, now, log }) {
   const { body, created_at: openedAt } = await github.pullRequest(landing.number);
   const members = landingMembers(body);
   const waiting = new Set(requests.map(({ head }) => head));
@@ -100,6 +117,10 @@ async function advance({ github, landing, requests, readMainRed, now, log }) {
     // A push to `main` takes over only the pass of a run that ended, and jobs follow the required one.
     const passed = await github.newestCheck(landing.head);
     if (passed && passed.status !== RUN_ENDED) return { step: CHECK_ENDING };
+    const before = await stoppedProofStep({ github, run: passed, stop: readProofStop(main) });
+    // The heads still ask, and the check of their next landing tests everything.
+    if (before === PROOFS_STOPPED) await github.close(landing);
+    if (before !== null) return { step: before };
     const joined = new Set(members.map(({ head }) => head));
     const requested = requests.filter(({ head }) => joined.has(head));
     return mergePassed({ github, landing, members: requested, openedAt, now, log });
@@ -238,6 +259,7 @@ export async function landingStep({
   github,
   queue,
   readMainRed,
+  readProofStop,
   template,
   log = () => {},
   now = Date.now,
@@ -250,7 +272,15 @@ export async function landingStep({
   const [landing, ...later] = landings;
   for (const duplicate of later) await github.close(duplicate);
   if (landing) {
-    const taken = await advance({ github, landing, requests, readMainRed, now, log });
+    const taken = await advance({
+      github,
+      landing,
+      requests,
+      readMainRed,
+      readProofStop,
+      now,
+      log,
+    });
     return { ...taken, landing: landing.number };
   }
   if (requests.length === 0) return { step: asked.length === 0 ? "empty" : "awaits_pass" };

@@ -32,7 +32,16 @@ function scene(count, options) {
     async step({ red = false } = {}) {
       const queue = queueOf(await github.openPullRequests());
       const readMainRed = () => ({ status: red ? "read" : "none" });
-      return (await landingStep({ github, queue, readMainRed, template, now: () => clock })).step;
+      return (
+        await landingStep({
+          github,
+          queue,
+          readMainRed,
+          readProofStop: () => null,
+          template,
+          now: () => clock,
+        })
+      ).step;
     },
     /** Lets the newest push run of `main` go on, or gives it `conclusion`. */
     main(conclusion) {
@@ -171,6 +180,7 @@ describe("a head that failed alone (ADR-1047)", () => {
       review,
       template,
       readMainRed: () => ({ status: "none" }),
+      readProofStop: () => null,
       log: (line) => logs.push(line),
       sleep,
       now: queue.now,
@@ -224,6 +234,7 @@ describe("a head that failed alone (ADR-1047)", () => {
       review: other,
       template,
       readMainRed: () => ({ status: "none" }),
+      readProofStop: () => null,
       log: () => {},
       sleep: async () => {
         seen.push(queue.request(1));

@@ -13,7 +13,12 @@ import {
 } from "../lib/landing-queue.mjs";
 import { withdraw } from "../lib/landing-request.mjs";
 import { requeue } from "../lib/landing-requeue.mjs";
-import { CHECK_ENDING, landingStep, MERGE_REFUSED_LIMIT_MS } from "../lib/landing-step.mjs";
+import {
+  CHECK_ENDING,
+  landingStep,
+  MERGE_REFUSED_LIMIT_MS,
+  PROOFS_STOPPED,
+} from "../lib/landing-step.mjs";
 import { CANCELLED_RUN, RUN_ATTEMPTS_LIMIT, SILENCE_LIMIT_HOURS } from "../lib/landing-verdict.mjs";
 import { landingGitHubDouble } from "./fixtures/landing-github-double.mjs";
 
@@ -34,12 +39,13 @@ const ask = (double, number) =>
 let clock = 0;
 const readQueue = async (double) => queueOf(await double.github.openPullRequests());
 /** One step on the queue as it stands, or on an earlier `queue` another driver read. */
-const step = async (double, { red = false, queue, log } = {}) =>
+const step = async (double, { red = false, queue, log, stop = null } = {}) =>
   (
     await landingStep({
       github: double.github,
       queue: queue ?? (await readQueue(double)),
       readMainRed: () => ({ status: red ? "read" : "none" }),
+      readProofStop: () => stop,
       ...{ template, log },
       now: () => (clock += 1),
     })
@@ -449,5 +455,46 @@ describe("the steps of a landing (ADR-1047)", () => {
     };
     await assert.rejects(step(double), /HTTP 422/u);
     assert.equal(double.state.branches.size, 0);
+  });
+});
+
+describe("a landing whose check relied on proofs (ADR-1214)", () => {
+  /** A landing of two heads that passed, its check begun at `clock` 1,000. */
+  async function passedLanding({ provenOut }) {
+    clock = 1_000;
+    const double = waiting(2);
+    double.state.provenOut = provenOut;
+    assert.equal(await step(double), "opened");
+    double.finishRuns();
+    return double;
+  }
+  const stopAt = (ms) => ({ detail: "proof_missed 7", at: new Date(ms).toISOString() });
+
+  it("does not merge on proofs that were stopped after its check began, and lands on a new check", async () => {
+    const double = await passedLanding({ provenOut: true });
+    const stop = stopAt((clock += 10));
+    assert.equal(await step(double, { stop }), PROOFS_STOPPED);
+    assert.deepEqual(double.state.main, []);
+    assert.equal(double.landings().length, 0);
+    assert.equal(await step(double, { stop }), "opened");
+    double.finishRuns();
+    assert.equal(await step(double, { stop }), "merged");
+    assert.deepEqual(double.state.main, ["h1", "h2"]);
+    assert.equal(double.state.runs.length, 2);
+  });
+
+  it("merges when its check began after the stop, or ran every test", async () => {
+    const later = await passedLanding({ provenOut: true });
+    assert.equal(await step(later, { stop: stopAt(0) }), "merged");
+    const whole = await passedLanding({ provenOut: false });
+    assert.equal(await step(whole, { stop: stopAt((clock += 10)) }), "merged");
+  });
+
+  it("waits while nobody can read the stop, and merges once it reads", async () => {
+    const double = await passedLanding({ provenOut: true });
+    const unread = { detail: "proof_stop_unreadable", at: null };
+    assert.equal(await step(double, { stop: unread }), "proof_stop_unread");
+    assert.equal(double.landings().length, 1);
+    assert.equal(await step(double), "merged");
   });
 });

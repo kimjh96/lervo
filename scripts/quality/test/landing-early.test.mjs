@@ -37,7 +37,16 @@ function early({ run, ...options } = {}) {
       const queue = queueOf(await double.github.openPullRequests());
       const readMainRed = () => ({ status: red ? "read" : "none" });
       const now = () => clock;
-      return (await landingStep({ github: double.github, queue, readMainRed, template, now })).step;
+      return (
+        await landingStep({
+          github: double.github,
+          queue,
+          readMainRed,
+          readProofStop: () => null,
+          template,
+          now,
+        })
+      ).step;
     },
   };
 }
@@ -154,6 +163,7 @@ describe("a head that asks to land before its checks passed (ADR-1190)", () => {
     const outcome = await requestAndDrive({
       ...{ number: 1, head: "h1", review, template, github: queue.github },
       readMainRed: () => ({ status: "none" }),
+      readProofStop: () => null,
       now: () => 1,
       log: (line) => logs.push(line),
       async sleep() {

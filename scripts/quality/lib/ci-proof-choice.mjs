@@ -9,6 +9,7 @@ export const NO_PROOF = {
   unreadSince: "unread_since",
   failedOnMain: "failed_on_main",
   notCompared: "not_compared",
+  stopped: "proofs_stopped",
 };
 
 /** Why `proof` does not hold, or `null`. What cannot be compared proves nothing. */
@@ -24,8 +25,9 @@ function endOf(origin, proof, compare) {
  * `{ proven: Map<file, origin>, unproven: Map<file, { reason, detail }> }` of `files`. `sets`: from
  * `readProofSets`. `failedOnMain`: the files that failed on a red `main` below the tree.
  * `compare(origin)`: the comparison of an origin's tree with the tested one; it may throw.
+ * `stopped`: why no proof counts now (ADR-1214), or `null`.
  */
-export function chooseByProofs({ files, sets, failedOnMain = [], compare }) {
+export function chooseByProofs({ files, sets, failedOnMain = [], compare, stopped = null }) {
   const origins = sets
     .flatMap(({ set }) => set.origins)
     .toSorted((left, right) => right.run - left.run);
@@ -33,6 +35,7 @@ export function chooseByProofs({ files, sets, failedOnMain = [], compare }) {
   const red = new Set(failedOnMain);
 
   function judge(file) {
+    if (stopped !== null) return { reason: NO_PROOF.stopped, detail: stopped };
     if (red.has(file)) return { reason: NO_PROOF.failedOnMain, detail: file };
     const passes = origins.filter(({ proofs }) => proofs.has(file));
     if (passes.length === 0) return { reason: NO_PROOF.noRecord, detail: file };

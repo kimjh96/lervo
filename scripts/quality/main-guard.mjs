@@ -9,6 +9,7 @@ import { ghPort, runMainGuard } from "./lib/main-guard-run.mjs";
 import { continueSearch, startSearchBelow } from "./lib/main-guard-search-run.mjs";
 import { probedEntry } from "./lib/main-guard-search.mjs";
 import { gitPort, readMainRed } from "./lib/main-red-marker.mjs";
+import { stopProofs } from "./lib/proof-stop.mjs";
 
 // ADR-0725, decision 2: the main guard, run by main-guard.yml after a Code quality push run on
 // main, or dispatched with `DISPATCHED_RUN_ID` for a run that was rerun with the Actions token.
@@ -84,6 +85,18 @@ if (guardsPush) {
     ledgerDirectory: ledgerDirectory(),
   });
   report("main guard", action);
+  // After the mark, so that a stop which fails to be written never leaves a red `main` unmarked.
+  if (action.wrongProofs) {
+    const { cause, run } = stopProofs(git, {
+      found: action.wrongProofs,
+      commit: environment.HEAD_SHA,
+      run: Number(environment.RUN_ID),
+      now: new Date(),
+    });
+    process.stdout.write(
+      `::warning title=Every proof is stopped::${cause} in run ${run}. Every run tests everything until the cause is repaired (ADR-1214).\n`,
+    );
+  }
   if (action.search)
     report(
       "main guard search start",
