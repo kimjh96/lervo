@@ -10,13 +10,22 @@ Related: [repository health](../../../specifications/execution/operating-attenti
 
 A health read keeps the projected convergence measure only while the resident still runs. Since the first health slice, it also required the live resident state to equal the state recorded in the projection. Any other state turned the measure into `unknown` with `resident_observation_stale_or_changed`.
 
-The resident's states mix two kinds. `idle`, `running` and `busy` describe what a converging resident is doing, and they change on every cycle. `attention`, `waiting` and `stopped` mean that convergence has stopped. The projection is written at the end of a cycle, so it usually records `idle`, and the next change wakes the resident into `running`.
+The resident's states mix two kinds:
+
+- `idle`, `running` and `busy` describe what a converging resident is doing, and they change on every cycle.
+- `attention`, `waiting` and `stopped` mean that convergence has stopped.
+
+The projection is written at the end of a cycle, so it usually records `idle`, and the next change wakes the resident into `running`.
 
 On 2026-12-09 at 01:13Z this repository's turns showed convergence as unknown. The projection recorded `idle`, the live resident was `running`, and 1,177 normalization items were queued. The measure that should have shown the queue was hidden because the resident had started working on it.
 
 ## Decision
 
-A health read compares only whether the resident has stopped. It keeps the recorded convergence measure when the live and the recorded resident are both converging or both stopped. It turns the measure into `unknown` with `resident_observation_stale_or_changed` when one is stopped and the other is not: a new stop may be a gap the projection does not show, and a recovery may have closed a gap it shows. A resident that is not running, or a probe that fails, still yields `unknown`.
+A health read compares only whether the resident has stopped:
+
+- It keeps the recorded convergence measure when the live and the recorded resident are both converging or both stopped.
+- It turns the measure into `unknown` with `resident_observation_stale_or_changed` when one is stopped and the other is not: a new stop may be a gap the projection does not show, and a recovery may have closed a gap it shows.
+- A resident that is not running, or a probe that fails, still yields `unknown`.
 
 One function, `residentStateStopped`, names the stopped states. The projection uses it for an owner peer's state, so the projection and the read classify a state the same way.
 
@@ -32,7 +41,11 @@ No event or state is added. The reason `resident_observation_stale_or_changed` k
 
 ## Verification
 
-- `apps/cli/test/repository-health.test.ts`: a projection recorded while `idle` keeps `within_target` when the live resident is `running`, `busy` or `idle`, and becomes `unknown` when it is `attention`, `waiting` or `stopped`. A gap recorded while `attention` stays a gap when the resident is `waiting` and becomes `unknown` when it is `running`. With the earlier equality check, the `running` case fails.
+`apps/cli/test/repository-health.test.ts` covers:
+
+- A projection recorded while `idle` keeps `within_target` when the live resident is `running`, `busy` or `idle`, and becomes `unknown` when it is `attention`, `waiting` or `stopped`.
+- A gap recorded while `attention` stays a gap when the resident is `waiting` and becomes `unknown` when it is `running`.
+- With the earlier equality check, the `running` case fails.
 
 ## Amendment: the projection reads the queue again between cycles
 
@@ -45,4 +58,15 @@ The state itself is in the event store, which stays readable between cycles. The
 - **An empty queue is not proof.** A change that the due cycle has not looked at is not in the queue. While the resident is `running` or `busy` and the last scan is older than 20 minutes, a measure within target is `partial` with reason `repository_scan_pending`. The compact line lists it as unknown, and the stored measure keeps the state and its time.
 - **Cost follows what is new.** The repeated read resumes from the last convergence event it folded and starts over when that event is gone. On this repository's live store (707 MB, about 2,650 convergence events), 60 paired reads took 186 ms at p95 from the start and 0.55 ms resumed, on a busy Mac, with equal rows each time.
 
-`repository_scan_pending` is a new reason with no new field. It holds no repository content, so privacy handling does not change. The tests are `apps/cli/test/repository-health-reobservation.test.ts`, `apps/cli/test/repository-health-stuck-cycle.test.ts`, `packages/repository-knowledge-runtime/test/resident-progress.test.ts`, `packages/repository-knowledge-runtime/test/loop-progress.test.ts`, `packages/repository-knowledge-runtime/test/worker-boundaries.test.ts`, `packages/repository-knowledge-runtime/test/convergence-replay-cache.test.ts`, `packages/repository-knowledge-runtime/test/convergence-reobservation.test.ts` and `packages/repository-knowledge/test/knowledge-convergence-replay.test.ts`.
+`repository_scan_pending` is a new reason with no new field. It holds no repository content, so privacy handling does not change.
+
+The tests are:
+
+- `apps/cli/test/repository-health-reobservation.test.ts`
+- `apps/cli/test/repository-health-stuck-cycle.test.ts`
+- `packages/repository-knowledge-runtime/test/resident-progress.test.ts`
+- `packages/repository-knowledge-runtime/test/loop-progress.test.ts`
+- `packages/repository-knowledge-runtime/test/worker-boundaries.test.ts`
+- `packages/repository-knowledge-runtime/test/convergence-replay-cache.test.ts`
+- `packages/repository-knowledge-runtime/test/convergence-reobservation.test.ts`
+- `packages/repository-knowledge/test/knowledge-convergence-replay.test.ts`
