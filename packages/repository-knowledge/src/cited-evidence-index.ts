@@ -70,6 +70,7 @@ function heldByExecutionEvents(input: {
     if (head === null) return { versionIds: new Set(), unitIds: new Set() };
     advanceVerifiedExecutionWindow({
       events: input.events,
+      head,
       ...bounds,
       anchorRoot: input.root,
       ...(input.now === undefined ? {} : { now: input.now }),
@@ -77,7 +78,7 @@ function heldByExecutionEvents(input: {
     return heldByCarriedWindow({
       root: input.root,
       projectId: input.project.projectId,
-      eventProjectId: head.projectId,
+      head,
       bounds,
       asked: input.asked,
     });

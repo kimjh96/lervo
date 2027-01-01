@@ -28,9 +28,12 @@ interface KeptCompletion {
   verified: { bytes: number; unitId: string; unitVersionId: string } | null;
 }
 
+/** The event the kept rows were read through, and the code and project their units were made for. */
+type KeptThrough = CarriedWindowHead & { derivation: string };
+
 /** What the last ask left: the event it read through, and the newest completions, newest first. */
 interface KeptCompletions {
-  through: CarriedWindowHead | null;
+  through: KeptThrough | null;
   newest: KeptCompletion[];
   /** The digest of a verification's completions, also of one older than the newest. */
   digestOf(verificationId: string): string | undefined;
@@ -180,7 +183,7 @@ interface KeptRow {
   unit_version_id: string | null;
 }
 
-function readThrough(db: DatabaseSync): (CarriedWindowHead & { derivation: string }) | null {
+function readThrough(db: DatabaseSync): KeptThrough | null {
   const row = db.prepare("SELECT * FROM verification_units_header WHERE id = 1").get() as
     | { derivation: string; through_seq: number; through_event_id: string; through_hash: string }
     | undefined;
@@ -242,7 +245,7 @@ const keptCompletion = (row: KeptRow): KeptCompletion => ({
 interface KeptChange {
   derivation: string;
   head: EventEnvelope;
-  was: CarriedWindowHead | null;
+  was: KeptThrough | null;
   appended: readonly KeptCompletion[];
 }
 
@@ -263,7 +266,10 @@ function record(db: DatabaseSync, change: KeptChange): void {
 
 function applyKept(db: DatabaseSync, { derivation, head, was, appended }: KeptChange): void {
   if (was === null) db.exec("DELETE FROM verification_units");
-  else if (readThrough(db)?.eventHash !== was.eventHash) return;
+  else {
+    const now = readThrough(db);
+    if (now?.eventHash !== was.eventHash || now.derivation !== was.derivation) return;
+  }
   const upsert = db.prepare(
     `INSERT OR REPLACE INTO verification_units
        (verification_id, seq, event_id, completion_digest, bytes, unit_id, unit_version_id)

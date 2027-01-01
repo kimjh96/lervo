@@ -2,6 +2,7 @@
 // is answered without loading the window or making its units again.
 import type { DatabaseSync } from "node:sqlite";
 
+import type { EventEnvelope } from "@lervo/schemas";
 import { iterateStatement } from "@lervo/sqlite-connection";
 
 import { evidenceUnitDerivation, evidenceUnitOf } from "./evidence-unit.js";
@@ -139,16 +140,17 @@ function heldFrom(
 
 /**
  * Of what is asked, the units of the events that a page collection within `bounds` returns from the
- * carried window, which the caller has just brought through the head. The unit rows are brought up
+ * carried window, which the caller has just brought through `head`. The unit rows are brought up
  * to date first, so the cost is that of the members that came since the last ask. A window that
- * does not hold, or a lock another connection keeps, answers `window_does_not_hold`; the rows are
- * then dropped, or left as they were, and a whole collection answers. Other failures throw.
+ * does not run through `head` within `bounds`, a member or row that is not as it was written, or a
+ * lock another connection keeps answers `window_does_not_hold`, and a whole collection answers.
+ * Rows that do not fit their members are dropped. Other failures throw.
  */
 export function heldByCarriedWindow(input: {
   root: string;
   projectId: string;
-  /** The project of the events, which the window's header names. */
-  eventProjectId: string;
+  /** The event the answer is asked through. */
+  head: EventEnvelope;
   bounds: RunBounds;
   asked: CitedUnits;
 }): WindowAnswer {
@@ -158,7 +160,6 @@ export function heldByCarriedWindow(input: {
     db.exec("BEGIN IMMEDIATE");
     try {
       const answer = heldInTransaction(db, input);
-      if (answer === "window_does_not_hold") db.exec("DELETE FROM member_units");
       db.exec("COMMIT");
       return answer;
     } catch (error) {
@@ -178,12 +179,19 @@ function heldInTransaction(
   input: Parameters<typeof heldByCarriedWindow>[0],
 ): WindowAnswer {
   const header = db.prepare("SELECT * FROM header WHERE id = 1").get() as HeaderRow | undefined;
-  if (!headerHolds(header, input.eventProjectId, input.bounds)) return "window_does_not_hold";
+  if (
+    !headerHolds(header, input.head.projectId, input.bounds) ||
+    header.through_hash !== input.head.eventHash
+  )
+    return "window_does_not_hold";
   const span = memberSpan(db);
   const nothing: CitedUnits = { versionIds: new Set(), unitIds: new Set() };
   if (span === null) return nothing;
-  if (!indexMembers(db, input.projectId, span.oldest)) return "window_does_not_hold";
-  const from = oldestReturned(db, span, input.bounds);
-  if (from === null) return nothing;
-  return heldFrom(db, input.projectId, from, input.asked) || "window_does_not_hold";
+  const indexed = indexMembers(db, input.projectId, span.oldest);
+  const from = indexed ? oldestReturned(db, span, input.bounds) : null;
+  if (indexed && from === null) return nothing;
+  const held = from !== null && heldFrom(db, input.projectId, from, input.asked);
+  if (held !== false) return held;
+  db.exec("DELETE FROM member_units");
+  return "window_does_not_hold";
 }

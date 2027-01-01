@@ -21,11 +21,12 @@ On the registered checkout of this repository, with 65,375 window members and 14
 4. The same file holds the latest completion of each verification and the unit of its result (`verification-result-units.ts`). An ask reads the completions recorded since the last one, and verifies each new result against its CAS original, its event, and its suite as a collection does. It answers for the newest 256 results within 16 MiB, as ADR-0554 selects them.
 5. Each hit is verified again before it is answered. A cited event's content must match its hash and give the cited unit. A cited result is read from its CAS original.
 6. When the index cannot answer, the lint collects everything as before, and a failure is that collection's to report. This is the case when:
-   - the window does not hold, a member is missing or altered, or a unit row is not its member's;
+   - the window does not hold, or does not run through the event the ask began with, because a lock kept it from being brought there;
+   - a member is missing or altered, or a unit row is not its member's;
    - a result cannot be verified, or two completions of one verification disagree;
    - the policy's file limit could refuse an event, or refuses a result;
    - another connection keeps the file's lock.
-7. The rows name how units are derived: the unit versions of two fixed sources. Another project ID or another way to derive a unit gives other names, and the rows are made again.
+7. The rows name how units are derived: the unit versions of two fixed sources. Another project ID or another way to derive a unit gives other names, and the rows are made again. An ask that read results while another ask recorded rows, through a later event or for another project, leaves that one's rows as they are.
 
 Only a lint that asks makes or reads the rows. Other readers of the window write none.
 
@@ -67,5 +68,5 @@ No event, state, or failure code is added. The rows hold digests, byte counts, e
 ## Verification
 
 - `packages/repository-knowledge/test/cited-evidence-index.test.ts` records events and results in a fixed pseudo-random order. After each of 25 rounds it asks for every unit that the history ever had, and for versions it never had, and compares the answer with that of both whole collections from the first event. It does so with no bound reached, with the count bound, and with the byte bound.
-- The same file counts what an ask reads: the events that came since and the originals of new and cited results. It covers each case of decision 6, another project, a window replaced by the daily walk or by another build, and page starts against a walk over the sources.
+- The same file counts what an ask reads: the events that came since and the originals of new and cited results. It covers each case of decision 6, another project, also at the same time, another store in the place of the first, a window replaced by the daily walk or by another build, and page starts against a walk over the sources.
 - `packages/repository-knowledge/test/evidence-when-cited.test.ts`: a lint whose index answers collects nothing.

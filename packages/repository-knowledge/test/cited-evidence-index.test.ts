@@ -11,8 +11,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { heldByEvidenceIndex } from "../src/cited-evidence-index.js";
 import { evidenceUnitOf } from "../src/evidence-unit.js";
 import { MAX_EVENT_BYTES } from "../src/execution-event-evidence.js";
-import { executionPageStarts } from "../src/execution-event-pages.js";
+import { executionPagesBounds, executionPageStarts } from "../src/execution-event-pages.js";
 import { EXECUTION_EVIDENCE_WINDOW_PATH } from "../src/execution-evidence-window-file.js";
+import { heldByCarriedWindow } from "../src/execution-window-units.js";
 import { newestRunStart } from "../src/newest-run.js";
 import { collectExecutionEventSourcePages } from "../src/paged-execution-event-source.js";
 import { defaultRepositoryKnowledgePolicy } from "../src/policy.js";
@@ -42,6 +43,8 @@ class Store {
   readonly originals = new Map<string, Uint8Array>();
   readonly suites = new Map<string, VerificationSuite>();
   reads = { events: 0, originals: 0 };
+  /** What a read of an original waits for. */
+  ready: Promise<void> = Promise.resolve();
 
   add(type: EventEnvelope["type"], payload: Record<string, unknown>, occurredAt?: string): void {
     const seq = this.rows.length + 1;
@@ -94,12 +97,13 @@ class Store {
   };
 
   readonly artifacts = {
-    get: (uri: string) => {
+    get: async (uri: string) => {
       this.reads.originals += 1;
       const original = this.originals.get(uri.slice("lervo-cas://sha256/".length));
-      return original === undefined
-        ? Promise.reject(Object.assign(new Error("gone"), { name: "CasError", code: "not_found" }))
-        : Promise.resolve(original);
+      await this.ready;
+      if (original === undefined)
+        throw Object.assign(new Error("gone"), { name: "CasError", code: "not_found" });
+      return original;
     },
   };
 
@@ -186,6 +190,11 @@ async function answersAsCollected(store: Store, limits: Limits = LIMITS): Promis
 }
 
 const nothing: CitedUnits = { versionIds: new Set(), unitIds: new Set() };
+const unitOnly = (unitId: string): CitedUnits => ({
+  versionIds: new Set(),
+  unitIds: new Set([unitId]),
+});
+const resultUnit = (index: number) => evidenceUnitOf(PROJECT, verificationSource(index)).unitId;
 
 /** Changes the carried window's file as another program would. */
 function edit(sql: string): void {
@@ -277,6 +286,49 @@ describe("cited units answered from the evidence index (ADR-1199)", () => {
     expect(full.unitIds.size).toBe(store.rows.length - 200);
   });
 
+  it("keeps the newest events that fill the byte limit exactly", async () => {
+    const store = new Store();
+    for (let index = 0; index < 5; index += 1) store.executed(index);
+    await answersAsCollected(store);
+    const newest = (await collected(store, LIMITS)).slice(-3);
+    const maxTotalBytes = newest.reduce((sum, { content }) => sum + Buffer.byteLength(content), 0);
+    const held = await answersAsCollected(store, { ...LIMITS, maxTotalBytes });
+    expect(held.unitIds.size).toBe(newest.length);
+  });
+
+  it("answers from the store it is asked with after another stood in its place", async () => {
+    const [first, second] = [new Store(), new Store()];
+    for (const index of [5, 6]) first.completed(index);
+    first.executed();
+    await answersAsCollected(first);
+    second.completed(0);
+    for (let index = 0; index < 3; index += 1) second.executed(index);
+    second.completed(1);
+    await answersAsCollected(second);
+    expect(await asIndexed(second, unitOnly(resultUnit(5)))).toEqual(nothing);
+  });
+
+  it("leaves the rows that an ask for another project recorded in the meantime", async () => {
+    const store = new Store();
+    store.completed(0);
+    await answersAsCollected(store);
+    const held = () => {
+      let release = () => {};
+      store.ready = new Promise((resolve) => (release = resolve));
+      return release;
+    };
+    const releaseOther = held();
+    const other = asIndexed(store, nothing, LIMITS, { now, projectId: "prj_otherproject" });
+    store.completed(1);
+    const releaseMine = held();
+    const mine = asIndexed(store, nothing);
+    releaseOther();
+    await other;
+    releaseMine();
+    await mine;
+    await answersAsCollected(store);
+  });
+
   it("makes its units again for another project", async () => {
     const store = new Store();
     store.executed();
@@ -338,9 +390,28 @@ describe("cited units answered from the evidence index (ADR-1199)", () => {
         ...{ events: store.events, limits: LIMITS, anchorRoot: root, now },
       }).flat();
       edit("UPDATE members SET content = content || ' ' WHERE position = 2");
-      const { unitId, unitVersionId } = evidenceUnitOf(PROJECT, sources[1]!);
-      const asked = { versionIds: new Set([unitVersionId]), unitIds: new Set([unitId]) };
+      const { unitVersionId } = evidenceUnitOf(PROJECT, sources[1]!);
+      const asked = { versionIds: new Set([unitVersionId]), unitIds: new Set<string>() };
       expect(await asIndexed(store, asked)).toBeNull();
+    });
+
+    it("when the window does not run through the asked event, or was kept for less", async () => {
+      const store = new Store();
+      for (let index = 0; index < 5; index += 1) store.executed(index);
+      const kept = { ...LIMITS, maxFiles: 3 };
+      await asIndexed(store, nothing, kept);
+      const ask = (head: EventEnvelope, limits: Limits) =>
+        heldByCarriedWindow({
+          ...{ root, projectId: PROJECT, head, asked: nothing },
+          bounds: executionPagesBounds(limits),
+        });
+      const through = store.rows.at(-1)!;
+      expect(ask(through, kept)).toEqual(nothing);
+      expect(ask(through, LIMITS)).toBe("window_does_not_hold");
+      // As when a lock kept the window from being brought through a new event.
+      store.executed();
+      expect(ask(store.rows.at(-1)!, kept)).toBe("window_does_not_hold");
+      expect(rowsOf("member_units")).toBe(rowsOf("members"));
     });
 
     it("when a member is missing between two others", async () => {
@@ -363,11 +434,7 @@ describe("cited units answered from the evidence index (ADR-1199)", () => {
       await answersAsCollected(store);
       const original = [...store.originals.keys()][0]!;
       store.originals.delete(original);
-      const ask = (index: number) =>
-        asIndexed(store, {
-          versionIds: new Set(),
-          unitIds: new Set([evidenceUnitOf(PROJECT, verificationSource(index)).unitId]),
-        });
+      const ask = (index: number) => asIndexed(store, unitOnly(resultUnit(index)));
       expect(await ask(0)).toBeNull();
       expect((await ask(1))?.unitIds.size).toBe(1);
       store.completed(2);
@@ -378,13 +445,22 @@ describe("cited units answered from the evidence index (ADR-1199)", () => {
       });
     });
 
+    it("when a cited result no longer gives the unit its row names", async () => {
+      const store = new Store();
+      store.completed(0);
+      await answersAsCollected(store);
+      edit("UPDATE verification_units SET unit_id = unit_id || 'x'");
+      expect(await asIndexed(store, unitOnly(`${resultUnit(0)}x`))).toBeNull();
+    });
+
     it("when two completions of one verification disagree, now or since an earlier ask", async () => {
       const store = new Store();
       store.completed(0);
       for (let index = 1; index <= MAX_RESULTS; index += 1) store.completed(index);
       await answersAsCollected(store);
       // The first has left the window, and its completions must agree all the same.
-      store.completed(0, { status: "failed" });
+      // Each is valid by itself: only the comparison sees that the two differ.
+      store.completed(0, { note: "recorded again" });
       expect(await asIndexed(store, nothing)).toBeNull();
       await expect(collectVerificationResultSources(store)).rejects.toBeDefined();
     });
@@ -453,6 +529,7 @@ describe("the pages of the execution window", () => {
     ["more sources than four pages hold", Array.from({ length: 140_000 }, () => 10)],
     ["more bytes than four pages hold", Array.from({ length: 400 }, (_, i) => MIB / 4 - (i % 7))],
     ["pages a source does not quite fit", Array.from({ length: 300 }, () => 0.3 * MIB)],
+    ["pages that sources fill exactly", Array.from({ length: 400 }, () => MIB / 4)],
     ["no source", []],
   ])("start where filling them newest first ends: %s", (_, sizes) => {
     const starts = executionPageStarts({ oldest: 0, newest: sizes.length - 1 }, (end, bounds) =>

@@ -80,17 +80,21 @@ export function collectVerifiedExecutionWindow(
   input: ExecutionWindowInput,
 ): RepositorySupplementalSource[] {
   const { maximumEvents, maximumBytes } = input;
-  return newestWithin(throughHead(input, "within_bounds"), { maximumEvents, maximumBytes });
+  const head = input.events.latest();
+  if (head === null) return [];
+  return newestWithin(throughHead(input, head, "within_bounds"), { maximumEvents, maximumBytes });
 }
 
 /**
- * ADR-1199: brings the carried window through the observed head as a collection does, and reads
- * none of the members it already held, so its cost is that of the events appended since.
+ * ADR-1199: brings the carried window through `head`, the store's latest event, as a collection
+ * does, and reads none of the members it already held, so its cost is that of the events appended
+ * since. A lock that another connection keeps leaves the window where it was, so a reader checks
+ * which event the window runs through.
  */
 export function advanceVerifiedExecutionWindow(
-  input: ExecutionWindowInput & { anchorRoot: string },
+  input: ExecutionWindowInput & { anchorRoot: string; head: EventEnvelope },
 ): void {
-  throughHead(input, "newest_only");
+  throughHead(input, input.head, "newest_only");
 }
 
 interface ExecutionWindowInput {
@@ -108,11 +112,10 @@ interface ExecutionWindowInput {
  */
 function throughHead(
   input: ExecutionWindowInput,
+  head: EventEnvelope,
   read: CarriedMembersRead,
 ): RepositorySupplementalSource[] {
   const { events } = input;
-  const head = events.latest();
-  if (head === null) return [];
   if (!Number.isSafeInteger(head.seq) || head.seq < 1) return executionEvidenceFailure();
   const now = input.now ?? new Date();
   const anchor =
