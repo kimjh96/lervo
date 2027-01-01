@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-29
 Amends: [ADR-0889](../continuous-integration/0889-hold-only-the-pull-requests-a-list-entry-names.md), decisions 1 and 4 (which files are lists); [ADR-0800](../continuous-integration/0800-verify-the-ade-inside-the-required-check.md) (which ADE change of `main` holds the ADE pull requests)
+Amended by: [ADR-1193](1193-let-one-run-on-main-land-what-passed.md) (for a landing: every other commit on `main` builds it anew)
 Related: [ADR-1047](1047-land-passed-pull-requests-together-through-one-verified-landing.md), `pli_c58076c3f99c743d997a12c3`
 
 ## Context
