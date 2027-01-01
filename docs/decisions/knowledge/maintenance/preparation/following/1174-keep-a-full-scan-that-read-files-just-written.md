@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-31
 Amends: [ADR-1163](../1163-follow-the-changes-of-a-kept-scan-in-an-inspection.md) (when a scan is kept, and how many changed files a scan follows)
+Amended by: [ADR-1185](1185-follow-the-files-that-came-and-went-in-a-query.md) (a query follows changed files without a limit)
 Related: [ADR-0990](../0990-prepare-only-what-an-edit-changed.md), [ADR-1169](1169-follow-the-files-that-came-and-went-since-a-kept-scan.md)
 Work record: `pli_ece90cd4b8d3fe807af6ae75`
 
@@ -16,7 +17,7 @@ A full scan is kept whatever its files' stamps say. `packages/repository-knowled
 
 A scan that followed a kept one is stored only once every stamp proves its file, as before. Until then the kept one stays, and the next scan follows it again. An image that has just come shows why: from the kept scan it is a file that came, which is followed whatever it holds (ADR-1169), while from a scan that stored it without a stamp it would be an edit of a file that is no ordinary text, which is not.
 
-The kept corpus of a query still needs every stamp to prove its bytes (`packages/repository-knowledge/src/prepared-corpus.ts`). `pli_cb490f32abc552f499324b80` holds the work on what a query prepares after a change.
+The kept corpus of a query still needs every stamp to prove its bytes (`packages/repository-knowledge/src/prepared-corpus.ts`). That a query keeps none until then is a known defect, not an accepted cost: `pli_54eedeaad705d64e4da8e0bd` holds the work that ends it.
 
 ### Many changed files
 
@@ -48,7 +49,7 @@ The time in an installed release is unknown.
 - The share was measured in one repository of TypeScript and Markdown. In another the break-even may lie elsewhere; the answer is the same either way.
 - With nothing kept, a full scan that read an image or another file that is no ordinary text just after it was written is followed by a second full scan (ADR-0990). That ends with the first scan that begins two seconds after the write.
 - While every scan begins within two seconds of a write, the kept scan stays the older one, and the files that changed since are read again each time. Past the share above a full scan takes over. A single file whose time lies in the future has the same effect until that time.
-- A query that patches its corpus has no such limit yet. `pli_cb490f32abc552f499324b80` holds that.
+- A query that patches its corpus has no such limit. [ADR-1185](1185-follow-the-files-that-came-and-went-in-a-query.md) gives the runs behind that.
 
 ## Alternatives
 

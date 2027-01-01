@@ -36,6 +36,14 @@ export interface KnowledgeReadObservation {
   exact: boolean;
 }
 
+/** What a prepared corpus was read from beyond the repository walk. */
+export interface PreparedCorpusReads {
+  /** The stored knowledge; a corpus is prepared again in full once any of it moved. */
+  stored: KnowledgeReadObservation;
+  /** The publications the walk did not reach, which can be read again by themselves. */
+  publications: KnowledgeReadObservation;
+}
+
 interface Collected {
   directories: Map<string, string>;
   files: Map<string, string>;

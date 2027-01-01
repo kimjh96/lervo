@@ -108,23 +108,19 @@ export function keptConceptReads(
   return kept;
 }
 
-/** A stored projection with each record replaced that `replacements` names by its key. */
-export function replacedConceptReads(
-  kept: ReadonlyMap<string, KeptConceptRead>,
-  replacements: ReadonlyMap<string, KeptConceptRead>,
+/**
+ * These records as they are stored, with the key each is kept under, in the given order. One that
+ * was kept as it is gives its key; any other is keyed now.
+ */
+export function conceptReadsProjection(
+  records: readonly { key: string | undefined; read: KeptConceptRead }[],
   key: ConceptReadsKey,
-): { projection: KeyedPreparationProjection; keys: ReadonlyMap<string, string> } {
-  const keys = new Map([...replacements].map(([previous, record]) => [previous, keyOf(record)]));
-  return {
-    projection: {
-      header: headerOf(key),
-      entries: [...kept].map(([entryKey, record]) => {
-        const replacement = replacements.get(entryKey);
-        return replacement === undefined ? [entryKey, record] : [keys.get(entryKey)!, replacement];
-      }),
-    },
-    keys,
-  };
+): { projection: KeyedPreparationProjection; keys: string[] } {
+  const entries = records.map((record): [string, KeptConceptRead] => [
+    record.key ?? keyOf(record.read),
+    record.read,
+  ]);
+  return { projection: { header: headerOf(key), entries }, keys: entries.map(([entry]) => entry) };
 }
 
 /**
@@ -198,12 +194,12 @@ export class PreparedConceptReads {
     }
   }
 
-  /** The key a concept file's read is kept under, when it was kept with its publication. */
-  keyOfPublication(file: string): string | undefined {
-    const recordKey = this.keys.get(file);
-    return recordKey === undefined || this.current.get(recordKey)!.publication === null
+  /** The key a concept's read is kept under, and whether its publication was kept with it. */
+  keyOf(file: string): { key: string; withPublication: boolean } | undefined {
+    const key = this.keys.get(file);
+    return key === undefined
       ? undefined
-      : recordKey;
+      : { key, withPublication: this.current.get(key)!.publication !== null };
   }
 
   /** Everything kept, keyed so that an edit stores again only the shards it moved (ADR-0831). */

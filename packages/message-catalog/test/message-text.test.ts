@@ -15,6 +15,7 @@ const landed = {
 
 /** Values that show every part a message can show; a message added without a row fails the types. */
 const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
+  "coreLink.listWatch.failed": {},
   "gitRead.ended": { code: "128" },
   "gitRead.unexplained": {},
   "gitRead.failed": { command: "git log", why: "it ended with 128" },

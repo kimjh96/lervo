@@ -1,5 +1,7 @@
+import type { ReplacedScanSource } from "./kept-scan-index.js";
 import type { PreparationCacheStore } from "./preparation-cache-shards.js";
 import type { PreparedCorpusKey } from "./prepared-corpus.js";
+import { repositoryFileSource } from "./scanner-file-source.js";
 import {
   packedUnitIdentities,
   unitIdentities,
@@ -35,15 +37,8 @@ function validReading(value: unknown): value is PackedReading {
   );
 }
 
-/** What a patch needs of an edited file whose bytes an earlier, stopped patch read. */
-export interface FinishedReading {
-  byteCount: number;
-  contentHash: string;
-  units: RepositorySourceUnitIdentity[];
-}
-
 /**
- * The edited files that patches which stopped before their end had finished (ADR-0990): each was
+ * The files, edited or new, that patches which stopped before their end had finished (ADR-0990): each was
  * read, found to be text a patch may replace, and extracted. The next patch takes them from here,
  * so a query stopped again and again still moves forward however many files were edited. Only a
  * stopped patch writes them, and the next corpus that is stored removes them.
@@ -84,12 +79,18 @@ export class StoppedPatchReadings {
     this.readings = readings;
   }
 
-  /** The finished reading of the bytes `stamp` names, or null when no patch finished them. */
-  finished(source: RepositorySource, stamp: string): FinishedReading | null {
-    const held = this.readings.get(source.path);
-    if (held?.stamp !== stamp || held.reading[2] !== source.sourceId) return null;
+  /**
+   * A file as a patch that read the bytes `stamp` names finished it, or null when none did. `unread`
+   * is its source before its bytes are known.
+   */
+  finished(unread: RepositorySource, stamp: string): ReplacedScanSource | null {
+    const held = this.readings.get(unread.path);
+    if (held?.stamp !== stamp || held.reading[2] !== unread.sourceId) return null;
     const [byteCount, contentHash, sourceId, units] = held.reading;
-    return { byteCount, contentHash, units: unitIdentities(sourceId, units) };
+    return {
+      source: repositoryFileSource(unread, { byteCount, contentHash, notText: null }),
+      units: unitIdentities(sourceId, units),
+    };
   }
 
   /** Records a file that passed every check of the patch and whose stamp vouches for its bytes. */
