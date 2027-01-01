@@ -65,20 +65,20 @@ const placeOf = ({ path, heading }: { readonly path: string; readonly heading: s
   heading === "" ? path : `${path} › ${heading}`;
 
 /** A command stands on lines of its own, as the document writes it. */
+const asWritten = (text: string) => (text.includes("\n") ? `\n${text}\n` : text);
+
 const wordsOf = ({ statements }: RecordedInstruction) =>
   statements
-    .map(({ text }) => (text.includes("\n") ? `\n${text}\n` : text))
+    .map(({ text }) => asWritten(text))
     .join(" ")
     .replace(/ ?\n ?/gu, "\n")
     .trim();
 
-/** Enough of a withdrawn statement to know it by, on one line. */
-function startOf({ text }: WithdrawnInstruction): string {
-  const words = text.replace(/\s+/gu, " ");
-  return words.length <= WITHDRAWN_CHARACTERS
-    ? words
-    : `${words.slice(0, WITHDRAWN_CHARACTERS).trimEnd()}…`;
-}
+/** Enough of a withdrawn statement to know it by, in its own words and lines; `…` marks the cut. */
+const startOf = ({ text }: WithdrawnInstruction): string =>
+  asWritten(
+    text.length <= WITHDRAWN_CHARACTERS ? text : `${text.slice(0, WITHDRAWN_CHARACTERS)}…`,
+  ).trimEnd();
 
 /** Whether the folder's own instructions, which the provider reads at a start, say `statement`. */
 async function ownInstructions(

@@ -243,6 +243,17 @@ describe("instructions written after a session began", () => {
     expect(await prompt(root, root, { session: "session-3" })).not.toContain("Ask first.");
   });
 
+  it("quote a withdrawn command on the lines the document gave it", async () => {
+    const { root, folder } = await olderFolder();
+    const command = "```sh\npnpm build\npnpm check\n```";
+    await say(root, "AGENTS.md", `Push.\n\n${LINK}\n\n${command}\n`);
+    await start(folder, "startup");
+    await say(root, "AGENTS.md", `Push.\n\n${LINK}\n`);
+    expect(await prompt(root, folder)).toContain(
+      `- No longer an instruction, AGENTS.md: \n${command}\n`,
+    );
+  });
+
   it("say once that a told one is withdrawn to a provider whose context is always new", async () => {
     const { root, folder } = await olderFolder();
     await say(root, "AGENTS.md", `Push. Ask first.\n\n${LINK}\n`);
