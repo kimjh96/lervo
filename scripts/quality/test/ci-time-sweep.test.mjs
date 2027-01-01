@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { gitIn } from "../lib/ci-proof-git.mjs";
+import { causesOfJob, mergedBetween } from "../lib/ci-time-causes.mjs";
 import { sweepTimes } from "../lib/ci-time-sweep.mjs";
 import { timeReport } from "../lib/ci-time-text.mjs";
 
@@ -72,7 +73,7 @@ const sweep = (last, { inputs = () => [], jobs = [], left = Infinity, gone = [] 
       {
         name: "ESLint and Prettier",
         conclusion: "success",
-        created_at: new Date(0).toISOString(),
+        created_at: new Date(-(jobs.find(({ id }) => id === runId).waitedMs ?? 0)).toISOString(),
         started_at: new Date(0).toISOString(),
         completed_at: new Date(jobs.find(({ id }) => id === runId).tookMs).toISOString(),
       },
@@ -208,5 +209,118 @@ describe("the time watch (ADR-1224)", () => {
       "ci_time_commit_gone: GitHub no longer has the commit of run 1.",
     );
     expect((await sweep(part)).runs.map(({ id }) => id)).toEqual([1, 3]);
+  });
+
+  it("names a slow new test and a slower pace of every test, each with what brought it", async () => {
+    for (let run = 0; run < 12; run += 1) runOnMain();
+    await merge(7, "ada/new-test", ["test/new.test.ts"]);
+    await merge(8, "ada/tools", ["pnpm-lock.yaml"]);
+    await merge(9, "ada/page", ["src/page.ts"]);
+    const slower = Object.fromEntries(FILES.map((file) => [file, 14_000]));
+    for (let run = 0; run < 4; run += 1) runOnMain({ ...slower, "test/new.test.ts": 56_000 });
+    const first = await sweep(null);
+    const { findings } = first;
+    expect(findings).toMatchObject([
+      {
+        kind: "slow_new_file",
+        subject: "test/new.test.ts",
+        afterMs: 40_000,
+        from: history[11].revision,
+        to: history[12].revision,
+        causes: [{ number: 7 }],
+      },
+      { kind: "pace", from: history[11].revision, to: history[15].revision },
+    ]);
+    expect(findings[1].ratio).toBeCloseTo(1.4);
+    expect(findings[1].causes).toMatchObject([
+      { number: 8, why: "changed what every test runs with" },
+    ]);
+    expect(findings).toHaveLength(2);
+    runOnMain({ ...slower, "test/new.test.ts": 56_000 });
+    expect((await sweep(first)).findings).toHaveLength(2);
+  });
+
+  it("says once that runs wait for runners, also over two sweeps", async () => {
+    runOnMain();
+    const revision = history[0].revision;
+    const jobs = (count) =>
+      Array.from({ length: count }, (_, index) => ({
+        id: index + 1,
+        tookMs: 300_000,
+        waitedMs: 360_000,
+        revision,
+      }));
+    const first = await sweep(null, { jobs: jobs(60) });
+    expect(first.findings).toMatchObject([{ kind: "runner_wait", afterMs: 360_000, causes: [] }]);
+    const next = await sweep(first, { jobs: jobs(62) });
+    expect(next.samples).toHaveLength(62);
+    expect(next.findings).toHaveLength(1);
+  });
+
+  it("reads runs in their order, each once, and forgets what is old", async () => {
+    for (let run = 0; run < 4; run += 1) runOnMain();
+    const revision = history[0].revision;
+    const jobs = [3, 1, 2].map((id) => ({ id, tookMs: id * 60_000, revision }));
+    history.reverse();
+    const state = await sweep(null, { jobs });
+    expect(state.runs.map(({ id }) => id)).toEqual([1, 2, 3, 4]);
+    expect(state.samples.map(({ families }) => families["ESLint and Prettier"])).toEqual([
+      60_000, 120_000, 180_000,
+    ]);
+    expect(Object.keys(state.jobsRead)).toEqual(["1", "2", "3"]);
+    const finding = { id: 4, at: new Date(0).toISOString(), kind: "runner_wait", causes: [] };
+    const late = await sweepTimes({
+      last: { ...state, findings: [finding], lastFinding: 4 },
+      now: 31 * 24 * HOUR_MS,
+      wholeRuns: [],
+      endedRuns: [],
+      git: { ask: git, fetched: () => true },
+      mayAsk: async () => true,
+    });
+    expect(late).toMatchObject({ findings: [], lastFinding: 4, jobsRead: {}, notes: [] });
+  });
+
+  it("keeps a run's jobs for the next sweep when GitHub's hour is spent", async () => {
+    runOnMain();
+    const jobs = [1, 2].map((id) => ({ id, tookMs: 60_000, revision: history[0].revision }));
+    const part = await sweep(null, { jobs, left: 2 });
+    expect(part.samples).toHaveLength(1);
+    expect(part.notes).toContain("github_budget_spent: the next sweep reads the other runs' jobs.");
+    expect((await sweep(part, { jobs })).samples).toHaveLength(2);
+  });
+
+  it("names a job of the app only with changes the app's jobs read", async () => {
+    await merge(7, "ada/core", ["packages/core/src/a.ts"]);
+    await merge(8, "ada/app", ["apps/ade/src/a.ts"]);
+    const merged = mergedBetween(git, git(["rev-parse", "HEAD~2"]), "HEAD");
+    const numbers = (causes) => causes.map(({ number }) => number);
+    expect(numbers(causesOfJob(merged, "ADE checks"))).toEqual([8]);
+    expect(causesOfJob(merged, "ESLint and Prettier")).toMatchObject([
+      { number: 8, why: "came in where its time changed most" },
+      { number: 7 },
+    ]);
+  });
+
+  it("reads a branch of nothing but merges as a whole, and its title past the trailers", async () => {
+    git(["switch", "--quiet", "--create", "one"]);
+    await commit("src/one.ts");
+    git(["switch", "--quiet", "--create", "both", "main"]);
+    git(["merge", "--quiet", "--no-ff", "-m", "join", "one"]);
+    git(["switch", "--quiet", "main"]);
+    const body = "Co-Authored-By: A <a@lervo.invalid>\n\nfix: both";
+    git([
+      "merge",
+      "--quiet",
+      "--no-ff",
+      "-m",
+      "Merge pull request #5 from o/both",
+      "-m",
+      body,
+      "both",
+    ]);
+    await merge(6, "landing/5-abc", ["src/two.ts"]);
+    expect(mergedBetween(git, "main~2", "main")).toEqual([
+      { number: 5, branch: "both", title: "fix: both", paths: ["src/one.ts"] },
+    ]);
   });
 });

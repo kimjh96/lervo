@@ -49,6 +49,40 @@ describe("a test file that takes longer (ADR-1224)", () => {
     expect(slowedFiles(spikes).slowed).toEqual([]);
   });
 
+  it("is named again when it got well and slowed again", () => {
+    const twice = wholeRuns(24, (id, file) =>
+      file === SLOW && (id <= 4 || id >= 21) ? 20_000 : undefined,
+    );
+    const { slowed, held } = slowedFiles(twice, []);
+    expect([slowed.map(({ file }) => file), held]).toEqual([[SLOW], [SLOW]]);
+  });
+
+  it("is compared with no more than twelve runs before, whatever order its times have", () => {
+    const old = wholeRuns(30, (id, file) => (file === SLOW && id <= 14 ? 90_000 : undefined));
+    expect(old).toHaveLength(16);
+    const uneven = wholeRuns(16, (id, file) =>
+      file === SLOW ? (id >= 13 ? 40_000 - id * 1_000 : 9_000 + ((id * 7) % 5) * 500) : undefined,
+    );
+    expect(slowedFiles(uneven).slowed).toEqual([{ file: SLOW, beforeMs: 10_000, afterMs: 25_500 }]);
+  });
+
+  it("needs all four new times and five before, since a file can be missing from a run", () => {
+    const absent = (from, to) =>
+      wholeRuns(
+        16,
+        (id, file) => (file === SLOW && id >= 13 ? 20_000 : undefined),
+        (id) => (id >= from && id <= to ? FILES.filter((file) => file !== SLOW) : FILES),
+      );
+    expect(slowedFiles(absent(14, 14)).slowed).toEqual([]);
+    expect(slowedFiles(absent(1, 8)).slowed).toEqual([]);
+    expect(slowedFiles(absent(1, 7)).slowed).toHaveLength(1);
+  });
+
+  it("takes no pace from files shorter than a second", () => {
+    const short = wholeRuns(6, (id, file) => (file === SLOW ? undefined : id === 6 ? 900 : 300));
+    expect(short.at(-1).pace).toBe(1);
+  });
+
   it("is unknown, and nothing is named, while too few runs were read", () => {
     const few = wholeRuns(8, (id, file) => (file === SLOW && id >= 5 ? 90_000 : undefined));
     expect(slowedFiles(few, ["kept"])).toEqual({ slowed: [], held: ["kept"] });
@@ -70,6 +104,8 @@ describe("a slow new test file", () => {
     ]);
     expect(slowNewFiles(added([90_000, 29_000]))).toEqual([]);
     expect(slowNewFiles(wholeRuns(10))).toEqual([]);
+    // In the watch's first runs every file is new.
+    expect(slowNewFiles(wholeRuns(6, () => 40_000))).toEqual([]);
   });
 });
 
@@ -103,6 +139,21 @@ describe("the whole suite", () => {
     expect(paceStep(slower).step).toMatchObject({ before: { value: 1 }, after: { value: 1.2 } });
     // Runs that record functions take turns with others, so three slow ones of four say nothing.
     expect(paceStep(wholeRuns(16, (id) => (id >= 14 ? 14_000 : undefined))).step).toBeNull();
+  });
+
+  it("names a step of the pace once, and the next one too", () => {
+    const named = [];
+    let level = null;
+    for (let count = 1; count <= 60; count += 1) {
+      const pace = (id) => (id > 40 ? 15_000 : id > 16 ? 12_000 : undefined);
+      const answer = paceStep(wholeRuns(count, pace), level);
+      level = answer.level;
+      if (answer.step !== null) named.push([count, answer.step.after.value]);
+    }
+    expect(named).toEqual([
+      [20, 1.2],
+      [44, 1.5],
+    ]);
   });
 });
 
@@ -146,11 +197,25 @@ describe("the jobs of landings", () => {
     expect(jobSteps(slower, levels).steps).toEqual([]);
   });
 
+  it("start from the least they took, and need twenty times of their own", () => {
+    const faster = samples(40, (id) => [job("Lint", { took: id > 15 ? 4 : 6 })]);
+    expect(jobSteps(faster, { Lint: 6 * minute }).levels).toEqual({ Lint: 4 * minute });
+    expect(jobSteps(faster).levels).toEqual({ Lint: 4 * minute });
+    const rare = samples(40, (id) => [
+      job("Lint", { took: 6 }),
+      ...(id % 3 === 0 || id === 40 ? [job("ADE checks", { took: 9 })] : []),
+    ]);
+    expect(jobSteps(rare, { "ADE checks": 2 * minute }).steps).toEqual([]);
+    expect(samples(130, () => [job("Lint", { took: 6 })])).toHaveLength(120);
+  });
+
   it("are not named for a few slow runs, nor for less than a minute", () => {
     const few = samples(40, (id) => [job("Lint", { took: id > 26 ? 20 : 6 })]);
     expect(jobSteps(few, { Lint: 6 * minute }).steps).toEqual([]);
     const short = samples(40, (id) => [job("Lint", { took: id > 15 ? 2.9 : 2 })]);
     expect(jobSteps(short, { Lint: 2 * minute }).steps).toEqual([]);
+    const slight = samples(40, (id) => [job("Lint", { took: id > 15 ? 22 : 20 })]);
+    expect(jobSteps(slight, { Lint: 20 * minute }).steps).toEqual([]);
   });
 
   it("say once that they wait for runners", () => {
@@ -158,5 +223,7 @@ describe("the jobs of landings", () => {
     expect(runnerWait(waited(59))).toEqual({ waiting: false, waitMs: null, began: false });
     expect(runnerWait(waited(60))).toMatchObject({ waiting: true, began: true });
     expect(runnerWait(waited(60), true)).toMatchObject({ waiting: true, began: false });
+    const over = samples(110, (id) => [job("Lint", { took: 6, waited: id > 50 ? 1 : 9 })]);
+    expect(runnerWait(over, true)).toEqual({ waiting: false, waitMs: minute, began: false });
   });
 });

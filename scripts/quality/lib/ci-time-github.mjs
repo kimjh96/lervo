@@ -28,13 +28,13 @@ async function mayAsk() {
 }
 
 /** A whole run's file times and what each file read, or `null` when a shard's ledger is gone. */
-async function readWholeRun({ repository, request, directory, runId }) {
+async function readWholeRun({ repository, request, download, directory, runId }) {
   const { artifacts } = await request(ciTestRunArtifactsPath({ repository, runId }));
   const names = artifacts
     .filter(({ name, expired }) => ciTestLedgerArtifactShard(name) !== null && !expired)
     .map(({ name }) => name);
   if (names.length === 0) return null;
-  await downloadCiTestHistoryArtifacts({ repository, runId, names, directory });
+  await download({ repository, runId, names, directory });
   try {
     const { revision, complete, weights } = await readCiTestLedgerRun(directory);
     if (!complete) return null;
@@ -56,13 +56,20 @@ export async function timeWatchPorts({
   work,
   now,
   request = readCiTestHistoryApi,
+  download = downloadCiTestHistoryArtifacts,
 }) {
   const ended = await listEndedRuns({ repository, since: now - JOBS_WINDOW_MS, now, request });
   const ask = gitIn(root);
   return {
     wholeRuns: await wholeMainRuns(request, repository),
     readWholeRun: (runId) =>
-      readWholeRun({ repository, request, runId, directory: resolve(work, `run-${runId}`) }),
+      readWholeRun({
+        repository,
+        request,
+        download,
+        runId,
+        directory: resolve(work, `run-${runId}`),
+      }),
     endedRuns: ended.filter(
       ({ conclusion, head_branch: branch }) =>
         conclusion === "success" && (branch === MAIN_BRANCH || isLandingBranch(branch)),

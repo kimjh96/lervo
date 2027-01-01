@@ -55,7 +55,7 @@ export function addRun(runs, { id, revision, at, weights }) {
   const earlier = runs.slice(-EARLIER_RUNS);
   const ratios = [...weights].flatMap(([file, time]) => {
     const usual = time > TIMED_MS ? timesIn(earlier, file) : [];
-    return usual.length > 0 && median(usual) > 0 ? [time / median(usual)] : [];
+    return usual.length > 0 ? [time / median(usual)] : [];
   });
   const pace = ratios.length >= LEAST_TIMED_FILES ? median(ratios) : 1;
   const files = Object.fromEntries([...weights].map(([file, time]) => [file, time / pace]));
@@ -131,23 +131,32 @@ export function suiteStep(runs, level = null) {
   return { level: lower(level, now), step: null };
 }
 
+const usualPace = (runs) =>
+  quantile(
+    runs.map(({ pace }) => pace),
+    TIME_LIMITS.usualShare,
+  );
+
 /**
  * The same for the pace. One run's pace swings by a fifth, and runs that record functions take turns
- * with runs that do not, so all of the newest runs have to be over what was usual.
+ * with runs that do not, so all of the newest runs have to be over what was usual. After a step,
+ * `level.since` leaves the runs before it out of what is usual, or each next run would name it again.
  */
 export function paceStep(runs, level = null) {
   const { earlier, newest } = split(runs);
-  if (earlier.length < LEAST_EARLIER) return { level, step: null };
-  const paces = (of) => of.map(({ pace }) => pace);
+  const since = level?.since ?? null;
+  const like = since === null ? earlier : earlier.filter(({ at }) => at >= since);
+  let before = level;
+  if (like.length >= LEAST_EARLIER) {
+    const { revision, at } = like.at(-1);
+    before = lower(level, { value: usualPace(like), revision, at, since });
+  }
+  if (before === null) return { level, step: null };
   const { revision, at } = newest.at(-1);
-  const best = { value: Math.min(...paces(newest)), revision, at };
-  const usual = {
-    value: quantile(paces(earlier), TIME_LIMITS.usualShare),
-    revision: earlier.at(-1).revision,
-    at: earlier.at(-1).at,
+  const best = Math.min(...newest.map(({ pace }) => pace));
+  if (best < TIME_LIMITS.paceStep * before.value) return { level: before, step: null };
+  return {
+    level: { value: usualPace(newest), revision, at, since: newest[0].at },
+    step: { before, after: { value: best, revision, at } },
   };
-  const before = lower(level, usual);
-  if (best.value >= TIME_LIMITS.paceStep * before.value)
-    return { level: best, step: { before, after: best } };
-  return { level: before, step: null };
 }

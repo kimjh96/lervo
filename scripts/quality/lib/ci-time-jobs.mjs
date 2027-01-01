@@ -26,8 +26,8 @@ const LEAST_BESIDE_CHANGE = 8;
 /** The shards of one job are one family: `Tests (shard 1/6)` is `Tests`. */
 const familyOf = (name) => name.replace(/ \(.*\)$/u, "");
 
-/** One run's jobs as `{ id, revision, at, families, waitMs }`: each family's longest job. */
-export function jobSample({ id, head_sha: revision, created_at: at }, jobs) {
+/** One run's jobs as `{ revision, families, waitMs }`: each family's longest job. */
+export function jobSample({ head_sha: revision }, jobs) {
   const ended = jobs
     .filter(({ conclusion }) => conclusion === "success")
     .map(({ name, created_at: asked, started_at: began, completed_at: done }) => ({
@@ -39,7 +39,7 @@ export function jobSample({ id, head_sha: revision, created_at: at }, jobs) {
   if (ended.length === 0) return null;
   const families = {};
   for (const { family, took } of ended) families[family] = Math.max(families[family] ?? 0, took);
-  return { id, revision, at, families, waitMs: median(ended.map(({ waited }) => waited)) };
+  return { revision, families, waitMs: median(ended.map(({ waited }) => waited)) };
 }
 
 export const addSample = (samples, sample) => [...samples, sample].slice(-KEPT_SAMPLES);
