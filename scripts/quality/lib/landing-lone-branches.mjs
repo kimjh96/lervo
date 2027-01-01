@@ -22,7 +22,8 @@ const QUERY = `query ($owner: String!, $name: String!) {
 
 /**
  * Each such branch with its `head`, the commit of `main` and the head it `joined`, when it was made,
- * and its required `checks`. `joined` is undefined when a step was cut off before it joined one.
+ * and its required `checks`. A step that was cut off before it joined one leaves the branch at a commit
+ * of `main`. `joined` is then what that commit itself joined, or undefined, and no head waits for it.
  */
 export async function loneBranches(api, repository) {
   const [owner, name] = repository.split("/");

@@ -12,7 +12,7 @@ import { CHECK_ENDING, CHECK_STATE, RUN_ENDED } from "./landing-verdict.mjs";
 
 /** The step while GitHub does not admit the merge yet of a head that its landing verified. */
 export const ADMITTING = "admitting";
-/** How long after the end of its check a head's own pull request may take until GitHub admits it. */
+/** How long GitHub may take to admit a head's own pull request, once its check and its holds ended. */
 export const ADMITTING_LIMIT_MS = 3 * 60_000;
 
 /** The step that gives a landing a pull request of its own, since GitHub did not merge its head's. */
@@ -37,9 +37,11 @@ async function mergeItself({ github, landing, member, run, template, now, log })
   const fallback = (why) => openItsOwn({ github, landing, member, template, log, ...why });
   if (mergeState === CONFLICTING) return fallback({ mergeState });
   if (!MERGEABLE.has(mergeState)) {
-    const ended = await github.endHolds({ head: member.head, main, runUrl: run?.html_url, log });
-    const late = now - Date.parse(run?.updated_at ?? landing.openedAt) >= ADMITTING_LIMIT_MS;
-    return ended || !late ? { step: ADMITTING } : fallback({ mergeState });
+    const runUrl = run?.html_url;
+    const holdsEnded = await github.endHolds({ head: member.head, main, runUrl, now, log });
+    const checkEnded = Date.parse(run?.updated_at ?? landing.openedAt);
+    const late = now - Math.max(checkEnded, holdsEnded ?? checkEnded) >= ADMITTING_LIMIT_MS;
+    return late ? fallback({ mergeState }) : { step: ADMITTING };
   }
   const { refused, commit } = await github.merge(member.number, member.head);
   if (refused) return fallback({ refusal: refused.cause });

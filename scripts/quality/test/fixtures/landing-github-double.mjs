@@ -91,8 +91,14 @@ export function landingGitHubDouble({
   const isLone = (branch) => branch.startsWith(LONE_BRANCH_PREFIX);
   /** The commit of `main` each landing's branch was made on, and when. */
   const origins = new Map();
-  const tipOf = (branch) => `tip-of-${branch}`;
+  /** A branch that joined nothing yet is still at the commit of `main` it was made on. */
+  const tipOf = (branch) => {
+    const origin = origins.get(branch);
+    const joined = branches.get(branch)?.length > origin?.holds;
+    return origin && branches.has(branch) && !joined ? origin.main : `tip-of-${branch}`;
+  };
   const mainCommit = () => (main.length + 1_000 * state.pushed).toString(16).padStart(40, "0");
+  const holdEnds = new Map();
   const firstMain = mainCommit();
   const reachMain = (heads) => {
     main.splice(0, main.length, ...heads);
@@ -140,8 +146,9 @@ export function landingGitHubDouble({
         };
       });
     },
-    async endHolds({ head }) {
-      return state.heldHeads.delete(head);
+    async endHolds({ head, now: at }) {
+      if (state.heldHeads.delete(head)) holdEnds.set(head, at);
+      return holdEnds.get(head) ?? null;
     },
     async passedAsLanding({ head, main: on }) {
       return documents.includes(head) && on === firstMain;
@@ -224,7 +231,11 @@ export function landingGitHubDouble({
     async createBranch(branch) {
       if (branches.has(branch)) return false;
       branches.set(branch, [...main]);
-      origins.set(branch, { main: mainCommit(), at: new Date(now()).toISOString() });
+      origins.set(branch, {
+        main: mainCommit(),
+        holds: main.length,
+        at: new Date(now()).toISOString(),
+      });
       return true;
     },
     async deleteBranch(branch) {

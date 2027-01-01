@@ -204,7 +204,7 @@ async function openBatch({ github, picked, template, now, log }) {
       // One head lands on a branch of its own kind, which needs no pull request (ADR-1214).
       await github.deleteBranch(branch);
       const alone = await openBatch({ github, picked: members, template, now, log });
-      return { ...alone, unanswered };
+      return { ...alone, unanswered: [...unanswered, ...alone.unanswered] };
     }
     if (members.length === 1) head = await github.branchHead(branch);
     else {

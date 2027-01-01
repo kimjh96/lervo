@@ -4,6 +4,7 @@ import { describe, it } from "vitest";
 
 import { GitHubCallError, STATUS_DESCRIPTION_LIMIT } from "../lib/ci-github-rest.mjs";
 import { MAIN_MOVED_HOLD_TITLE, REQUIRED_CHECK } from "../lib/ci-main-moved.mjs";
+import { LandingGitError } from "../lib/landing-git-merge.mjs";
 import { landingGitHub } from "../lib/landing-github.mjs";
 import { ADMITTING, ADMITTING_LIMIT_MS, OPENED_AFTER_REFUSAL } from "../lib/landing-lone.mjs";
 import { LONE_BRANCH_PREFIX, queueOf, requestDescription } from "../lib/landing-queue.mjs";
@@ -155,6 +156,20 @@ describe("a landing of one head (ADR-1214)", () => {
     assert.deepEqual(queue.landingPullRequests(), []);
   });
 
+  it("gives GitHub the same minutes from the end of a hold, however late the step came", async () => {
+    const queue = await scene();
+    queue.state.heldHeads.add("h1");
+    await queue.step();
+    queue.finishRuns();
+    queue.wait(2 * ADMITTING_LIMIT_MS);
+    assert.equal(await queue.step(), ADMITTING);
+    queue.state.pullRequests.get(1).mergeState = "BLOCKED";
+    queue.wait(ADMITTING_LIMIT_MS - 10);
+    assert.equal(await queue.step(), ADMITTING);
+    queue.wait(10);
+    assert.equal(await queue.step(), OPENED_AFTER_REFUSAL);
+  });
+
   it("opens a pull request for the checked branch when GitHub refuses the head's own", async () => {
     const scenes = {
       "refuses the merge": [{ held: 1 }, () => {}, /does not merge it\. \S/u],
@@ -197,6 +212,25 @@ describe("a landing of one head (ADR-1214)", () => {
     assert.equal(await queue.step(), ADMITTING);
     queue.state.pullRequests.get(1).mergeState = "CLEAN";
     assert.equal(await queue.step(), "merged");
+  });
+
+  it("says why Git gave no answer for the one head that was left of its batch", async () => {
+    for (const waiting of [2, 3]) {
+      const queue = await scene(waiting, { conflicts: [["h1", "h2"]] });
+      if (waiting === 3)
+        await queue.github.writeStatus("h3", "pending", requestDescription({ review, limit: 1 }));
+      const { join } = queue.github;
+      let joins = 0;
+      queue.github.join = async (branch, head, message) => {
+        if (head === "h1" && (joins += 1) === 2) throw new LandingGitError(["fetch"], "timeout");
+        return join(branch, head, message);
+      };
+      if (waiting === 2) await assert.rejects(queue.step(), LandingGitError);
+      else {
+        assert.equal(await queue.step(), "opened");
+        assert.match(queue.log.join("\n"), /landing_head_waits: #1 is not in this landing/u);
+      }
+    }
   });
 
   it("needs no second pull request either when the others of its batch conflict", async () => {
@@ -289,9 +323,13 @@ describe("what a landing of one head reads and writes on GitHub", () => {
     const { github, calls } = adapter({
       "DELETE git/refs/heads/landing/lone/7-abc": null,
       "GET actions/workflows/code-quality.yml/runs": {
-        workflow_runs: [{ id: 5, status: "in_progress" }],
+        // A branch that joined nothing yet is at a commit of main, whose own check goes on.
+        workflow_runs: ["main", "landing/lone/7-abc"].map((branch, index) => ({
+          ...{ id: 4 + index, event: "workflow_dispatch", head_branch: branch },
+          status: "in_progress",
+        })),
       },
-      "POST actions/runs/5/cancel": null,
+      "POST actions/runs/": null,
     });
     await github.close({ branch: "landing/lone/7-abc", head: sha(3) });
     assert.deepEqual(
@@ -366,28 +404,32 @@ describe("what a landing of one head reads and writes on GitHub", () => {
       [`GET commits/${sha(2)}/check-runs`]: () => ({ check_runs: [{ ...hold }] }),
       "GET git/ref/heads/main": { object: { sha: now } },
       "PATCH check-runs/9": () =>
-        Object.assign(hold, { status: "completed", conclusion: "success" }),
+        Object.assign(hold, {
+          ...{ status: "completed", conclusion: "success" },
+          completed_at: "2027-01-01T10:30:00Z",
+        }),
       [`POST statuses/${sha(2)}`]: null,
     });
     const end = () =>
-      github.endHolds({ head: sha(2), main: sha(1), runUrl: "run/5", log: () => {} });
+      github.endHolds({ head: sha(2), main: sha(1), runUrl: "run/5", now: 5, log: () => {} });
     return { end, written: () => calls.filter(({ call }) => !call.startsWith("GET ")) };
   };
 
   it("ends a hold with the pass of the landing, in the check and in the status", async () => {
     const { end, written } = held(sha(1));
-    assert.equal(await end(), true);
+    assert.equal(await end(), 5);
     const [check, status] = written();
     assert.deepEqual([check.call, check.body.conclusion], ["PATCH check-runs/9", "success"]);
     assert.match(check.body.output.summary, new RegExp(`on \`main\` at ${sha(1)}`, "u"));
     assert.deepEqual([status.body.context, status.body.state], [REQUIRED_CHECK, "success"]);
     // Nothing is left to end, so the next step merges or asks why GitHub refuses.
-    assert.equal(await end(), false);
+    assert.equal(await end(), Date.parse("2027-01-01T10:30:00Z"));
+    assert.equal(written().length, 2);
   });
 
   it("leaves the hold of a main newer than the one it was verified on", async () => {
     const { end, written } = held(sha(8));
-    assert.equal(await end(), false);
+    assert.equal(await end(), null);
     assert.deepEqual(written(), []);
   });
 });
