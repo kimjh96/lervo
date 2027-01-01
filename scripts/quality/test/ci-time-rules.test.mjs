@@ -271,16 +271,29 @@ describe("the whole suite", () => {
 describe("the jobs of landings", () => {
   const minute = 60_000;
   const time = (minutes) => new Date(minutes * minute).toISOString();
-  const job = (name, { waited = 0, took, conclusion = "success" }) => ({
+  const step = (name, took) => ({
+    name,
+    conclusion: "success",
+    started_at: time(0),
+    completed_at: time(took),
+  });
+  /** `steps` are minutes by name; without them one step is the whole job. */
+  const job = (name, { waited = 0, took, conclusion = "success", steps = { Work: took } }) => ({
     name,
     conclusion,
     created_at: time(0),
     started_at: time(waited),
     completed_at: time(waited + took),
+    steps: Object.entries(steps).map((one) => step(...one)),
   });
   const run = (id) => ({ id, head_sha: `c${id}`, created_at: time(id) });
   /** A level measured in the first runs. */
-  const level = (minutes) => ({ value: minutes * minute, revision: "c0", since: 1 });
+  const level = (minutes, steps = { Work: minutes }) => ({
+    value: minutes * minute,
+    steps: Object.fromEntries(Object.entries(steps).map(([name, took]) => [name, took * minute])),
+    revision: "c0",
+    since: 1,
+  });
   const samples = (count, of) =>
     Array.from({ length: count }, (_, index) => index + 1).reduce(
       (kept, id) => addSample(kept, jobSample(run(id), of(id))),
@@ -296,17 +309,176 @@ describe("the jobs of landings", () => {
       job("ESLint and Prettier", { took: 30, conclusion: "failure" }),
     ];
     expect(jobSample(run(1), jobs)).toMatchObject({
-      families: { Tests: 12 * minute },
+      families: { Tests: { ms: 12 * minute, steps: { Work: 12 * minute } } },
       waitMs: 3 * minute,
     });
     expect(jobSample(run(1), [job("ADE checks", { took: 0.1 })])).toBeNull();
+  });
+
+  it("do not count where only their set-up ran, however long it took in all", () => {
+    const setUp = { took: 0.6, steps: { Fetch: 0.2, Install: 0.2, Lint: 0.1 } };
+    expect(jobSample(run(1), [job("Lint", setUp)])).toBeNull();
+    const skipped = job("Lint", { took: 0.6, steps: { Lint: 0.5 } });
+    skipped.steps[0].conclusion = "skipped";
+    expect(jobSample(run(1), [skipped])).toBeNull();
+    const worked = job("Lint", { took: 0.6, steps: { Fetch: 0.05, Types: 0.1, Lint: 0.25 } });
+    expect(jobSample(run(1), [worked]).families.Lint.steps).toEqual({
+      Types: 0.1 * minute,
+      Lint: 0.25 * minute,
+    });
+  });
+
+  describe("on slower machines", () => {
+    const usual = { Lint: 5, Types: 1, Layers: 0.5, Docs: 0.5, Download: 0.4 };
+    /** Machines differ from run to run; a download takes its own time. */
+    const machine = (id) => 1 + (id % 5) * 0.02;
+    const runs = (after, from = 23) =>
+      samples(40, (id) => {
+        const grown = (name) => (id >= from ? (after[name] ?? 1) : 1);
+        const steps = Object.fromEntries(
+          Object.entries(usual).map(([name, took]) => [
+            name,
+            took * grown(name) * (name === "Download" ? 1 + (id % 3) * 0.1 : machine(id)),
+          ]),
+        );
+        const took = Object.values(steps).reduce((sum, one) => sum + one, 0);
+        return [job("Lint", { took, steps })];
+      });
+    const before = { Lint: level(7.4, usual) };
+
+    it("are not named, and say how much slower all their steps are", () => {
+      const slow = runs({ Lint: 1.3, Types: 1.3, Layers: 1.3, Docs: 1.3 });
+      const answer = jobSteps(slow, before);
+      expect(answer.steps).toEqual([]);
+      expect(answer.levels).toEqual(before);
+      expect(answer.slow).toEqual({ Lint: { ratio: expect.closeTo(1.321, 2), runs: 1 } });
+    });
+
+    it("are not named while only some of the newest runs had a slow machine", () => {
+      const all = { Lint: 4, Types: 4, Layers: 4, Docs: 4 };
+      const coming = jobSteps(runs(all, 25), { Lint: level(6.9, usual) });
+      expect(coming).toMatchObject({ steps: [], slow: { Lint: {} } });
+    });
+
+    it("are named when one step alone grew, also the one beside the longest", () => {
+      const lint = jobSteps(runs({ Lint: 1.5 }), before);
+      expect(lint.slow).toEqual({});
+      expect(lint.steps).toMatchObject([{ family: "Lint", from: "c21", to: "c24" }]);
+      expect(jobSteps(runs({ Types: 4 }), before).steps).toMatchObject([{ family: "Lint" }]);
+    });
+
+    it("are named with what grew beyond the machine", () => {
+      const both = jobSteps(runs({ Lint: 1.9, Types: 1.2, Layers: 1.2, Docs: 1.2 }), before);
+      expect(both.steps).toMatchObject([{ pace: expect.closeTo(1.227, 2) }]);
+    });
+
+    it("are judged without a pace when only a download went with them", () => {
+      const alone = samples(40, (id) => {
+        const steps = {
+          Lint: (id > 15 ? 7 : 5) * machine(id),
+          Download: (id > 15 ? 0.6 : 0.4) * (1 + (id % 2) * 0.9),
+        };
+        return [job("Lint", { took: steps.Lint + steps.Download, steps })];
+      });
+      const from = { Lint: level(5.5, { Lint: 5, Download: 0.4 }) };
+      expect(jobSteps(alone, from)).toMatchObject({ steps: [{ pace: null }], slow: {} });
+    });
+
+    it("are told by the middle one of their steps, whatever one of them did", () => {
+      const slow = { Lint: 1.4, Types: 1.4, Layers: 1.4, Docs: 1.4 };
+      expect(jobSteps(runs({ ...slow, Docs: 0.5 }), before)).toMatchObject({
+        steps: [],
+        slow: { Lint: {} },
+      });
+      expect(jobSteps(runs({ Lint: 1.5, Docs: 3 }), before)).toMatchObject({
+        steps: [{ pace: expect.closeTo(1.04, 2) }],
+        slow: {},
+      });
+    });
+
+    it("are judged without a pace by a step that few runs had, or that is new", () => {
+      const slow = (had) =>
+        samples(40, (id) => {
+          const pace = machine(id) * (id > 15 ? 1.5 : 1);
+          const steps = { Lint: 5 * pace, ...(had(id) ? { Types: pace } : {}) };
+          return [job("Lint", { took: 6 * pace, steps })];
+        });
+      const unpaced = { steps: [{ pace: null }], slow: {} };
+      const known = { Lint: level(6, { Lint: 5, Types: 1 }) };
+      expect(
+        jobSteps(
+          slow((id) => id > 5),
+          known,
+        ),
+      ).toMatchObject(unpaced);
+      expect(
+        jobSteps(
+          slow((id) => id < 21 || id > 31),
+          known,
+        ),
+      ).toMatchObject(unpaced);
+      const always = slow(() => true);
+      expect(jobSteps(always, known)).toMatchObject({ steps: [], slow: { Lint: {} } });
+      expect(jobSteps(always, { Lint: level(6, { Lint: 5 }) })).toMatchObject(unpaced);
+    });
+
+    /** What is said of the job while it goes from run to run, and the state after the last. */
+    const over = (count, grown) => {
+      const said = [];
+      let [levels, slow] = [{}, {}];
+      for (let last = 1; last <= count; last += 1) {
+        const all = samples(last, (id) => {
+          const steps = {
+            Lint: 5 * machine(id) * grown(id),
+            Layers: 0.5 * machine(id) * grown(id),
+          };
+          return [job("Lint", { took: steps.Lint + steps.Layers, steps })];
+        });
+        const answer = jobSteps(all, levels, slow);
+        ({ levels, slow } = answer);
+        said.push(...answer.lasting.map(({ ratio }) => [last, ratio]));
+        expect(answer.steps).toEqual([]);
+      }
+      return { said, slow };
+    };
+
+    it("are named once when it stays so, and again when it grows on", () => {
+      expect(over(93, (id) => (id > 40 ? 1.5 : 1))).toMatchObject({
+        said: [],
+        slow: { Lint: { runs: 39 } },
+      });
+      const stays = over(170, (id) => (id > 40 ? 1.5 : 1));
+      expect(stays).toEqual({ said: [[94, expect.closeTo(1.5, 1)]], slow: {} });
+      const growing = over(300, (id) => 1.03 ** Math.max(0, (id - 40) / 10));
+      expect(growing.said.length).toBeGreaterThan(1);
+    });
+
+    it("are forgotten when the machines are fast again, and kept while the job does not run", () => {
+      const hours = over(120, (id) => (id > 40 && id < 70 ? 1.5 : 1));
+      expect(hours).toEqual({ said: [], slow: {} });
+      const other = samples(20, () => [job("Types", { took: 6 })]);
+      const kept = { Lint: { ratio: 1.3, runs: 7 } };
+      expect(jobSteps(other, {}, kept).slow).toEqual(kept);
+    });
+
+    it("never gain a faster pace from a step that got faster", () => {
+      const faster = jobSteps(runs({ Types: 0.5, Layers: 0.5 }), { Lint: level(6.5, usual) });
+      expect(faster).toMatchObject({ steps: [], slow: {} });
+    });
   });
 
   it("are named with the commits between which the time changed most", () => {
     const slower = samples(40, (id) => [job("Lint", { took: id > 22 ? 8 : 6 })]);
     const { levels, steps } = jobSteps(slower, { Lint: level(6) });
     expect(steps).toEqual([
-      { family: "Lint", beforeMs: 6 * minute, afterMs: 8 * minute, from: "c21", to: "c24" },
+      {
+        family: "Lint",
+        beforeMs: 6 * minute,
+        afterMs: 8 * minute,
+        pace: null,
+        from: "c21",
+        to: "c24",
+      },
     ]);
     expect(jobSteps(slower, levels).steps).toEqual([]);
   });
@@ -328,7 +500,14 @@ describe("the jobs of landings", () => {
 
   it("are not blamed on what made them faster, nor twice on the same change", () => {
     expect(stepsOver(110, (id) => (id > 80 ? 8 : id > 40 ? 6 : 15))).toEqual([
-      { family: "Lint", beforeMs: 6 * minute, afterMs: 8 * minute, from: "c79", to: "c82" },
+      {
+        family: "Lint",
+        beforeMs: 6 * minute,
+        afterMs: 8 * minute,
+        pace: null,
+        from: "c79",
+        to: "c82",
+      },
     ]);
     expect(stepsOver(110, (id) => (id > 70 ? 18 : id > 30 ? 15 : 10))).toMatchObject([
       { beforeMs: 10 * minute, from: "c29", to: "c32" },
@@ -356,10 +535,10 @@ describe("the jobs of landings", () => {
   it("start from the least they took, and need twenty times of their own", () => {
     const faster = samples(40, (id) => [job("Lint", { took: id > 15 ? 4 : 6 })]);
     expect(jobSteps(faster, { Lint: level(6) }).levels).toEqual({
-      Lint: { value: 4 * minute, revision: "c40", since: 21 },
+      Lint: { ...level(4), revision: "c40", since: 21 },
     });
     expect(jobSteps(faster).levels).toEqual({
-      Lint: { value: 4 * minute, revision: "c40", since: 21 },
+      Lint: { ...level(4), revision: "c40", since: 21 },
     });
     const rare = samples(40, (id) => [
       job("Lint", { took: 6 }),

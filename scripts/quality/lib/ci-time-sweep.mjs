@@ -138,9 +138,10 @@ async function readJobTimes(input) {
     // Every job took a stored result, so the run says nothing of their times.
     if (sample === null) continue;
     state.samples = addSample(state.samples, sample);
-    const { levels, steps } = jobSteps(state.samples, state.jobLevels);
-    state.jobLevels = levels;
-    for (const { family, from, to, ...times } of steps)
+    const judged = jobSteps(state.samples, state.jobLevels, state.slowJobs);
+    state.jobLevels = judged.levels;
+    state.slowJobs = judged.slow;
+    for (const { family, from, to, ...times } of judged.steps)
       found.push({
         kind: "slower_job",
         subject: family,
@@ -149,11 +150,17 @@ async function readJobTimes(input) {
         to,
         causes: causesOfJob(merged(from, to), family),
       });
+    for (const { family, ...times } of judged.lasting)
+      found.push({ kind: "slow_machine", subject: family, ...times, causes: [] });
     const wait = runnerWait(state.samples, state.waiting);
     state.waiting = wait.waiting;
     if (wait.began)
       found.push({ kind: "runner_wait", subject: null, afterMs: wait.waitMs, causes: [] });
   }
+  for (const [family, { ratio, runs }] of Object.entries(state.slowJobs))
+    notes.push(
+      `ci_time_slow_machine: ${family} has taken longer in ${runs} runs in a row, and its other steps take ${ratio.toFixed(2)} times as long too. That is the machine or something all of them share, so no pull request is named.`,
+    );
   const oldest = now - 2 * JOBS_WINDOW_MS;
   state.jobsRead = Object.fromEntries(
     Object.entries(next).filter(([, began]) => Date.parse(began) >= oldest),
