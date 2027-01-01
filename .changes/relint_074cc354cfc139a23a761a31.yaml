@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_074cc354cfc139a23a761a31"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Checking knowledge no longer judges reviewed documents again when nothing they rest on has changed."
