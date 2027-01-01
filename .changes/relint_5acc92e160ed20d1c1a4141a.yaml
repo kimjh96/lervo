@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_5acc92e160ed20d1c1a4141a"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A knowledge query after stored knowledge or the document layout changed judges its concepts again from the scan it kept, and no longer scans the whole repository. A first query that read a file just written keeps its work too, so the next one follows it."

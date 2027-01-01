@@ -1,4 +1,5 @@
 import { loadDecisionTaxonomy } from "@lervo/project";
+import { CorpusReadObserver } from "./corpus-read-observer.js";
 import { changedCorpusScanFacts } from "./corpus-scan-facts.js";
 import { patchOrScan, replacedSources, type EditedSourcesInput } from "./edited-scan-sources.js";
 import { foundSourceChanges } from "./found-scan-sources.js";
@@ -9,7 +10,11 @@ import { loadClaimsByConcept } from "./linked-claims.js";
 import { patchedConceptReads, type PatchedConcept } from "./patched-concept-reads.js";
 import { movedVersions, patchedFreshness } from "./patched-freshness.js";
 import type { PreparationCacheStore } from "./preparation-cache-shards.js";
-import { conceptReadsProjection, keptConceptReads } from "./prepared-concept-reads.js";
+import {
+  conceptReadsProjection,
+  keptConceptReads,
+  PreparedConceptReads,
+} from "./prepared-concept-reads.js";
 import type { ChangedKeptCorpus, PreparedCorpusKey, WitnessedEntry } from "./prepared-corpus.js";
 import {
   judgedText,
@@ -21,12 +26,15 @@ import { repositoryPublicationMessages } from "./publication-language.js";
 import type { FreshPreparedCorpus } from "./query-corpus-preparation.js";
 import type { PreparedKnowledgeEntry } from "./query-evaluation.js";
 import type { PublicationText } from "./query-publications.js";
+import { heldObservation, type PreparedCorpusReads } from "./query-read-observation.js";
 import { repositoryScanFingerprintRacy } from "./scan-fingerprint.js";
 import type { RepositoryKnowledgeScanInput } from "./scanner-intake.js";
+import { searchedCorpus } from "./searched-corpus.js";
+import { keptSources } from "./searched-sources.js";
 import type { StoredConcept } from "./store-reader.js";
 import { recordedEvidence, type SupplementalEvidenceUnits } from "./supplemental-evidence-units.js";
 import type { StoppedPatchReadings } from "./stopped-patch-readings.js";
-import type { KnowledgeFreshness } from "./types.js";
+import type { KeyedPreparationProjection, KnowledgeFreshness } from "./types.js";
 import { reportedUnsearchedDocuments } from "./unsearched-documents.js";
 
 interface PatchInput extends Omit<EditedSourcesInput, "changes" | "readings"> {
@@ -37,10 +45,11 @@ interface PatchInput extends Omit<EditedSourcesInput, "changes" | "readings"> {
 }
 
 /**
- * The corpus a full preparation would make of a repository where only files or the revision moved
- * since the kept one: files were edited (ADR-0990), or came and went (ADR-1185). The edited and new
- * files are read and their entries made again, and every other entry is judged again only where it
- * cites a unit that moved.
+ * The corpus a full preparation would make of a repository where only files, the revision, or
+ * stored knowledge moved since the kept one. Files that were edited (ADR-0990) or came (ADR-1185)
+ * are read and their entries made again, and every other entry is judged again only where it cites a
+ * unit that moved. Once stored knowledge moved, every entry is judged again, from the sources of the
+ * kept scan with these files in place (ADR-1209).
  *
  * Null when a change may decide more than that, or an input could not be read or judged.
  */
@@ -64,6 +73,7 @@ async function patched(input: PatchInput): Promise<FreshPreparedCorpus | null> {
   signal?.throwIfAborted();
   const next = index.changed(moved);
   if (next === null || next.textBytes > scan.policy.limits.maxTotalBytes) return null;
+  if (!kept.storedHolds) return judgedAgain(input, next);
   const reads = keptConceptReads(await store.cache.read("corpus"), store.key);
   const now = await patchedConceptReads({
     ...{ scan, kept, reads, index },
@@ -121,9 +131,7 @@ async function patched(input: PatchInput): Promise<FreshPreparedCorpus | null> {
     entries.push(preparedKnowledgeEntry(publication, judgment));
   }
   const scanned = changedCorpusScanFacts(kept.scanned, moved);
-  // What no stamp vouches for leaves no witness, so the kept corpus and its witness both stay.
-  const vouched = now.publications.exact && !repositoryScanFingerprintRacy(changes.fingerprint);
-  return {
+  return patchedPreparation({
     corpus: {
       ...kept.corpus,
       unsearchedDocuments: reportedUnsearchedDocuments(scanned.unsearched),
@@ -133,6 +141,74 @@ async function patched(input: PatchInput): Promise<FreshPreparedCorpus | null> {
     },
     witnessed,
     scanned,
+    fingerprint: changes.fingerprint,
+    reads: { stored: heldObservation(kept.reads.stored), publications: now.publications },
+    evidence: evidence.consulted(),
+    ...{ projection, next },
+  });
+}
+
+/** The corpus of the sources in `next` and the stored knowledge as it is now. */
+async function judgedAgain(
+  { scan, store, kept, signal, evidence: window }: PatchInput,
+  next: KeptScanIndex,
+): Promise<FreshPreparedCorpus> {
+  const { fingerprint } = kept.changes;
+  const { coverage, skippedForBudget, retention } = kept.corpus;
+  const { generatedPathsLeftOut } = kept.scanned;
+  const observed = new CorpusReadObserver(scan.repositoryRoot);
+  await observed.storedKnowledge(signal);
+  const reads = new PreparedConceptReads(
+    await store.cache.read("corpus"),
+    store.key,
+    observed.stamps(fingerprint),
+  );
+  const evidence = recordedEvidence(window);
+  const { corpus, witnessed, scanned, everyDocumentRead } = await searchedCorpus({
+    scan,
+    searched: keptSources(next, {
+      ...{ projectId: scan.projectId, coverage, skippedForBudget, retention },
+      generatedPathsLeftOut,
+    }),
+    evidence: evidence.evidence,
+    ...{ fingerprint, observed, kept: reads },
+    ...(signal === undefined ? {} : { signal }),
+  });
+  return patchedPreparation({
+    ...{ corpus, witnessed, scanned, next },
+    fingerprint: everyDocumentRead ? fingerprint : null,
+    reads: observed.finish(),
+    evidence: evidence.consulted(),
+    projection: reads.snapshot(),
+  });
+}
+
+/**
+ * A patched corpus with what is stored of it. While the stamp of a file of the walk vouches for
+ * nothing, or an input was not read, the kept corpus and its witness both stay and the next query
+ * patches them: from them a new image is a file that came, which a patch follows, and from a corpus
+ * that has it, it would be an edit that a full scan has to judge (ADR-1174).
+ */
+function patchedPreparation({
+  projection,
+  next,
+  fingerprint,
+  reads,
+  ...patched
+}: Omit<FreshPreparedCorpus, "caches" | "unstoredScanCaches" | "reads"> & {
+  reads: PreparedCorpusReads;
+  /** The concept reads the corpus was made of. */
+  projection: KeyedPreparationProjection;
+  next: KeptScanIndex;
+}): FreshPreparedCorpus {
+  const vouched =
+    fingerprint !== null &&
+    !repositoryScanFingerprintRacy(fingerprint) &&
+    reads.stored.complete &&
+    reads.publications.complete;
+  return {
+    ...patched,
+    reads,
     caches: vouched
       ? [
           ["corpus", projection],
@@ -140,9 +216,7 @@ async function patched(input: PatchInput): Promise<FreshPreparedCorpus | null> {
         ]
       : [],
     unstoredScanCaches: [],
-    fingerprint: changes.fingerprint,
-    reads: { stored: { ...kept.reads.stored, exact: true }, publications: now.publications },
-    evidence: evidence.consulted(),
+    fingerprint: vouched ? fingerprint : null,
   };
 }
 

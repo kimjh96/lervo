@@ -1,8 +1,10 @@
 import { chmod, readFile, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
+import { defaultDecisionTaxonomy } from "@lervo/project";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { decisionTaxonomyPath } from "../src/decision-taxonomy-refresh.js";
 import {
   lintRepositoryKnowledge,
   scanConfiguredKeepingFiles,
@@ -206,6 +208,19 @@ describe("a scan that follows the one an earlier command kept", () => {
     expect(snapshot.snapshotId).toBe(scan.snapshotId);
     expect(await snapshot.stillHolds()).toBe(true);
     expect(scanRepositoryKnowledgeFingerprinted).not.toHaveBeenCalled();
+  });
+
+  it("follows a moved document layout, and holds while that one stands (ADR-1209)", async () => {
+    const root = await repository();
+    await inspected(root);
+    const layout = { ...defaultDecisionTaxonomy, decisionRoot: "manual/decisions" };
+    await write(root, decisionTaxonomyPath, JSON.stringify(layout));
+    later();
+    expect((await inspected(root)).full).toBe(false);
+    const { stillHolds } = await snapshotConfiguredKeepingFiles(root);
+    expect(await stillHolds()).toBe(true);
+    await write(root, decisionTaxonomyPath, JSON.stringify(defaultDecisionTaxonomy));
+    expect(await stillHolds()).toBe(false);
   });
 });
 

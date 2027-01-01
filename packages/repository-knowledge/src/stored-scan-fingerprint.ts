@@ -1,3 +1,4 @@
+import { UNVOUCHED_STAMP } from "./file-stamp.js";
 import { repositoryScanWalkable, type RepositoryScanFingerprint } from "./scan-fingerprint.js";
 import type { FileStamp } from "./scan-moved-files.js";
 import type { RepositoryKnowledgePolicy } from "./types.js";
@@ -15,9 +16,6 @@ export interface StoredRepositoryScanFingerprint {
   files: [path: string, absolute: string, stamp: string][];
   skillPackages: [string, string][];
 }
-
-/** The stamp of no file, so whoever compares it takes the file for one that moved. */
-export const UNVOUCHED_STAMP = "";
 
 /** A stored stamp alone vouches for the bytes that were read, which a racy one cannot. */
 function storedStamp({ stamp, racy, bytesRead }: FileStamp): string {

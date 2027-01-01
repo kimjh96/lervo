@@ -1,6 +1,6 @@
 import { heldScanPaths, type HeldScanPath } from "./found-scan-sources.js";
 import type { ScanSourceChanges } from "./kept-scan-index.js";
-import type { RepositoryKnowledgeScan, RepositorySourceUnitIdentity } from "./types.js";
+import type { SearchedSources } from "./searched-sources.js";
 import { unsearchedDocuments, type UnsearchedDocument } from "./unsearched-documents.js";
 
 /**
@@ -19,12 +19,12 @@ export interface CorpusScanFacts {
 }
 
 export function corpusScanFacts(
-  scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>,
+  searched: Pick<SearchedSources, "sources" | "generatedPathsLeftOut">,
   { unsearched, yieldedConceptIds }: Pick<CorpusScanFacts, "unsearched" | "yieldedConceptIds">,
 ): CorpusScanFacts {
   return {
-    generatedPathsLeftOut: scan.generatedPathsLeftOut,
-    unfollowed: heldScanPaths(scan.sources).filter(notWalkedFile),
+    generatedPathsLeftOut: searched.generatedPathsLeftOut,
+    unfollowed: heldScanPaths(searched.sources).filter(notWalkedFile),
     unsearched,
     yieldedConceptIds,
   };

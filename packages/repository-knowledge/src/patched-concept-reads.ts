@@ -1,3 +1,4 @@
+import { UNVOUCHED_STAMP } from "./file-stamp.js";
 import { bySourcePath, type KeptScanIndex, type ReplacedScanSource } from "./kept-scan-index.js";
 import { derivedDocumentConcept } from "./current-document-concepts.js";
 import { documentConceptId, isConceptDocument } from "./document-concepts.js";
@@ -6,10 +7,13 @@ import type { ChangedKeptCorpus } from "./prepared-corpus.js";
 import type { PreparedEntryJudgment } from "./prepared-entry.js";
 import { repositoryPublicationMessages } from "./publication-language.js";
 import { readKnowledgeQueryPublications } from "./query-publications.js";
-import { QueryReadRecorder, type KnowledgeReadObservation } from "./query-read-observation.js";
+import {
+  heldObservation,
+  QueryReadRecorder,
+  type KnowledgeReadObservation,
+} from "./query-read-observation.js";
 import { safePublicationPath } from "./repository-publication-files.js";
 import type { RepositoryKnowledgeScanInput } from "./scanner-intake.js";
-import { UNVOUCHED_STAMP } from "./stored-scan-fingerprint.js";
 import type { RepositorySource } from "./types.js";
 
 /** A concept a query searches after the changes, with what the kept corpus judged of it. */
@@ -111,7 +115,7 @@ export async function patchedConceptReads(
   }
   return {
     concepts: concepts.map((concept) => now.get(concept) ?? concept),
-    publications: observed ? beyondWalk.finish() : { ...kept.reads.publications, exact: true },
+    publications: observed ? beyondWalk.finish() : heldObservation(kept.reads.publications),
   };
 }
 

@@ -99,11 +99,16 @@ export function keptGroupSources(group: KeptScanGroup): RepositorySource[] {
   return sourceLines(group).map((json) => JSON.parse(json) as RepositorySource);
 }
 
-/** The group's units, read one at a time. */
-export function* keptGroupUnits(group: KeptScanGroup): Generator<KeptUnit> {
+/** The group's units, or those of one kind, read one at a time. */
+export function* keptGroupUnits(
+  group: KeptScanGroup,
+  unitKind?: SourceUnitKind,
+): Generator<KeptUnit> {
+  const only = unitKind === undefined ? undefined : group.unitKinds.names.indexOf(unitKind);
   const unitId = idReader(group.unitIds);
   const unitVersionId = idReader(group.unitVersionIds);
   for (let row = 0; row < group.unitSources.length; row += 1) {
+    if (only !== undefined && group.unitKinds.codes[row] !== only) continue;
     yield {
       unitId: unitId(row),
       unitVersionId: unitVersionId(row),

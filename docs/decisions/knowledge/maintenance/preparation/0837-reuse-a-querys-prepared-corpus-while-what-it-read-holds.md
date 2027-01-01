@@ -7,6 +7,7 @@ Amended by: [ADR-0839](0839-keep-a-querys-concept-and-publication-reads-across-e
 Amended by: [ADR-0840](0840-read-the-evidence-window-apart-from-a-querys-scan.md)
 Amended by: [ADR-0906](0906-search-every-current-document.md) (every current document is in the corpus)
 Amended by: [ADR-0988](0988-search-a-stored-inverted-index.md) (field hashing is gone), [ADR-0990](0990-prepare-only-what-an-edit-changed.md) (the edited case), [ADR-1043](1043-observe-a-reuse-checks-files-on-one-thread-beside-git.md) (how the check observes files)
+Amended by: [ADR-1209](following/1209-follow-stored-knowledge-that-moved-in-a-query.md) (a stamp within the racy window stores a corpus that reads that file again, and stored knowledge that moved is followed)
 Related: [ADR-0829](0829-reuse-an-unchanged-files-reading-across-query-processes.md), [ADR-0835](0835-walk-a-querys-repository-concurrently-in-recorded-order.md)
 
 ## Context

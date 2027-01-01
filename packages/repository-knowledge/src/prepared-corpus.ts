@@ -9,11 +9,7 @@ import {
   type KnowledgeReadObservation,
   type PreparedCorpusReads,
 } from "./query-read-observation.js";
-import {
-  repositoryScanChanged,
-  repositoryScanFingerprintRacy,
-  type RepositoryScanFingerprint,
-} from "./scan-fingerprint.js";
+import { repositoryScanChanged, type RepositoryScanFingerprint } from "./scan-fingerprint.js";
 import type { RepositoryScanObservations } from "./scan-observations.js";
 import { repositoryScanPathChanges, type FollowedScanChanges } from "./scan-path-changes.js";
 import {
@@ -31,7 +27,7 @@ import type {
   RepositoryKnowledgePolicy,
 } from "./types.js";
 
-const PREPARED_CORPUS_SCHEMA_VERSION = 6;
+const PREPARED_CORPUS_SCHEMA_VERSION = 7;
 
 /** What a query preparation derives from the repository and stored knowledge, before ranking. */
 export type PreparedCorpus = Pick<
@@ -52,7 +48,7 @@ export interface PreparedCorpusKey {
   inputs: string;
 }
 
-/** An observation as a witness keeps it: only an exact one is kept. */
+/** An observation as a witness keeps it: only a complete one is kept. */
 type WitnessedReads = Pick<KnowledgeReadObservation, "directories" | "files">;
 
 /**
@@ -107,14 +103,16 @@ function witnessOf(header: unknown, key: PreparedCorpusKey): PreparedCorpusWitne
 }
 
 /**
- * A kept corpus of a repository where only files' bytes, which files there are, or the revision
- * moved since (ADR-0990, ADR-1185).
+ * A kept corpus of a repository where only files' bytes, which files there are, the revision, or
+ * stored knowledge moved since (ADR-0990, ADR-1185, ADR-1209).
  */
 export interface ChangedKeptCorpus extends Pick<
   PreparedCorpusWitness,
   "corpus" | "entries" | "reads" | "scanned"
 > {
   changes: FollowedScanChanges;
+  /** Whether stored knowledge, the document layout with it, is what the judgments were made from. */
+  storedHolds: boolean;
   /** Whether the publications beyond the walk are the ones that were read. */
   publicationsHold: boolean;
   /** The paths the earlier scan had. */
@@ -124,8 +122,8 @@ export interface ChangedKeptCorpus extends Pick<
 /**
  * What an earlier preparation's corpus is worth now: the corpus itself, when the same code and
  * inputs would read the same repository and stored knowledge again, or what moved since, when
- * nothing else did but files, publications, or the revision; otherwise null. Only the witness is
- * read before the check passes, so a changed repository costs no entry reads.
+ * nothing else did but files, publications, the revision, or stored knowledge; otherwise null. Only
+ * the witness is read before the check passes, so a changed repository costs no entry reads.
  */
 export async function keptPreparedCorpus(input: {
   store: PreparationCacheStore;
@@ -152,14 +150,22 @@ export async function keptPreparedCorpus(input: {
       signal: input.signal,
     }),
   ]);
-  if (!storedHolds || changes === null) return null;
-  if (repositoryScanChanged(changes) || changes.paths !== null || !publicationsHold) {
+  if (changes === null) return null;
+  if (
+    repositoryScanChanged(changes) ||
+    changes.paths !== null ||
+    !publicationsHold ||
+    !storedHolds
+  ) {
     const heldPaths: HeldScanPath[] = [
       ...scanned.unfollowed,
       ...[...fingerprint.files.keys()].map((path) => ({ path, kind: "file" as const })),
     ];
     return {
-      changed: { corpus, entries: witnessed, reads, scanned, changes, publicationsHold, heldPaths },
+      changed: {
+        ...{ corpus, entries: witnessed, reads, scanned },
+        ...{ changes, storedHolds, publicationsHold, heldPaths },
+      },
     };
   }
   const kept = keptConceptReads(await input.store.read("corpus"), input.key);
@@ -190,9 +196,10 @@ function evidenceHolds(
 }
 
 /**
- * The witness of a freshly prepared corpus, or none when an input could not be observed exactly: a
- * racy file stamp, an unobservable stored read, an unfingerprinted scan, or an entry whose concept
- * read was not kept. It is stored only after the concept reads it names.
+ * The witness of a freshly prepared corpus, or none when an input could not be observed: a stored
+ * read or a scan without a fingerprint. A file whose stamp vouches for nothing yet is named with the
+ * stamp of no file, so the next query reads it again and patches the rest (ADR-1209). It is stored
+ * only after the concept reads it names.
  */
 export function preparedCorpusWitness(input: {
   key: PreparedCorpusKey;
@@ -204,8 +211,8 @@ export function preparedCorpusWitness(input: {
   evidence: EvidenceConsultation | null;
 }): [PreparationCacheName, KeyedPreparationProjection] | null {
   const { fingerprint, reads, entries } = input;
-  if (fingerprint === null || repositoryScanFingerprintRacy(fingerprint)) return null;
-  if (reads === null || !reads.stored.exact || !reads.publications.exact) return null;
+  if (fingerprint === null) return null;
+  if (reads === null || !reads.stored.complete || !reads.publications.complete) return null;
   if (entries === null) return null;
   const witnessed = ({ directories, files }: KnowledgeReadObservation) => ({ directories, files });
   const { entries: _entries, ...corpus } = input.corpus;

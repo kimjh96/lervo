@@ -5,6 +5,7 @@ import { basename, dirname, resolve } from "node:path";
 
 import { afterEach, expect, it } from "vitest";
 
+import { UNVOUCHED_STAMP } from "../src/file-stamp.js";
 import { QueryReadRecorder, queryReadsHold } from "../src/query-read-observation.js";
 
 const roots: string[] = [];
@@ -41,8 +42,9 @@ it("judges stored knowledge and publications racy by the clock it is given", asy
   const recent = await recorded(root, Date.now);
   const later = await recorded(root, settled);
 
-  expect(recent.exact).toBe(false);
-  expect(later.exact).toBe(true);
+  expect(recent.files.map(([, stamp]) => stamp)).toEqual([UNVOUCHED_STAMP, UNVOUCHED_STAMP]);
+  expect(await queryReadsHold(recent)).toBe(false);
+  expect(later.files.map(([, stamp]) => stamp)).not.toContain(UNVOUCHED_STAMP);
   expect(later.files.map(([absolute]) => absolute)).toEqual([
     resolve(root, ".lervo/knowledge/claims/claim.json"),
     resolve(root, "published/notes/note.md"),
@@ -83,7 +85,7 @@ it("makes the whole record inexact when one stored-knowledge entry cannot be obs
 
   const record = await recorded(root, settled);
 
-  expect(record.exact).toBe(false);
+  expect(record.complete).toBe(false);
   // The other entries are still recorded; only the judgment that the record may be reused changes.
   expect(record.files.map(([absolute]) => absolute)).toContain(
     resolve(root, ".lervo/knowledge/claims/claim.json"),
@@ -102,7 +104,7 @@ it("records every other entry before it returns when one fails at once", async (
   await recorder.storedKnowledge();
 
   const record = recorder.finish();
-  expect(record.exact).toBe(false);
+  expect(record.complete).toBe(false);
   expect(record.files.map(([absolute]) => absolute)).toContain(resolve(deep, "claim.json"));
 });
 
@@ -130,5 +132,6 @@ it("takes a stamp's time before its stat, so a write at that moment counts as re
     return moment;
   };
 
-  expect((await recorded(root, writingClock)).exact).toBe(false);
+  const { files } = await recorded(root, writingClock);
+  expect(new Map(files).get(claim)).toBe(UNVOUCHED_STAMP);
 });

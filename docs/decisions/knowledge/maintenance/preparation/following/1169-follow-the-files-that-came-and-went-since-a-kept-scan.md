@@ -5,6 +5,7 @@ Decision date: 2026-12-31
 Amends: [ADR-1163](../1163-follow-the-changes-of-a-kept-scan-in-an-inspection.md) (when a followed scan reads the whole repository)
 Amends: [ADR-1043](../1043-observe-a-reuse-checks-files-on-one-thread-beside-git.md) (what the check is given for a path that is not there)
 Amended by: [ADR-1185](1185-follow-the-files-that-came-and-went-in-a-query.md) (a query follows them too, and a generated file that a scan left out is no file that came)
+Amended by: [ADR-1209](1209-follow-stored-knowledge-that-moved-in-a-query.md) (a moved decision taxonomy is followed)
 Related: [ADR-0990](../0990-prepare-only-what-an-edit-changed.md), [ADR-0582](../../../../distribution/0582-reuse-one-repository-scan-across-an-upgrade-command.md)
 Work record: `pli_d99e4f7a4d195a079b521df5`
 
@@ -32,7 +33,7 @@ The walk goes into a folder that is new and stops at one the scan already had, w
 - A path that a generation recorded, and the manifest of a skill package that came. They decide more than their own source. A file that came or went in a verified package needs no check of its own: it moves the hash of the package, which is among the last cases below.
 - More files, or more text, than the policy allows.
 - A file that changed between its stat and its read, or that went after its folder was listed.
-- A changed policy, decision taxonomy, document lineage, or skill package, and an edit that ADR-0990 leaves to a full scan, such as one of an image.
+- A changed policy, document lineage, or skill package, and an edit that ADR-0990 leaves to a full scan, such as one of an image.
 
 ### A path that is not there
 

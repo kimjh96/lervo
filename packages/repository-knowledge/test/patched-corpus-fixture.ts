@@ -7,7 +7,7 @@ import { promisify } from "node:util";
 import { deserialize, serialize } from "node:v8";
 
 import { applyInitPlan, createInitPlan } from "@lervo/project";
-import { vi } from "vitest";
+import { expect, vi } from "vitest";
 
 import {
   applyKnowledgeMigrationPlan,
@@ -172,4 +172,22 @@ export async function witnessOfFullPreparation(root: string) {
   await forgetPreparations(root);
   await reused(root);
   return keptWitness(root);
+}
+
+/**
+ * Prepares after a change, and checks the answers and all that was kept against a preparation of
+ * the whole repository.
+ */
+export async function patchedAsWhole(root: string) {
+  pastRacyWindow();
+  const after = await prepared(root);
+  expect(after.scans).toBe(0);
+  expect(after.results).toEqual(after.expected);
+  const { stored, scanned } = await indexes(root);
+  expect(stored).toEqual(scanned);
+  const kept = await keptWitness(root);
+  // The same corpus is answered from what the patch kept, without another look at any file.
+  const again = await reused(root);
+  expect(again).toEqual({ scans: 0, results: after.expected });
+  return { ...after, kept };
 }

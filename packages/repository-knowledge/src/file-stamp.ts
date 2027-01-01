@@ -20,3 +20,6 @@ export function fileStampRacy(stats: BigIntStats, observedAtMilliseconds: number
   const lastChange = stats.ctimeNs > stats.mtimeNs ? stats.ctimeNs : stats.mtimeNs;
   return lastChange + RACY_WINDOW_NANOSECONDS >= BigInt(observedAtMilliseconds) * 1_000_000n;
 }
+
+/** The stamp of no file, so whoever compares it takes the file for one that moved. */
+export const UNVOUCHED_STAMP = "";

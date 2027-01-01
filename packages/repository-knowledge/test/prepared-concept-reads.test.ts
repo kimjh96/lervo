@@ -23,8 +23,11 @@ import {
   RepositoryKnowledgeQueryIndex,
 } from "../src/index.js";
 import * as conceptRegistryRead from "../src/concept-registry-read.js";
+import { UNVOUCHED_STAMP } from "../src/file-stamp.js";
+import { sha256 } from "../src/integrity.js";
 import { PREPARATION_FILE_HEADER_BYTES } from "../src/preparation-cache-file.js";
 import { PreparationCacheStore } from "../src/preparation-cache-shards.js";
+import { conceptReadsProjection, type KeptConceptRead } from "../src/prepared-concept-reads.js";
 import * as publicationFiles from "../src/repository-publication-files.js";
 import type { PreparationCacheName } from "../src/types.js";
 
@@ -269,10 +272,31 @@ describe("prepared concept reads (pli_6dcbd9c3)", () => {
     await appendFile(resolve(root, edited), "\n");
     await withinRacyWindowOf(resolve(root, edited));
     expect((await prepared(root)).read.concepts).toEqual([edited]);
+    const stored = await new PreparationCacheStore(root, () => Date.now()).read("corpus");
+    const reads = (stored?.entries ?? []).map(([, read]) => read as KeptConceptRead);
+    expect(reads.filter(({ stamp }) => stamp === UNVOUCHED_STAMP).map(({ file }) => file)).toEqual([
+      edited,
+    ]);
     pastRacyWindow();
     const after = await prepared(root);
     expect(after.results).toEqual(after.expected);
     expect(after.read.concepts).toEqual([edited]);
+  });
+
+  // The store writes a record again only under another key (ADR-0831).
+  it("keys a read that no stamp vouched for by its value", () => {
+    const keyed = (stamp: string, title: string, content: string) => {
+      const text = { content, contentHash: sha256(content), byteCount: content.length };
+      const concept = { title } as KeptConceptRead["concept"];
+      const read = { file: "concept.yaml", stamp, concept, publication: { stamp, text } };
+      const key = { build: "build", inputs: "inputs" };
+      return conceptReadsProjection([{ key: undefined, read }], key).keys[0];
+    };
+    const first = keyed(UNVOUCHED_STAMP, "One", "# One\n");
+    expect(keyed(UNVOUCHED_STAMP, "One", "# One\n")).toBe(first);
+    expect(keyed(UNVOUCHED_STAMP, "Two", "# One\n")).not.toBe(first);
+    expect(keyed(UNVOUCHED_STAMP, "One", "# Two\n")).not.toBe(first);
+    expect(keyed("1:2", "One", "# One\n")).not.toBe(first);
   });
 
   it("reads a publication again once the walk no longer reaches it", async () => {
