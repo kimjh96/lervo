@@ -1,6 +1,7 @@
-// What a landing reads from and writes to GitHub (ADR-1047): the pull requests, the statuses,
-// and the checks. `landing-branches.mjs` builds the branch, and `landing-run.mjs` reads the run.
-import { refusedCall, STATUS_DESCRIPTION_LIMIT } from "./ci-github-rest.mjs";
+// What a landing reads from and writes to GitHub (ADR-1047): the pull requests and the
+// checks. `landing-branches.mjs` builds the branch, `landing-statuses.mjs` holds the statuses of a head,
+// and `landing-run.mjs` reads the run.
+import { refusedCall } from "./ci-github-rest.mjs";
 import { requiredChecksOf } from "./ci-main-moved-holds.mjs";
 import { MAIN_BRANCH } from "./ci-main-moved.mjs";
 import { openPullRequestNodes } from "./ci-open-pull-requests.mjs";
@@ -14,6 +15,7 @@ import { mainRunsOf } from "./landing-main.mjs";
 import { LANDING_CONTEXT, URGENT_CONTEXT } from "./landing-queue.mjs";
 import { requiredChecksOfPullRequest } from "./landing-required-checks.mjs";
 import { cancelRuns, newestOfRuns, rerunRun } from "./landing-run.mjs";
+import { landingStatuses } from "./landing-statuses.mjs";
 
 /** The workflow whose runs take the queue's steps. */
 const LANDING_WORKFLOW = "landing.yml";
@@ -21,9 +23,6 @@ const STEP_RUNS_READ = 10;
 /** A head has about ten check suites, and each new run adds one. */
 const SUITES_READ = 30;
 const QUEUE_FIELDS = `number title isDraft isCrossRepository headRefName headRefOid mergeStateStatus commits(last: 1) { nodes { commit { oid status { context(name: ${JSON.stringify(LANDING_CONTEXT)}) { state description targetUrl createdAt } urgency: context(name: ${JSON.stringify(URGENT_CONTEXT)}) { state description } } checkSuites(last: ${SUITES_READ}) { nodes { status workflowRun { workflow { resourcePath } } } } } } }`;
-// The most contexts GitHub lists on one page.
-const STATUSES_PER_PAGE = 100;
-
 /** Whether a Code quality run of `commit` goes on. */
 const isChecking = (commit) =>
   (commit?.checkSuites?.nodes ?? []).some(
@@ -40,6 +39,7 @@ export function landingGitHub({ api, repository, git }) {
   return {
     pullRequest: (number) => api(at(`pulls/${number}`)),
     ...branches,
+    ...landingStatuses({ api, repository }),
 
     /** The open pull requests into `main`, each with the landing status of its head. */
     async openPullRequests() {
@@ -82,40 +82,7 @@ export function landingGitHub({ api, repository, git }) {
       return (await requiredChecksOf(api, repository, head)).passed;
     },
 
-    /** The newest status of the landing context on `head`, or null. */
-    async landingStatus(head) {
-      const { statuses } = await api(at(`commits/${head}/status?per_page=${STATUSES_PER_PAGE}`));
-      return statuses.find(({ context }) => context === LANDING_CONTEXT) ?? null;
-    },
-
-    /** The statuses of the landing context on `head`, newest first, each page only when it is needed. */
-    async *landingStatuses(head) {
-      for (let page = 1; ; page += 1) {
-        const listed = await api(
-          at(`commits/${head}/statuses?per_page=${STATUSES_PER_PAGE}&page=${page}`),
-        );
-        for (const { context, state, description, target_url: targetUrl } of listed)
-          if (context === LANDING_CONTEXT) yield { state, description, targetUrl };
-        if (listed.length < STATUSES_PER_PAGE) return;
-      }
-    },
-
     pullRequestUrl: (number) => `https://github.com/${repository}/pull/${number}`,
-
-    /** Writes the landing status of `head`; `link` is the page the status opens. */
-    async writeStatus(head, state, description, link) {
-      await post(`statuses/${head}`, {
-        state,
-        context: LANDING_CONTEXT,
-        description: description.slice(0, STATUS_DESCRIPTION_LIMIT),
-        ...(link ? { target_url: link } : {}),
-      });
-    },
-
-    /** Puts `head` before the others; `description` names why. A pass, so it holds back no merge. */
-    async markUrgent(head, description) {
-      await post(`statuses/${head}`, { state: "success", context: URGENT_CONTEXT, description });
-    },
 
     /** The newest Code quality run of the pull request head `head`, or null; see `newestOfRuns`. */
     newestRun: async (head) =>
