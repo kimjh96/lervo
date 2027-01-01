@@ -11,6 +11,7 @@ import {
   type WorkforceAssignment,
 } from "@lervo/agent-workforce";
 import { openProjectStorage } from "@lervo/project-storage";
+import { measureProcessCost } from "@lervo/repository-knowledge";
 
 import { ClaimLog, claimLogPath } from "../src/claim-log.js";
 import {
@@ -131,6 +132,30 @@ describe("claims at first write in a conversation's worktree", () => {
     expect(await write(first.sessionId, first.worktree, `${first.worktree}/src/a.ts`)).toBe("");
     expect(widening.calls).toBe(1);
     expect(await eventsOf(app.repository, "assignment.lease.widened")).toHaveLength(1);
+  });
+
+  it("names each step a claim waits for, and only the reads for a path its lease covers", async () => {
+    const { first } = app;
+    const steps = async () => {
+      const { cost } = await measureProcessCost(() =>
+        write(first.sessionId, first.worktree, `${first.worktree}/src/a.ts`),
+      );
+      const prefix = "claim_decision/";
+      return Object.keys(cost.scopes)
+        .filter((name) => name.startsWith(prefix))
+        .map((name) => name.slice(prefix.length));
+    };
+    expect(await steps()).toEqual([
+      "targets",
+      "assignment",
+      "ignored_paths",
+      "open_store",
+      "workspaces",
+      "held_changes",
+      "turn_refusals",
+      "lease",
+    ]);
+    expect(await steps()).toEqual(["targets", "assignment"]);
   });
 
   it("denies another conversation's write and names the holder and its conversation, not a time", async () => {
