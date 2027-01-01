@@ -139,12 +139,18 @@ it("observes nested source edits and replica requests without watching ignored f
       },
       { timeout: 10_000 },
     );
-    // Other files the resident itself writes there wake nothing, once the request's own events end.
-    await new Promise((settle) => setTimeout(settle, 500));
-    notify.mockClear();
-    await writeFile(join(root, ".lervo/state/knowledge-resident-cycle.json"), "{}");
-    await new Promise((settle) => setTimeout(settle, 500));
-    expect(notify).not.toHaveBeenCalled();
+    // Other files the resident itself writes there wake nothing. Notices of the request may still
+    // come late, as the look after a watch's gap (ADR-1166) ends when the host gets to it, so the
+    // write is repeated: one that woke the resident would leave no write without a notice.
+    await vi.waitFor(
+      async () => {
+        notify.mockClear();
+        await writeFile(join(root, ".lervo/state/knowledge-resident-cycle.json"), "{}");
+        await new Promise((settle) => setTimeout(settle, 500));
+        expect(notify).not.toHaveBeenCalled();
+      },
+      { timeout: 10_000 },
+    );
     expect(watchedUnder(join(root, "cache"))).toEqual([]);
   } finally {
     stop?.();
