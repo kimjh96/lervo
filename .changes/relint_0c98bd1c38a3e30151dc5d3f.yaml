@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_0c98bd1c38a3e30151dc5d3f"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "When Lervo cannot list the files of a commit for its document check, its record now says whether Git ran out of time, Git failed and how, or Lervo itself failed."
