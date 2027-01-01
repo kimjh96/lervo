@@ -29,11 +29,14 @@ async function scene({ endsAfter = 0, ...options } = {}) {
   const journal = [];
   const runs = new Map();
   let reads = 0;
+  /** In the run that merged, GitHub does not name the pull request of the new commit yet. */
+  let merging = false;
   const { github } = double;
   for (const name of ["open", "merge", "startCheck"]) {
     const act = github[name];
     github[name] = async (...values) => {
       journal.push(name);
+      if (name === "merge") merging = true;
       return act(...values);
     };
   }
@@ -48,22 +51,25 @@ async function scene({ endsAfter = 0, ...options } = {}) {
       return null;
     }
     if (kind === "runs") return { workflow_runs: runs.get(workflow) ?? [] };
-    if (path.endsWith("/commits/main"))
+    if (/\/commits\/(?:main|m\d+)$/u.test(path))
       return {
         sha: `m${main.length}`,
         parents: [{ sha: "before" }],
         commit: { committer: { date: new Date() } },
       };
     if (path.endsWith("/pulls"))
-      return main.length > 0 ? [{ number: 9, merge_commit_sha: `m${main.length}` }] : [];
+      return main.length > 0 && !merging
+        ? [{ number: 9, merge_commit_sha: `m${main.length}` }]
+        : [];
     if (path.endsWith("/pulls/9")) return { merged_by: { login: ACTIONS_LOGIN } };
     if (path.endsWith("/actions/runs/70"))
       return { status: (reads += 1) > endsAfter ? "completed" : "in_progress" };
     throw new Error(`no answer: ${path}`);
   };
   const log = [];
-  const run = (values = {}) =>
-    runLandingStep({
+  const run = (values = {}) => {
+    merging = false;
+    return runLandingStep({
       api,
       repository: "o/r",
       git: ([command]) => ({ status: 0, stdout: command === "diff" ? "docs/a.md\0" : "" }),
@@ -75,6 +81,7 @@ async function scene({ endsAfter = 0, ...options } = {}) {
       sleep: async () => {},
       ...values,
     });
+  };
   return { ...double, journal, log, run, reads: () => reads };
 }
 

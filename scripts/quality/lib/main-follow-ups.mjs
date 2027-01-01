@@ -84,11 +84,13 @@ export function pushPathsOf(workflow, text) {
  * Starts what is missing after the newest merge of `main` and after its checks that ended, none
  * older than `LOOKS_BACK_MS`. Returns
  * the names of the workflows it started. `changedPaths(before, after)` and
- * `workflowText(name)` read the checkout of `main`.
+ * `workflowText(name)` read the checkout of `main`. `merged` is the commit that the caller just merged:
+ * for some seconds GitHub does not say yet that it is on `main`, or which pull request made it.
  */
 export async function startMainFollowUps({
   api,
   repository,
+  merged,
   changedPaths,
   workflowText,
   log,
@@ -134,9 +136,13 @@ export async function startMainFollowUps({
   }
 
   async function afterMerge() {
-    const { sha: head, parents, commit } = await api(`repos/${repository}/commits/${MAIN_BRANCH}`);
+    const {
+      sha: head,
+      parents,
+      commit,
+    } = await api(`repos/${repository}/commits/${merged ?? MAIN_BRANCH}`);
     if (Date.parse(commit.committer.date) < since.getTime()) return [];
-    if (!(await mergedByActions(head))) return [];
+    if (!merged && !(await mergedByActions(head))) return [];
     const before = parents[0].sha;
     const changed = changedPaths(before, head);
     const started = [];

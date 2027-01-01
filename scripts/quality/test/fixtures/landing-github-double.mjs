@@ -239,7 +239,7 @@ export function landingGitHubDouble({
       mark(number, { state: "closed", merged: true });
       for (const entry of open())
         if (main.includes(entry.head)) mark(entry.number, { state: "closed", merged: true });
-      return { refused: null };
+      return { refused: null, commit: `m${main.length}` };
     },
   };
 

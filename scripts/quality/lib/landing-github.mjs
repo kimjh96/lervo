@@ -146,14 +146,14 @@ export function landingGitHub({ api, repository, git }) {
       await cancelRuns(api, repository, await landingChecks(api, repository, head));
     },
 
-    /** Merges exactly `head`. `refused` is GitHub's answer when it does not merge it, or null. */
+    /** Merges exactly `head` as `commit`. `refused` is GitHub's answer when it does not, or null. */
     async merge(number, head) {
       try {
-        await api(at(`pulls/${number}/merge`), {
+        const { sha } = await api(at(`pulls/${number}/merge`), {
           method: "PUT",
           body: { sha: head, merge_method: "merge" },
         });
-        return { refused: null };
+        return { refused: null, commit: sha };
       } catch (error) {
         if (!refusedCall(error)) throw error;
         return { refused: { status: error.status, cause: error.message } };

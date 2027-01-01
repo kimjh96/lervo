@@ -38,10 +38,11 @@ export async function runLandingStep({
   sleep = defaultSleep,
 }) {
   if (runId) await waitForEnd({ api, repository, runId, log, sleep });
-  const followUps = () =>
+  const followUps = (merged) =>
     startMainFollowUps({
       api,
       repository,
+      merged,
       changedPaths: (before, after) => changedPaths({ git, before, after }),
       workflowText,
       log,

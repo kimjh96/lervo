@@ -175,8 +175,8 @@ describe("building and merging a landing", () => {
 
   it("merges exactly the verified head, and reports a refusal", async () => {
     const merging = (answer) => adapter({ "PUT pulls/9/merge": answer });
-    const { github, calls } = merging({ merged: true });
-    assert.deepEqual(await github.merge(9, sha(1)), { refused: null });
+    const { github, calls } = merging({ merged: true, sha: sha(2) });
+    assert.deepEqual(await github.merge(9, sha(1)), { refused: null, commit: sha(2) });
     assert.deepEqual(calls[0].body, { sha: sha(1), merge_method: "merge" });
     for (const status of [403, 405, 409]) {
       const { refused } = await merging(status).github.merge(9, sha(1));

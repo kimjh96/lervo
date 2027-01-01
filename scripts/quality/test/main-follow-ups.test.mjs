@@ -62,6 +62,7 @@ function github({
   mergedBy = ACTIONS_LOGIN,
   lag = 0,
   cut = null,
+  late = false,
   mergedAt = ago(0),
 } = {}) {
   const listed = structuredClone(runs);
@@ -115,7 +116,12 @@ function github({
       const from = (Number(query.get("page")) - 1) * size;
       return { workflow_runs: matching.slice(from, from + size) };
     }
-    if (url.pathname.endsWith("/commits/main"))
+    // For some seconds after a merge GitHub still answers with the `main` before it.
+    if (late && /\/commits\/(?:main|[^/]+\/pulls)$/u.test(url.pathname))
+      return url.pathname.endsWith("/pulls")
+        ? []
+        : { sha: BEFORE, parents: [{ sha: "c" }], commit: { committer: { date: mergedAt } } };
+    if (/\/commits\/(?:main|b{40})$/u.test(url.pathname))
       return { sha: HEAD, parents: [{ sha: BEFORE }], commit: { committer: { date: mergedAt } } };
     if (url.pathname.endsWith(`/commits/${HEAD}/pulls`))
       return [{ number: 7, merge_commit_sha: mergedBy === null ? BEFORE : HEAD }];
@@ -125,10 +131,11 @@ function github({
   return { api, dispatched };
 }
 
-const start = (hub, { changed = [], sleep = async () => {} } = {}) =>
+const start = (hub, { changed = [], merged, sleep = async () => {} } = {}) =>
   startMainFollowUps({
     api: hub.api,
     repository: "o/r",
+    merged,
     changedPaths: (from, to) => {
       assert.deepEqual([from, to], [BEFORE, HEAD]);
       return changed;
@@ -149,6 +156,11 @@ describe("what follows a merge made with the Actions token (ADR-1192)", () => {
       ["commit-convention.yml", { before: BEFORE }],
       ["code-quality-main-moved.yml", { before: BEFORE }],
     ]);
+  });
+
+  it("starts it for the merge just made before GitHub says where that commit belongs", async () => {
+    assert.deepEqual(await start(github({ late: true })), []);
+    assert.deepEqual(await start(github({ late: true }), { merged: HEAD }), EVERY_COMMIT);
   });
 
   it("starts the workflows of a path only when the merge changed it", async () => {

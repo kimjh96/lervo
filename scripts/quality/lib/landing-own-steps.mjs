@@ -40,7 +40,7 @@ async function readQueue({ github, sleep }) {
 
 /**
  * Takes the steps that are possible now. Returns their names, the last of which has to wait.
- * `afterMerge` starts what follows a merge, before the next landing takes the runners.
+ * `afterMerge(commit)` starts what follows a merge, before the next landing takes the runners.
  */
 export async function takeOwnSteps({ github, afterMerge, log, sleep = defaultSleep, ...rest }) {
   const steps = [];
@@ -54,7 +54,7 @@ export async function takeOwnSteps({ github, afterMerge, log, sleep = defaultSle
     }
     log(stepLine(taken));
     steps.push(taken.step);
-    if (taken.step === "merged") await afterMerge();
+    if (taken.step === "merged") await afterMerge(taken.commit);
     if (!LEADS_ON.has(taken.step)) return steps;
   }
   throw new Error(`landing_steps_unending: ${steps.join(", ")}`);

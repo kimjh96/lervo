@@ -56,24 +56,25 @@ async function endRefused({ github, landing, members, refused, openedAt, now }) 
       MERGE_REFUSED_STATE,
       leftQueueDescription(reason, { number, ...values }),
     );
-  if (!marked || now - Date.parse(mark.createdAt) < MERGE_REFUSED_LIMIT_MS) return "merge_refused";
+  if (!marked || now - Date.parse(mark.createdAt) < MERGE_REFUSED_LIMIT_MS)
+    return { step: "merge_refused" };
   await splitEnded({ github, landing, members, openedAt, reason, values, now });
-  return "split";
+  return { step: "split" };
 }
 
 /** Merges a landing that passed, unless one of its heads was withdrawn under a write of the queue. */
 async function mergePassed({ github, landing, members, openedAt, now, log }) {
   if ((await stillAsked({ github, requests: members })).length < members.length) {
     await github.close(landing);
-    return "members_changed";
+    return { step: "members_changed" };
   }
-  const { refused } = await github.merge(landing.number, landing.head);
-  if (!refused) return "merged";
+  const { refused, commit } = await github.merge(landing.number, landing.head);
+  if (!refused) return { step: "merged", commit };
   log(mergeRefusedLine({ landing: landing.number, cause: refused.cause }));
   return endRefused({ github, landing, members, refused, openedAt, now: now() });
 }
 
-/** Moves the open `landing` on; returns what happened. */
+/** Moves the open `landing` on; returns the step taken, and the `commit` of `main` that it made. */
 async function advance({ github, landing, requests, readMainRed, now, log }) {
   const { body, created_at: openedAt } = await github.pullRequest(landing.number);
   const members = landingMembers(body);
@@ -81,33 +82,33 @@ async function advance({ github, landing, requests, readMainRed, now, log }) {
   if (!members?.length || members.some(({ head }) => !waiting.has(head))) {
     // A push, a withdrawal, or a merge of its own took a head out of the queue.
     await github.close(landing);
-    return "members_changed";
+    return { step: "members_changed" };
   }
   if (landing.mergeState === CONFLICTING) {
     await github.close(landing);
-    return "conflicts_with_main";
+    return { step: "conflicts_with_main" };
   }
   const main = await github.mainHead();
   if (landingMain(body) !== main) {
     // Its checks verified a tree that merging it would no longer give.
     await github.close(landing);
-    return "main_moved";
+    return { step: "main_moved" };
   }
   if (MERGEABLE.has(landing.mergeState)) {
     // A push to `main` takes over only the pass of a run that ended, and jobs follow the required one.
     const passed = await github.newestCheck(landing.head);
-    if (passed && passed.status !== RUN_ENDED) return CHECK_ENDING;
+    if (passed && passed.status !== RUN_ENDED) return { step: CHECK_ENDING };
     const joined = new Set(members.map(({ head }) => head));
     const requested = requests.filter(({ head }) => joined.has(head));
     return mergePassed({ github, landing, members: requested, openedAt, now, log });
   }
   // A run also fails when `main` conflicts, so the failure is read only once GitHub ruled that out.
-  if (landing.mergeState === NOT_COMPUTED) return "verifying";
+  if (landing.mergeState === NOT_COMPUTED) return { step: "verifying" };
   const run = await github.newestCheck(landing.head);
   const checks = await github.requiredChecks(landing.number);
   let verdict = landingVerdict({ run, checks, openedAt, now: now() });
   if (verdict.state === "stopped") {
-    if (await github.rerun(run.id)) return "reran";
+    if (await github.rerun(run.id)) return { step: "reran" };
     verdict = verdict.refused;
   }
   const waits = verdict.state === "verifying";
@@ -115,20 +116,20 @@ async function advance({ github, landing, requests, readMainRed, now, log }) {
     // The step that opened it was cut off before it started the check, however long ago.
     try {
       await github.startCheck({ branch: landing.branch, head: landing.head, main });
-      return "check_started";
+      return { step: "check_started" };
     } catch (error) {
       if (waits) throw error;
     }
   }
-  if (waits) return "verifying";
+  if (waits) return { step: "verifying" };
   if (mainMayBeRed(readMainRed())) {
     // The end may be `main`'s own, so it says nothing about these heads.
     await github.close(landing);
-    return "main_red";
+    return { step: "main_red" };
   }
   const { reason, values } = verdict;
   await splitEnded({ github, landing, members, openedAt, reason, values, now: now() });
-  return "split";
+  return { step: "split" };
 }
 
 /** Joins `head`; the outcome is `UNANSWERED` when Git could not say whether it conflicts. */
@@ -217,7 +218,10 @@ async function openLanding({ requests, log, ...rest }) {
   return step === UNANSWERED ? openLanding({ requests: others, log, ...rest }) : step;
 }
 
-/** Takes the one step that `queue`, as just read, needs. Returns the step's name and the landing's number. */
+/**
+ * Takes the one step that `queue`, as just read, needs. Returns the step's name, the landing's number,
+ * and the `commit` of `main` that a merge made.
+ */
 export async function landingStep({
   github,
   queue,
@@ -234,8 +238,8 @@ export async function landingStep({
   const [landing, ...later] = landings;
   for (const duplicate of later) await github.close(duplicate);
   if (landing) {
-    const step = await advance({ github, landing, requests, readMainRed, now, log });
-    return { step, landing: landing.number };
+    const taken = await advance({ github, landing, requests, readMainRed, now, log });
+    return { ...taken, landing: landing.number };
   }
   if (requests.length === 0) return { step: asked.length === 0 ? "empty" : "awaits_pass" };
   // A fix for a red `main` merges on its own pass; nothing else can pass until then.
