@@ -158,7 +158,7 @@ describe("a reply to several agents", () => {
     expect(new HeldReplies(saved, CARD).read()).toEqual([]);
   });
 
-  it("is let go of once when it is history before all of them have it, and still offered", async () => {
+  it("is history for as long as what is read starts after it, and still offered", async () => {
     const outbox = new ReplyOutbox(storedDrafts(), CARD, clock);
     outbox.connect({
       send: (_text, _images, _numbering, handing) => {
@@ -176,9 +176,10 @@ describe("a reply to several agents", () => {
         { window: { ...windowOf([said("itm_9", "later", 20_000)]), hasEarlier: true } },
       ]);
     expect(passed()).toHaveLength(1);
-    outbox.pass(passed());
-    expect(passed()).toEqual([]);
     expect(stages(outbox)).toEqual([["@all ship it", "partly"]]);
+    // It goes on its way again, and its row shows with it.
+    outbox.retry("sending_@all ship it");
+    expect(passed()).toEqual([]);
   });
 
   it("goes to each with its image, and its row to the copy that shows it", async () => {
