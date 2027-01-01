@@ -57,10 +57,8 @@ export function readAdvisories(ask = askAdvisories) {
   let last;
   for (let tries = 0; tries < ADVISORY_TRIES; tries += 1) {
     last = ask();
-    const lines = last.stderr?.split("\n").filter((line) => line.startsWith("{")) ?? [];
-    const entries = lines.map((line) => JSON.parse(line));
-    const summary = entries.find(({ type }) => type === "summary");
-    if (!summary) continue;
+    const entries = readEntries(last.stderr ?? "");
+    if (!entries.some(({ type }) => type === "summary")) continue;
     if (last.status === 0) return [];
     const errors = entries.filter(
       ({ type, fields }) => type === "diagnostic" && fields.severity === "error",
@@ -68,6 +66,16 @@ export function readAdvisories(ask = askAdvisories) {
     if (errors.length > 0) return errors.map(({ fields }) => describeAdvisory(fields));
   }
   throw failure("ade_advisories_unread", last.error?.message ?? last.stderr?.trim());
+}
+
+/** The entries of an answer, or none when it broke off inside a line. */
+function readEntries(answer) {
+  const lines = answer.split("\n").filter((line) => line.startsWith("{"));
+  try {
+    return lines.map((line) => JSON.parse(line));
+  } catch {
+    return [];
+  }
 }
 
 function describeAdvisory({ advisory, code, labels, message }) {

@@ -87,6 +87,8 @@ describe("the answer of cargo deny about advisories", () => {
     expect(() => readAdvisories(() => notStarted)).toThrow(
       /^ade_advisories_unread: .*\nspawnSync/u,
     );
+    const brokenOff = { status: 1, stderr: found.stderr.slice(0, 40) };
+    expect(() => readAdvisories(() => brokenOff)).toThrow(/^ade_advisories_unread: /u);
     // Exit code 0 without a summary is no answer either.
     expect(() => readAdvisories(() => ({ status: 0, stderr: "" }))).toThrow("unread");
   });
