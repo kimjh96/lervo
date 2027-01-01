@@ -11,7 +11,9 @@ import {
   PROOF_RECORD_DIRECTORY,
   readProofRecords,
 } from "./ci-proof-record.mjs";
+import { commitHere } from "./ci-proof-git.mjs";
 import { TIMES } from "./ci-proof-verdict.mjs";
+import { CI_TEST_LEDGER_DIRECTORY } from "./ci-test-ledger-artifacts.mjs";
 import { readCiTestLedgerFiles } from "./ci-test-ledger-read.mjs";
 
 /** Jobs of one sweep. Two run at a time beside the checks that people wait for. */
@@ -20,6 +22,9 @@ export const MAXIMUM_TREES = 16;
 export const MAXIMUM_ASKED = 2;
 /** Three runs of the slowest test file take about 15 minutes. */
 const LIMIT_MS = 20 * 60_000;
+/** As many as a shard of the checks has, so a test meets the load it failed under. */
+const WORKERS = "--maxWorkers=2";
+const CONFIGURATION = "--config=scripts/quality/ci-vitest.config.mjs";
 const RECORDER = "scripts/quality/lib/ci-proof-recorder.mjs";
 const RESULT = "try.json";
 
@@ -56,10 +61,8 @@ export function treesToTry(entries) {
 /** Puts the tree of a try in the checkout: the commit itself, or the merge CI made of its parents. */
 export function checkOutTree({ git, revision, tree, parents }) {
   const fetch = (commit) => git(["fetch", "--quiet", "--no-tags", "origin", commit]);
-  try {
-    git(["cat-file", "-e", `${revision}^{commit}`]);
-    git(["checkout", "--quiet", "--detach", revision]);
-  } catch {
+  if (commitHere(git, revision)) git(["checkout", "--quiet", "--detach", revision]);
+  else {
     const [base, head] = parents;
     for (const commit of [base, head]) fetch(commit);
     mergeExactly(head, base, git);
@@ -83,13 +86,12 @@ export async function runTries({ root, directory, tree, files, run = spawnSync }
   // A job that ends before the last line says that it was cut off.
   await refuseTry(directory, tree, TRY_FAILED.cutOff);
   const present = files.filter((file) => existsSync(resolve(root, file)));
-  const configuration = "--config=scripts/quality/ci-vitest.config.mjs";
   for (let time = 1; time <= TIMES && present.length > 0; time += 1)
-    run("pnpm", ["exec", "vitest", "run", "--maxWorkers=2", configuration, ...present], {
+    run("pnpm", ["exec", "vitest", "run", WORKERS, CONFIGURATION, ...present], {
       cwd: root,
       env: {
         ...process.env,
-        LERVO_CI_TEST_LEDGER_DIRECTORY: resolve(directory, String(time)),
+        [CI_TEST_LEDGER_DIRECTORY]: resolve(directory, String(time)),
         [PROOF_RECORDING_SWITCH]: "on",
       },
       stdio: "inherit",

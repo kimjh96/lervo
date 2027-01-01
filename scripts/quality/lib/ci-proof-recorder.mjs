@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll } from "vitest";
 
 import { PROOF_SPOOL_DIRECTORY } from "./ci-proof-record.mjs";
+import { CI_TEST_LEDGER_DIRECTORY } from "./ci-test-ledger-artifacts.mjs";
 
 /**
  * Vitest setup file that records which functions one test file ran in its own process (ADR-1183,
@@ -18,7 +19,7 @@ import { PROOF_SPOOL_DIRECTORY } from "./ci-proof-record.mjs";
  * miss what the first one ran, so that file gets no record.
  */
 const STARTED = Symbol.for("lervo.ciProofRecorder");
-const directory = process.env.LERVO_CI_TEST_LEDGER_DIRECTORY;
+const directory = process.env[CI_TEST_LEDGER_DIRECTORY];
 
 const unrecorded = (code, error) =>
   process.stdout.write(`${code}: this test file has no function record (${error})\n`);

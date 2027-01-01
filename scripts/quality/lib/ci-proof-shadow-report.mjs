@@ -3,6 +3,10 @@ import { VERDICT, countFailures } from "./ci-proof-verdict.mjs";
 
 /** What the step is done by; the roadmap has the conditions. */
 const GOAL = { days: 7, repaired: 100 };
+/** How many comparisons of whole runs a report lists; the state keeps them all. */
+const LISTED_WHOLE_RUNS = 4;
+/** Where a person settles what the runs leave undecided, from the repository root. */
+export const SETTLEMENTS = "scripts/quality/ci-proof-settlements.json";
 const DAY_MS = 86_400_000;
 
 const listed = (counts) =>
@@ -60,7 +64,7 @@ export function shadowReport({ state, countFrom, repository, now, notes }) {
           "",
           "### To settle",
           "",
-          "Each passed at least once where it had failed. Settle it in `scripts/quality/ci-proof-settlements.json` from the failure and its repair. Its marks are in `state.json`; do not read them before.",
+          `Each passed at least once where it had failed. Settle it in \`${SETTLEMENTS}\` from the failure and its repair. Its marks are in \`state.json\`; do not read them before.`,
           "",
           ...undecided.map((entry) => failureLine(entry, repository)),
         ]),
@@ -71,7 +75,7 @@ export function shadowReport({ state, countFrom, repository, now, notes }) {
     "",
     ...(state.wholeRuns.length === 0
       ? ["- No two recorded whole runs yet."]
-      : state.wholeRuns.slice(-4).map(wholeRunLine)),
+      : state.wholeRuns.slice(-LISTED_WHOLE_RUNS).map(wholeRunLine)),
     "",
   ].join("\n");
   return { summary, markdown };

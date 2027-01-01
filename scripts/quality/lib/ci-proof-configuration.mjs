@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 
 import { PROOF_RECORDING_SWITCH } from "./ci-proof-record.mjs";
 import CiProofReporter from "./ci-proof-reporter.mjs";
+import { CI_TEST_LEDGER_DIRECTORY } from "./ci-test-ledger-artifacts.mjs";
 
 /**
  * `test`, the Vitest configuration of a shard, with the function recorder added when this run
@@ -11,7 +12,7 @@ import CiProofReporter from "./ci-proof-reporter.mjs";
  * hook runs after theirs. Test selection, order, and verdicts stay as they are.
  */
 export function withProofRecorder(test, environment = process.env) {
-  const directory = environment.LERVO_CI_TEST_LEDGER_DIRECTORY;
+  const directory = environment[CI_TEST_LEDGER_DIRECTORY];
   const recording =
     environment[PROOF_RECORDING_SWITCH] === "on" &&
     environment.LERVO_CI_TEST_LEDGER !== "off" &&

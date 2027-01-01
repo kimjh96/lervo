@@ -9,12 +9,13 @@ import { environmentChange, falseMarks } from "./ci-proof-marks.mjs";
 import { workspaceEntries } from "./ci-proof-modules.mjs";
 import { readProofRecords } from "./ci-proof-record.mjs";
 import { createRunLedgers, listEndedRuns, summarizeLedgers } from "./ci-proof-run-ledgers.mjs";
-import { shadowReport } from "./ci-proof-shadow-report.mjs";
+import { SETTLEMENTS, shadowReport } from "./ci-proof-shadow-report.mjs";
 import { readLocalState, readShadowState, writeShadowState } from "./ci-proof-shadow-state.mjs";
 import { WINDOW_MS, findFailures, judgeFailures } from "./ci-proof-shadow-sweep.mjs";
 import { compareTrees } from "./ci-proof-trees.mjs";
 import { readProofs, readTries } from "./ci-proof-tries.mjs";
 import { readVitestAliases } from "./ci-proof-vite.mjs";
+import { ciTestLedgerArtifactShard } from "./ci-test-ledger-artifacts.mjs";
 import { readCiTestLedgers } from "./ci-test-ledger-runs.mjs";
 import {
   ciTestNamedArtifactsPath,
@@ -27,7 +28,7 @@ import {
 const REQUESTS_LEFT = 400;
 /** What the test job publishes of each shard that recorded functions. */
 const FUNCTIONS_ARTIFACT = "lervo-ci-test-functions-";
-const SETTLEMENTS = new URL("../ci-proof-settlements.json", import.meta.url);
+const REPOSITORY = new URL("../../../", import.meta.url);
 
 const request = readCiTestHistoryApi;
 
@@ -75,7 +76,7 @@ async function readWholeRun({ repository, runId, directory }) {
   const names = artifacts
     .map(({ name }) => name)
     .filter(
-      (name) => name.startsWith(FUNCTIONS_ARTIFACT) || name.startsWith("lervo-ci-test-ledger-"),
+      (name) => name.startsWith(FUNCTIONS_ARTIFACT) || ciTestLedgerArtifactShard(name) !== null,
     );
   await downloadCiTestHistoryArtifacts({ repository, runId, names, directory });
   const ledgers = await readCiTestLedgers(directory);
@@ -110,7 +111,9 @@ async function countWholeRuns({ root, repository, work, entries, counted }) {
 export async function runMark({ root, repository, work, found, tries, output, now }) {
   const state = await readLocalState(found);
   const { notes = [], ...kept } = state;
-  const { countFrom, settled } = JSON.parse(await readFile(SETTLEMENTS, "utf8"));
+  const { countFrom, settled } = JSON.parse(
+    await readFile(new URL(SETTLEMENTS, REPOSITORY), "utf8"),
+  );
   const entries = workspaceEntries(await readVitestAliases(root), root);
   const git = proofGit({ git: gitIn(root) });
   for (const entry of kept.failures)

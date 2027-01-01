@@ -4,6 +4,8 @@ import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
+const VITEST_CONFIGURATION = "vitest.config.ts";
+
 const vitestRequire = createRequire(createRequire(import.meta.url).resolve("vitest/node"));
 const viteRequire = createRequire(vitestRequire.resolve("vite"));
 
@@ -14,7 +16,7 @@ export async function readVitestAliases(root) {
   const { loadConfigFromFile } = await import(pathToFileURL(vitestRequire.resolve("vite")).href);
   const { config } = await loadConfigFromFile(
     { command: "serve", mode: "test" },
-    resolve(root, "vitest.config.ts"),
+    resolve(root, VITEST_CONFIGURATION),
   );
   return config.resolve.alias;
 }

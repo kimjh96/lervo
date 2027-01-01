@@ -10,11 +10,13 @@ const workflow = resolve(import.meta.dirname, "../../../.github/workflows/test-p
 
 const ownRun = (id) => ({ id, head_repository: { full_name: "o/r" } });
 const shard = (status) => ({ name: "Tests (shard 1/6)", status });
-const recording = ({ whole = true, runs = [], jobs = {}, fails }) =>
+const WHOLE = { coverage: "full", testSelection: "full" };
+const recording = ({ ref = "refs/heads/main", plan = WHOLE, runs = [], jobs = {}, fails }) =>
   readProofRecording({
     repository: "o/r",
     runId: "7",
-    whole,
+    ref,
+    plan,
     api: async (path) => {
       if (fails) throw new Error("HTTP 502");
       const id = /runs\/(\d+)\/jobs/u.exec(path)?.[1];
@@ -25,8 +27,14 @@ const recording = ({ whole = true, runs = [], jobs = {}, fails }) =>
 describe("which run records functions (ADR-1183, step 3)", () => {
   it("is a run of every test on main, and no other", async () => {
     expect(await recording({})).toEqual({ records: true });
-    const unasked = () => expect.unreachable();
-    expect(await readProofRecording({ api: unasked, whole: false })).toEqual({ records: false });
+    // A run that GitHub is asked about would answer with the code of an unread list.
+    for (const other of [
+      { ref: "refs/heads/landing/1" },
+      { ref: "refs/pull/7/merge" },
+      { plan: { ...WHOLE, testSelection: "affected" } },
+      { plan: { ...WHOLE, coverage: "targeted" } },
+    ])
+      expect(await recording({ ...other, fails: true })).toEqual({ records: false });
   });
 
   it("stops while an earlier run of main still tests, and says so", async () => {

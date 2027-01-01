@@ -138,7 +138,7 @@ export function createFailureFinder({ runs, ledgers, git }) {
                 (head) => git.fetched(head) && git.isAncestor(head, run.head_sha),
               ))),
       );
-      const found = await passIn(later, entry.file, entry.tree);
+      const found = await passIn(later.toReversed(), entry.file, entry.tree);
       return found === null ? null : { run: found.run.id, head: found.run.head_sha };
     },
   };

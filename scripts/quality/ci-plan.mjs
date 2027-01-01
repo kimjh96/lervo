@@ -5,7 +5,6 @@ import { githubApi, retryTransient } from "./lib/ci-github-rest.mjs";
 import { readLandedPush } from "./lib/ci-landed-push.mjs";
 import { checksLanding, landingAsPullRequest } from "./lib/ci-landing-check.mjs";
 import { checksMain, MAIN_CHECK_PLANS_AS } from "./lib/ci-main-check.mjs";
-import { MAIN_REF } from "./lib/ci-main-moved.mjs";
 import { readMainPassedPush } from "./lib/ci-main-passed-push.mjs";
 import { readPassedBase } from "./lib/ci-passed-base.mjs";
 import { readProofRecording } from "./lib/ci-proof-recording.mjs";
@@ -83,12 +82,12 @@ const plan = createCiVerificationPlan({
   mainPassedPush,
   landedPush,
 });
-// ADR-1183, step 3: a run of every test on `main` also records the functions that each file ran.
 const recording = await readProofRecording({
   api: retryTransient(githubApi()),
   repository: process.env.GITHUB_REPOSITORY,
   runId: process.env.GITHUB_RUN_ID,
-  whole: ref === MAIN_REF && plan.coverage === "full" && plan.testSelection === "full",
+  ref,
+  plan,
 });
 if (recording.code)
   process.stdout.write(

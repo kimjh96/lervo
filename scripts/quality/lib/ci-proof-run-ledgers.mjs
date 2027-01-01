@@ -5,13 +5,12 @@ import { resolve } from "node:path";
 
 import { PAGE_SIZE, allPages } from "./ci-github-rest.mjs";
 import { CODE_QUALITY_WORKFLOW } from "./ci-main-moved-head-runs.mjs";
+import { ciTestLedgerArtifactShard } from "./ci-test-ledger-artifacts.mjs";
 import {
   ciTestRunArtifactsPath,
   downloadCiTestHistoryArtifacts,
 } from "./ci-test-shadow-history-github.mjs";
 import { readCiTestLedgers } from "./ci-test-ledger-runs.mjs";
-
-const LEDGER_ARTIFACT = /^lervo-ci-test-ledger-\d+$/u;
 
 /** The tools a run tested with: any difference ends a proof. */
 export const runtimeOf = ({ toolchain }) =>
@@ -46,7 +45,7 @@ export function createRunLedgers({
   async function read(runId) {
     const { artifacts } = await request(ciTestRunArtifactsPath({ repository, runId }));
     const names = artifacts
-      .filter(({ name, expired }) => LEDGER_ARTIFACT.test(name) && !expired)
+      .filter(({ name, expired }) => ciTestLedgerArtifactShard(name) !== null && !expired)
       .map(({ name }) => name);
     if (names.length === 0) return null;
     const target = resolve(directory, String(runId));
