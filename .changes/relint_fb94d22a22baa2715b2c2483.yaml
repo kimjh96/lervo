@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_fb94d22a22baa2715b2c2483"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Owner rules that a file read had no room for now arrive with the next tool answers, so work done by a script is not committed without them."
