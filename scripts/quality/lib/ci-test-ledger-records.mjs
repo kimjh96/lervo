@@ -20,6 +20,15 @@ const isComplete = (record) =>
 export const isSetup = (record) =>
   record.role === CI_TEST_SETUP_ROLE && record.end === CI_TEST_SETUP_END;
 
+/** The name of a thread whose record never got its end marker, among what nobody saw. */
+const UNFINISHED_THREAD = "thread (incomplete record)";
+
+/**
+ * Whether the record is of a thread that was ended from outside, and so lost what it read last. Node
+ * ends the thread of its module hooks that way, which reads every module the process loads.
+ */
+const isUnfinishedThread = (record) => (record.threadId ?? 0) !== 0 && !isComplete(record);
+
 const tailMatches = (parent, child) =>
   child.length > 0 &&
   child.length <= parent.length &&
@@ -83,10 +92,14 @@ function createAccumulator() {
   };
 }
 
+const addUnobserved = ({ unobserved }, name, count) =>
+  unobserved.set(name, (unobserved.get(name) ?? 0) + count);
+
 function absorb(accumulator, record) {
   accumulator.records += 1;
   accumulator.endedAt = Math.max(accumulator.endedAt, record.spooledAt ?? Infinity);
   if (isComplete(record)) accumulator.completeRecords += 1;
+  if (isUnfinishedThread(record)) addUnobserved(accumulator, UNFINISHED_THREAD, 1);
   if (record.role !== "process" && isComplete(record)) accumulator.completeRoot = true;
   if (record.truncated) accumulator.truncated = true;
   for (const path of record.reads ?? []) accumulator.read.add(path);
@@ -148,8 +161,7 @@ function collectFile(file, index, boundRecords) {
         queue.push(...matched);
       } else if (matched.length > 0) {
         // Its record never got the end marker: the child was killed or is still running.
-        const name = `${child.command} (incomplete record)`;
-        accumulator.unobserved.set(name, (accumulator.unobserved.get(name) ?? 0) + count);
+        addUnobserved(accumulator, `${child.command} (incomplete record)`, count);
         queue.push(...matched);
       } else if (child.command === "git") {
         // A working directory the recorder could not read may be the repository.
@@ -158,7 +170,7 @@ function collectFile(file, index, boundRecords) {
         else accumulator.counts.gitInRepository += count;
       } else {
         const name = child.inherited ? child.command : `${child.command} (no recorder)`;
-        accumulator.unobserved.set(name, (accumulator.unobserved.get(name) ?? 0) + count);
+        addUnobserved(accumulator, name, count);
       }
     }
   }
@@ -167,7 +179,7 @@ function collectFile(file, index, boundRecords) {
 
 /**
  * `ofFile(file)`: what its worker and every observed descendant did. `sees(record, child)`: whether
- * a child that `record` started left a whole record of its own.
+ * a child that `record` started left a whole record of its own, its threads included.
  */
 export function collectProcessRecords(records) {
   const index = indexRecords(records);
@@ -179,8 +191,10 @@ export function collectProcessRecords(records) {
   }
   return {
     ofFile: (file) => collectFile(file, index, boundRecords),
-    sees: (record, child) =>
-      child.inherited === true &&
-      childRecords(index, record, child, record.file).some((match) => isComplete(match)),
+    sees(record, child) {
+      if (child.inherited !== true) return false;
+      const matched = childRecords(index, record, child, record.file);
+      return matched.some(isComplete) && !matched.some(isUnfinishedThread);
+    },
   };
 }

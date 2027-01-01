@@ -34,7 +34,7 @@ export const PROOF_ENDED_BY = Object.freeze([
 
 /** A change to what runs or records the tests ends every proof (ADR-1183, decision 4). */
 const SETUP =
-  /^(?:\.github\/workflows\/code-quality\.yml|vitest\.config\.ts|(?:.*\/)?tsconfig[^/]*\.json|scripts\/quality\/(?:ci-vitest\.config\.mjs|lib\/(?:test-|ci-test-(?!shadow-)|ci-proof-(?:configuration|record|recorder|reporter)\.)[^/]*))$/u;
+  /^(?:\.github\/workflows\/code-quality\.yml|vitest\.config\.ts|(?:.*\/)?tsconfig[^/]*\.json|scripts\/quality\/(?:ci-vitest\.config\.mjs|lib\/(?:test-|ci-test-(?!shadow-)|ci-proof-(?:configuration|own-directory|record|recorder|reporter)\.)[^/]*))$/u;
 /** Reasons of the ledger that hide an input; the others only say that it lies outside the tree. */
 const UNSEEN = new Set([
   CI_TEST_UNCACHEABLE.unobservedChild,
@@ -100,11 +100,6 @@ function setupCause(setup, context) {
   usedCauses({ ...setup, modules: null }, context, new Set(), (reason, detail) => {
     if (!causes.has(reason)) causes.set(reason, detail);
   });
-  // The setup belongs to no part of the repository, so what it hid can be any file of it.
-  const unseen = setup.uncacheableReasons.find((reason) => UNSEEN.has(reason));
-  const [any] = context.trees.changed;
-  if (unseen !== undefined && any !== undefined && causes.size === 0)
-    causes.set("unseen_input", `${unseen}: ${any}`);
   const [cause] = causes;
   return cause === undefined ? null : { reason: "setup_changed", detail: cause.join(" ") };
 }
@@ -188,11 +183,9 @@ function usedCauses(used, { trees, outputs, comparison }, touched, end) {
     )
       end("manifest_changed", manifest);
   }
-  for (const unseen of used.uncacheableReasons.filter((reason) => UNSEEN.has(reason))) {
-    // Git shows every change of the repository; what else is hidden is near what the test used.
-    const near = trees.changed.find(
-      (path) => unseen === CI_TEST_UNCACHEABLE.gitInRepository || touched.has(partOf(path)),
-    );
-    if (near !== undefined) end("unseen_input", `${unseen}: ${near}`);
-  }
+  // What nobody saw can be any file: a bundler that a test starts reads packages that the test itself
+  // never touches (ADR-1227).
+  const unseen = used.uncacheableReasons.find((reason) => UNSEEN.has(reason));
+  const [any] = trees.changed;
+  if (unseen !== undefined && any !== undefined) end("unseen_input", `${unseen}: ${any}`);
 }

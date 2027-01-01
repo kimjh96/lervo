@@ -16,7 +16,7 @@ This page specifies step 3 of [ADR-1183](../decisions/operations/services/merge-
 | `ci_proof_recording_stopped` | An earlier run of `main` still tests. Recording slows the tests, and the runs would fall further behind.                     |
 | `ci_proof_recording_unread`  | GitHub did not say within ten seconds whether one does. This run records nothing. The plan goes on, and so does every check. |
 
-**How.** A Vitest setup file, `scripts/quality/lib/ci-proof-recorder.mjs`, asks V8 which functions ran, in the process of each test file. It comes before every other setup file, so its last hook runs after theirs. It needs the test input ledger beside it (ADR-0565), which names everything else the file used. A test file without a record is unknown, never unchanged:
+**How.** A Vitest setup file, `scripts/quality/lib/ci-proof-recorder.mjs`, asks V8 which functions ran, in the process of each test file. It comes before every other setup file, so its last hook runs after theirs. It needs the test input ledger beside it (ADR-0565), which names everything else the file used. Each test file of a recorded run also gets a temporary directory of its own (`scripts/quality/lib/ci-proof-own-directory.mjs`). A folder that `copyPrepared` otherwise makes once for many files is then made by each, and each record names the code that made it. A test file without a record is unknown, never unchanged:
 
 | Code in the log               | Meaning                                                                        |
 | ----------------------------- | ------------------------------------------------------------------------------ |
@@ -45,21 +45,21 @@ The ledger gains two fields for each file. `failures` holds, for at most 32 fail
 
 `scripts/quality/lib/ci-proof-comparison.mjs` compares a passed file's record with another tree. Each difference has a reason; no reason means that the proof holds.
 
-| Reason                                             | The other tree                                                                                                                         |
-| -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `setup_changed`                                    | Changes the workflow, the test setup, a `tsconfig`, the recorder, or something that Vitest's global setup used. This ends every proof. |
-| `setup_unrecorded`                                 | Is compared with a run that did not record its global setup. This ends every proof.                                                    |
-| `environment_changed`                              | Ran with another Node, pnpm, Git, or system image                                                                                      |
-| `build_changed`                                    | Changes a script, compiler, or bundler that the `build` scripts of the workspace run. This ends every proof that used a built file.    |
-| `test_file_changed`                                | Changes the test file                                                                                                                  |
-| `function_changed`, `load_changed`                 | Changes the text of a function that ran, or of code that a loaded module runs on load                                                  |
-| `function_unknown`                                 | Changes a module in which V8 named a function that its source does not show                                                            |
-| `export_changed`, `import_gone`                    | Changes where an imported name comes from, or no longer has the module                                                                 |
-| `new_module_runs`, `module_gone`                   | Loads a module that does something when it loads, or lacks one that was loaded                                                         |
-| `input_changed`, `listing_changed`, `tree_changed` | Changes a file that was read, a directory that was listed, or a tree that was copied                                                   |
-| `absent_path_appeared`                             | Has a path that the test looked for and did not find                                                                                   |
-| `dependency_changed`, `manifest_changed`           | Has another version of a package the test used, or a manifest that resolves its modules differently                                    |
-| `unseen_input`                                     | Changes a package that the test used, and the ledger says that an input stayed unseen. For Git, any change counts.                     |
+| Reason                                             | The other tree                                                                                                                                                                         |
+| -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `setup_changed`                                    | Changes the workflow, the test setup, a `tsconfig`, the recorder, or something that Vitest's global setup used. This ends every proof.                                                 |
+| `setup_unrecorded`                                 | Is compared with a run that did not record its global setup. This ends every proof.                                                                                                    |
+| `environment_changed`                              | Ran with another Node, pnpm, Git, or system image                                                                                                                                      |
+| `build_changed`                                    | Changes a script, compiler, or bundler that the `build` scripts of the workspace run. This ends every proof that used a built file.                                                    |
+| `test_file_changed`                                | Changes the test file                                                                                                                                                                  |
+| `function_changed`, `load_changed`                 | Changes the text of a function that ran, or of code that a loaded module runs on load                                                                                                  |
+| `function_unknown`                                 | Changes a module in which V8 named a function that its source does not show                                                                                                            |
+| `export_changed`, `import_gone`                    | Changes where an imported name comes from, or no longer has the module                                                                                                                 |
+| `new_module_runs`, `module_gone`                   | Loads a module that does something when it loads, or lacks one that was loaded                                                                                                         |
+| `input_changed`, `listing_changed`, `tree_changed` | Changes a file that was read, a directory that was listed, or a tree that was copied                                                                                                   |
+| `absent_path_appeared`                             | Has a path that the test looked for and did not find                                                                                                                                   |
+| `dependency_changed`, `manifest_changed`           | Has another version of a package the test used, or a manifest that resolves its modules differently                                                                                    |
+| `unseen_input`                                     | Changes anything, and the ledger says that an input stayed unseen ([ADR-1227](../decisions/operations/services/test-reuse/1227-end-a-proof-when-what-made-its-input-was-not-seen.md)). |
 
 Functions are told apart in the text that esbuild hands Vitest, without types and comments. A function without a name belongs to the named one around it.
 
@@ -117,4 +117,4 @@ A Git or GitHub failure that is none of these ends the sweep as failed. So does 
 - When two modules passed on whole both export a name, the comparison does not see which one wins.
 - The import names of the workspace are read from today's Vitest configuration, not from that of the older tree.
 - A program that Vitest started before its global setup, such as esbuild's service, is not seen when the setup uses it.
-- A child process is seen only where the ledger's recorder reaches it, and its functions are not recorded. What it read counts by its bytes.
+- A child process is seen only where the ledger's recorder reaches it, and its functions are not recorded. What it read counts by its bytes. A thread that was ended from outside counts as unseen.

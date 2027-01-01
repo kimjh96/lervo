@@ -228,7 +228,10 @@ it(
 /** What each run adds to the setup files, by whether it records functions: first, and last. */
 const added = {
   off: { first: [], last: ["ci-test-input-binding.mjs"] },
-  on: { first: ["ci-proof-recorder.mjs"], last: ["ci-test-input-binding.mjs"] },
+  on: {
+    first: ["ci-proof-recorder.mjs"],
+    last: ["ci-test-input-binding.mjs", "ci-proof-own-directory.mjs"],
+  },
 };
 
 // The configuration reads its switches when it loads, so each run's is loaded anew. Only whole runs

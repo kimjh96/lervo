@@ -666,3 +666,44 @@ it("treats a matched child without an end marker as unobserved", () => {
   expect(file.processes).toEqual({ records: 3, complete: 1 });
   expect(file.uncacheableReasons).toEqual(["unobserved_child"]);
 });
+
+it("treats a thread that was ended before its record was whole as unobserved (ADR-1227)", () => {
+  const child = {
+    command: "node",
+    args: ["<toolchain>", "--import", "hooks.mjs", "child.mjs"],
+    cwd: ".",
+    pid: 51,
+    inherited: true,
+    synchronous: false,
+    failed: false,
+  };
+  const process = (file, overrides) => ({ ...worker(file, overrides), role: "process" });
+  const ofChild = (file, thread) => [
+    worker(file, { pid: 50, children: [child] }),
+    process(file, { pid: 51, ppid: 50, inputs: ["child.mjs"] }),
+    process(file, { pid: 51, ppid: 50, threadId: 1, inputs: ["early.ts"], ...thread }),
+  ];
+  const fileOf = (records) => ledgerOf(records, { tracked: ["child.mjs", "early.ts"] }).files[0];
+
+  const ended = fileOf(ofChild("hooks.test.ts", { end: null }));
+  expect(ended.children).toMatchObject({
+    observed: 1,
+    unobserved: { "thread (incomplete record)": 1 },
+  });
+  expect(ended.uncacheableReasons).toEqual(["unobserved_child"]);
+  // What it wrote last is not known either.
+  const writers = (thread) => ledgerOf(ofChild("hooks.test.ts", thread)).summary.unseenWriters;
+  expect(writers({ end: null })).toHaveLength(1);
+  expect(writers({ end: "exit" })).toEqual([]);
+
+  const whole = fileOf(ofChild("hooks.test.ts", { end: "exit" }));
+  expect(whole.children.unobserved).toEqual({});
+  expect(whole.uncacheableReasons).toEqual([]);
+
+  // The test's own process can start and end a thread as well.
+  const own = fileOf([
+    worker("thread.test.ts", { pid: 60, end: "file" }),
+    process("thread.test.ts", { pid: 60, threadId: 1, end: null }),
+  ]);
+  expect(own.uncacheableReasons).toEqual(["unobserved_child"]);
+});

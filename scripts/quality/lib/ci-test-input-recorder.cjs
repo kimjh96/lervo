@@ -52,7 +52,8 @@ const {
  * behavior or `process.listenerCount`. Instead the record is spooled again at most once a second
  * while observations arrive, so it survives a hard kill, and the `exit` event marks it complete
  * through a Proxy of `process.emit`. A record without that mark, or for a worker without the mark
- * its file's last hook writes, is incomplete, and the ledger never treats it as a full closure.
+ * its file's last hook writes, is incomplete, and the ledger never treats it as a full closure. A
+ * thread spools once at its start, because Node ends the thread of its module hooks without a word.
  */
 const RECORDER_KEY = Symbol.for("lervo.ciTestInputRecorder");
 const environment = process.env;
@@ -74,6 +75,11 @@ const startup = {
 };
 const { writeFileSync, renameSync, mkdirSync, realpathSync, statSync, readdirSync } = fs;
 const flushIntervalNanoseconds = 1_000_000_000n;
+
+/** Operations that change the path they name. */
+const writing = new SafeSet(["write", "write-prefix", "open"]);
+const now = () => apply(wallClock, NativeDate, []);
+const cwd = () => apply(processCwd, processObject, []);
 
 const realpath = (path) => {
   try {
@@ -163,14 +169,11 @@ function start() {
     startedAt: startup.startedAt,
   });
   record.file = startup.file;
-  const now = () => apply(wallClock, NativeDate, []);
-  const cwd = () => apply(processCwd, processObject, []);
   const vitestWorker = () => ownData(global, "__vitest_worker__");
 
   /** Set once the global setup ended: what Vitest's own process does next is no test's input. */
   let stopped = false;
   /** A path the recorder cannot place, or an observation that failed, leaves the closure open. */
-  const writing = new SafeSet(["write", "write-prefix", "open"]);
   const observePath = (operation, argument, extra) => {
     try {
       if (operation === "unobserved")
@@ -306,6 +309,8 @@ function start() {
       },
     }),
   });
+  // A thread that is ended within a second would otherwise leave nothing that says it ran.
+  if (threadId !== 0) flush(null);
   return {
     bind(file) {
       const path = absoluteInputPath(file, cwd());
