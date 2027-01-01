@@ -1,6 +1,7 @@
 // What the landing queue tells a requester (ADR-1047): each outcome's fixed code first, then what
 // happened and what to do next. Outcomes also carry the exit code of `landing.mjs`.
 import { MAIN_BRANCH } from "./ci-main-moved.mjs";
+import { CONFLICTING } from "./landing-merge-state.mjs";
 import { RUN_ATTEMPTS_LIMIT, SILENCE_LIMIT_HOURS } from "./landing-verdict.mjs";
 
 /** The exit codes of `landing.mjs`. */
@@ -152,22 +153,22 @@ export const LEFT_FOR_WORKFLOW_TEXT = "landing_workflow_text";
 /** Why a head left the queue, as its commit status says it. */
 const LEFT_QUEUE = {
   withdrawn: () => `${OUTCOMES.withdrawn.code}: ask again to land this head.`,
-  checksFailed: ({ number, runUrl }) =>
-    `landing_checks_failed: failed alone in #${number}. Fix it and ask again. ${runUrl}`,
-  jobTimedOut: ({ number, job }) =>
-    `landing_job_timed_out: "${job}" ran out of time in #${number}. Read the job, then ask again.`,
+  checksFailed: ({ runUrl }) =>
+    `landing_checks_failed: failed alone on ${MAIN_BRANCH}. Fix it and ask again. ${runUrl}`,
+  jobTimedOut: ({ runId, job }) =>
+    `landing_job_timed_out: "${job}" ran out of time in run ${runId}. Read the job, then ask again.`,
   requiredCheckFailed: ({ number, name }) =>
     `landing_required_check_failed: "${name}" failed alone in #${number}. Fix it and ask again.`,
-  checksStopped: ({ number, runUrl }) =>
-    `landing_checks_stopped: #${number} stopped ${RUN_ATTEMPTS_LIMIT} times without a verdict. Ask again. ${runUrl}`,
-  checksSilent: ({ number }) =>
-    `landing_checks_silent: no check of #${number} moved for ${SILENCE_LIMIT_HOURS} hours. Read its checks, then ask again.`,
+  checksStopped: ({ runUrl }) =>
+    `landing_checks_stopped: stopped ${RUN_ATTEMPTS_LIMIT} times without a verdict. Ask again. ${runUrl}`,
+  checksSilent: () =>
+    `landing_checks_silent: no check of its landing moved for ${SILENCE_LIMIT_HOURS} hours. Read the Landing runs, then ask again.`,
   headNotPassed: ({ reason, values }) =>
     `landing_head_not_passed: ${ENDED_WITHOUT_PASS[reason](values)} on this head. Read its checks, then ask again.`,
   mergeRefused: ({ number, status }) =>
     `landing_merge_refused: GitHub does not merge #${number}, which passed (HTTP ${status}). Read its Landing run.`,
-  mainUnverified: ({ number }) =>
-    `landing_main_unverified: #${number} failed, and no run says whether ${MAIN_BRANCH} was the cause. Ask again.`,
+  mainUnverified: ({ runId }) =>
+    `landing_main_unverified: run ${runId} failed, and no run says whether ${MAIN_BRANCH} was the cause. Ask again.`,
   joinRefused: ({ status }) =>
     `landing_join_refused: GitHub did not merge this head (HTTP ${status}). Check it and the scopes of \`gh\`, then ask again.`,
   workflowText: () =>
@@ -211,6 +212,20 @@ export const headWaitsLine = ({ number, cause }) =>
 /** The log line of a merge that GitHub refused although the checks of the landing allow it. */
 export const mergeRefusedLine = ({ landing, cause }) =>
   `landing_merge_refused: GitHub did not merge #${landing}. ${cause}`;
+
+const ownMergeCause = ({ refusal, mergeState }) => {
+  if (refusal) return refusal;
+  return mergeState === CONFLICTING
+    ? "GitHub calls it a conflict"
+    : `Its merge state is ${mergeState}`;
+};
+
+/**
+ * The log line of a verified head whose own pull request GitHub does not merge: what GitHub answered
+ * as its `refusal`, or the `mergeState` that kept the landing from asking.
+ */
+export const ownMergeRefusedLine = ({ number, ...why }) =>
+  `landing_own_merge_refused: #${number} passed, but GitHub does not merge it. ${ownMergeCause(why)}. The landing opens a pull request of its own.`;
 
 /** The log line of a look at the queue: its open `landing` and how many heads are `waiting`. */
 export const waitsLine = ({ landing, waiting }) =>

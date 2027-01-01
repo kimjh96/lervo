@@ -7,9 +7,8 @@ import { landingOutcome } from "./landing-notices.mjs";
 import { isLandingBranch, isWorkRecord, queueOf } from "./landing-queue.mjs";
 import { requeue } from "./landing-requeue.mjs";
 
-/** Whether `request` still carries what the failed `landing` gave it, and nothing later did. */
-function heldBack({ limit, awaitsMain, status }, { landing, url }) {
-  if (awaitsMain !== undefined) return awaitsMain === landing;
+/** Whether `request` still carries the limit that the failed landing gave it, and nothing later did. */
+function heldBack({ limit, status }, url) {
   return limit !== undefined && (!status.targetUrl || status.targetUrl === url);
 }
 
@@ -21,10 +20,10 @@ export async function rejoin({ github, landing, cause }) {
   const members = landingMembers(body);
   if (!isLandingBranch(head.ref) || !members || merged || state === "open")
     return landingOutcome("notFailed", { landing });
-  const failed = { landing, url: github.pullRequestUrl(landing) };
+  const url = github.pullRequestUrl(landing);
   const joined = new Set(members.map((member) => member.head));
   const { requests } = queueOf(await github.openPullRequests());
-  const freed = requests.filter((request) => joined.has(request.head) && heldBack(request, failed));
+  const freed = requests.filter((request) => joined.has(request.head) && heldBack(request, url));
   if (freed.length === 0) return landingOutcome("nothingHeldBack", { landing });
   // Written as the queue's own words, so a withdrawal made meanwhile still counts.
   for (const request of freed)
@@ -32,7 +31,7 @@ export async function rejoin({ github, landing, cause }) {
       github,
       head: request.head,
       request: { review: request.review },
-      link: failed.url,
+      link: url,
     });
   const outcome = landingOutcome("rejoined", { landing, cause, freed });
   await github.comment(landing, `${outcome.code}: ${outcome.text}`);

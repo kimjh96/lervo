@@ -18,6 +18,7 @@ const at = (hours) => new Date(start + hours * HOUR).toISOString();
 const secrets = (state, hours = 0) => ({ name: "GitGuardian", state, at: at(hours) });
 const quality = (state, hours = 0) => ({ name: REQUIRED_CHECK, state, at: at(hours) });
 const run = (conclusion, extra = {}) => ({
+  id: 1,
   status: "completed",
   conclusion,
   run_attempt: 1,
@@ -48,7 +49,7 @@ describe("when the checks of a landing have ended (ADR-1047)", () => {
       assert.deepEqual(verdict({ run, checks: [quality(failed)] }), {
         state: "ended",
         reason: "jobTimedOut",
-        values: { job: "ADE conversation", runUrl: "run/1" },
+        values: { job: "ADE conversation", runUrl: "run/1", runId: 1 },
       });
   });
 
@@ -71,7 +72,7 @@ describe("when the checks of a landing have ended (ADR-1047)", () => {
     assert.deepEqual(verdict({ run: run("failure"), checks: [quality(failed), secrets(passed)] }), {
       state: "ended",
       reason: "checksFailed",
-      values: { runUrl: "run/1" },
+      values: { runUrl: "run/1", runId: 1 },
     });
   });
 
