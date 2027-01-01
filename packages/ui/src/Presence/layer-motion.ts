@@ -5,6 +5,7 @@ import {
   fadesOf,
   LAYER,
   markLeaving,
+  reducedMotion,
   restartLeaving,
   turnAround,
 } from "../motion";
@@ -31,8 +32,9 @@ const turnRound = (fade: Animation) => {
  * content that comes back fades in from the opacity on screen, and every layer that leaves fades
  * out from the opacity on screen, all over the same time, so the place's opacities sum to one in
  * every frame. Once a leaving layer's fade ends, it is gone, and content that becomes whole starts
- * its dwell. Glass that came back runs its leaving backward, and leaves again forward. The layer
- * elements carry `data-layer` with their ids.
+ * its dwell. Under reduced motion a leaving layer is gone in the commit that starts its leaving.
+ * Glass that came back runs its leaving backward, and leaves again forward. The layer elements
+ * carry `data-layer` with their ids.
  */
 export function useLayerMotion(
   place: RefObject<HTMLElement | null>,
@@ -59,7 +61,10 @@ export function useLayerMotion(
       if (layer.leaving !== false && !marked) {
         markLeaving(child, layer.leaving);
         started.add(child);
-        afterFades(fadesOf(child), goneOf(layer.id));
+        // A leaving without a length is over in the commit that starts it. Its fades report their
+        // end a task later, and a frame between the two drew the place still open with nothing in it.
+        if (reducedMotion()) goneOf(layer.id)();
+        else afterFades(fadesOf(child), goneOf(layer.id));
       } else if (layer.leaving === false && !layer.returning && marked) fadeOnFromFrozen(child);
       else if (layer.returning && marked && !isGlass(child)) {
         const turn = turnAround(child);

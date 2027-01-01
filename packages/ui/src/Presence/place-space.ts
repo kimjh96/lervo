@@ -20,10 +20,16 @@ import {
  * with it (ADE motion, rule 4). New content that has no size yet, such as a wait before its words
  * show, leaves the place at the old size until it has one, instead of closing the place and
  * opening it again (rule 5; audit 9). A place that mounts with its content opens at once.
- * `structure` names the layers, `key+` for the shown one and `key-` for each leaving one. Returns
+ * `structure` names the layers, `key+` for the shown one and `key-` for each leaving one. `clips` is
+ * false for a floating surface, whose place opens under it. `seen` is false in a view that waits
+ * unseen: what changes there takes its space at once, so nothing opens under the view's fade. Returns
  * the callback ref for the place's element, which is a `div` or a `span`.
  */
-export function usePlaceSpace(structure: string, axis: SpaceAxis) {
+export function usePlaceSpace(
+  structure: string,
+  axis: SpaceAxis,
+  { clips, seen }: { clips: boolean; seen: boolean },
+) {
   const element = useRef<HTMLElement>(null);
   const previous = useRef<string | null>(null);
   const animation = useRef<Animation | null>(null);
@@ -50,7 +56,7 @@ export function usePlaceSpace(structure: string, axis: SpaceAxis) {
       animation.current = null;
     }
     const step = spaceStep(before, structure);
-    if (step === "none") return;
+    if (step === "none" || !seen) return;
     // Content that waits for its size keeps the hold while the old content finishes leaving.
     if (step === "settle" && awaiting.current !== null) return;
     awaiting.current?.();
@@ -124,8 +130,9 @@ export function usePlaceSpace(structure: string, axis: SpaceAxis) {
       // Content that grows or shrinks while its place opens takes the opening on to its new size.
       grows: step === "open",
       keeps,
+      clips,
     });
-  }, [structure, axis]);
+  }, [structure, axis, clips, seen]);
   return useCallback((node: HTMLElement | null) => {
     element.current = node;
   }, []);

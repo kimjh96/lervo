@@ -8,6 +8,7 @@ import { SpaceAround } from "./space-around";
 import styles from "./Presence.module.css";
 import { differs, initialPresence, want, type Wanted } from "../presence-layers";
 import { LayerPresence } from "../LayerPresence";
+import { useViewSeen } from "../ViewPresence";
 
 const shownOf = (children: ReactNode) =>
   children !== null && children !== undefined && children !== false;
@@ -63,6 +64,13 @@ export function Presence(props: {
    */
   arrival?: "fade" | "rise";
   /**
+   * Whether the place of a floating surface still takes space, as the question card does above the
+   * reply card: the space opens, closes, and resizes under the surface on its clock, and clips
+   * nothing, and the surface stands at its own size meanwhile. Away from a dock, where what lies
+   * under the surface stays, it takes none.
+   */
+  docked?: boolean;
+  /**
    * Whether the parent holds the place's space whether or not content shows, as the reply card
    * holds its button's: the place never opens or closes, so nothing beside it moves, and content
    * only fades in and out.
@@ -93,13 +101,15 @@ export function Presence(props: {
   const Element = props.as ?? "div";
   // A floating surface lies over what is around it, and a held place's space is its parent's, so
   // neither place opens or clips a space. Nor does one in a column whose space moves around it.
-  const floating = props.arrival === "rise";
+  const rises = props.arrival === "rise";
+  const floating = rises && props.docked !== true;
   const around = useContext(SpaceAround) && Element === "div";
   const space = usePlaceSpace(
     floating || around || props.held === true
       ? ""
       : state.layers.map((layer) => `${layer.key}${layer.leaving === false ? "+" : "-"}`).join(" "),
     Element === "span" ? "inline" : "block",
+    { clips: !rises, seen: useViewSeen() },
   );
   const place = useCallback(
     (node: HTMLElement | null) => {
@@ -116,6 +126,7 @@ export function Presence(props: {
       data-inline={Element === "span" ? "" : undefined}
       data-space-around={around ? "" : undefined}
       data-align={props.align}
+      data-docked={props.docked === true ? "" : undefined}
       data-justify={props.justify}
       data-fill={props.fill === true ? "" : undefined}
     >

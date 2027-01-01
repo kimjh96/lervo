@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_25b4d7e9acaf110da0aee7df"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "A question card now opens and closes its room at the end of a conversation together with the card, so the last lines no longer jump when a question comes, goes, or changes."

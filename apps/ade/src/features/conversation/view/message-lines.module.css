@@ -52,6 +52,12 @@
   overflow-wrap: anywhere;
 }
 
+/* The row's room above an agent's words, which they hold only as they close
+   (`--row-closing-room`, ConversationRow.module.css). */
+.said {
+  padding-block-start: var(--row-closing-room, 0);
+}
+
 /* The row's room above a notice that goes once it is over (`--row-room`,
    ConversationRow.module.css). */
 .ending {

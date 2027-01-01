@@ -97,3 +97,77 @@ describe("how far down the conversation's list lies (pli_a8ec26c3)", () => {
     expect(lies.of({ ...AT_END, ...list(2160.75, 2100.25) })).toBe(rest);
   });
 });
+
+/** The same view with its reader above the end. */
+const AWAY = { ...AT_END, live: false };
+
+/** What a commit laid over that reader. */
+const away = (rest: number, start: number) => ({
+  length: 9000.5,
+  rest,
+  first: { key: "first", start },
+  atEnd: false,
+});
+
+describe("a correction above a reader away from the end (pli_4b5288f7)", () => {
+  /** A reader at a whole pixel, over a list that lies `rest` down, whose row read starts at `start`. */
+  const reading = (rest: number, start: number, place: number) => {
+    const rested = endRest();
+    rested.committed(away(rest, start));
+    rested.keeps(place);
+    /** What lands above by each of `grown`, written one by one and laid in one commit. */
+    const lands = (...grown: readonly number[]) => {
+      let kept = place;
+      let stands = place;
+      let at = start;
+      for (const by of grown) {
+        kept += by;
+        at += by;
+        stands = rested.pixelFor(kept);
+      }
+      const laid = rested.of({ ...AWAY, ...list(9000.5, at) });
+      rested.committed(away(laid, at));
+      // The virtualizer keeps the place it asked for, and a scroll then tells it nothing new.
+      rested.keeps(kept);
+      place = kept;
+      start = at;
+      return { stands, seen: at + laid - stands };
+    };
+    return { lands, seen: start + rest - place };
+  };
+
+  it("keeps the row read where it is, on whole pixels of scroll", () => {
+    const { lands, seen } = reading(0.25, 40.5, 30);
+    for (const by of [615.8125, 709.640625, 664.71875, -12.3, 0.4]) {
+      const after = lands(by);
+      expect(Number.isInteger(after.stands)).toBe(true);
+      expect(after.seen).toBeCloseTo(seen, 2);
+    }
+  });
+
+  it("keeps it where several corrections go into one commit", () => {
+    const { lands, seen } = reading(0.9, 40, 30);
+    expect(lands(17.5, 17.5, 23.2).seen).toBeCloseTo(seen, 2);
+    expect(lands(0.6, 0.6).seen).toBeCloseTo(seen, 2);
+  });
+
+  it("lies still however often the list grows under them", () => {
+    const rested = endRest();
+    rested.committed(away(0.75, 40.5));
+    for (const length of [9024.65, 9049.3, 9073.95]) {
+      const rest = rested.of({ ...AWAY, ...list(length, 40.5) });
+      expect(rest).toBe(0.75);
+      rested.committed({ ...away(rest, 40.5), length });
+    }
+  });
+
+  it("counts from where the reader has scrolled since", () => {
+    const rested = endRest();
+    rested.committed(away(0.5, 100));
+    rested.keeps(80);
+    rested.pixelFor(97.5);
+    rested.committed(away(0, 117.5));
+    rested.keeps(60);
+    expect(rested.pixelFor(64)).toBe(64);
+  });
+});
