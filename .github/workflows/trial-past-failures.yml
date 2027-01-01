@@ -17,37 +17,310 @@ jobs:
   past:
     name: Past failure ${{ matrix.head }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       # People wait for the other runners.
-      max-parallel: 2
+      max-parallel: 3
       matrix:
         include:
-          - head: fe9ded1b57f7a0884a6ba189e8b91751f15e7c04
-            base: d6c8eef49ee5ed05f5d91a4ce60c9bb5adad0878
-            files: apps/ade/test/jump-to-latest.test.ts
-          - head: c8540fffc427710d7c3e3551d71b24d69eb5b6bb
-            base: c7d6d97504aa405ccc822a5ffb5010cb01407a63
-            files: apps/cli/test/work-move.test.ts
-          - head: 0e32624064b39e0786bacf13a121f632b5abaa9f
-            base: 5cf869dbca31671dc3812ca174d50d03e3e58a1b
-            files: apps/cli/test/work-move.test.ts
-          - head: 9f2b63c2fa99e781df91d7b2f35617918ba4350a
-            base: d81ae18d72f92b3615034f0205dbe94b29480fc9
-            files: apps/cli/test/terminal-turn-end-deadline-steps.test.ts
-          - head: 18d6fd66908322fdad58aedf997a4b731b761f75
-            base: 08abc2095962fe657eecd78b6391e813fa318327
-            files: apps/cli/test/terminal-batch-ending.test.ts
-          - head: f7dc55cd962d39fe682a4f3deef7a2adf77652a4
-            base: aa2e863e4054245bd44786b054079780787eb3e0
-            files: packages/repository-knowledge-runtime/test/document-freshness-cross-check.test.ts packages/repository-knowledge-runtime/test/document-freshness-fixtures.test.ts packages/repository-knowledge-runtime/test/freshness-preparation.test.ts packages/repository-knowledge/test/document-freshness-answers.test.ts
-          - head: e4c9800611c09dac40d6aa860172fde5b078da7e
-            base: 8f6e3c2fda2e3a5aa648f59590e74babf9923915
-            files: packages/repository-knowledge-runtime/test/terminal-skill-stop-seen.test.ts
-          - head: fa1ee82010c04782ba0a04b6a3740d173f431380
-            base: f331c08b3cce96a165d405473b1ca04fa6be8b82
+          - head: 646a4290a14f09bafa860ee73fa4e25085c7274b
+            base: 0a4f1356cc565c838aba90db8879b296d84c096f
+            files: apps/cli/test/every-reply-observation.test.ts apps/cli/test/knowledge-instruction-retire-store.test.ts apps/cli/test/knowledge-proposal-offer.test.ts apps/cli/test/knowledge-store-fresh-clone-find.test.ts apps/cli/test/knowledge-store-host-move-stage.test.ts apps/cli/test/knowledge-store-undo.test.ts apps/cli/test/learned-notice-store.test.ts apps/cli/test/repository-health-view-freshness.test.ts apps/cli/test/session-prompt-hooks.test.ts apps/cli/test/store-owner-rules.test.ts apps/cli/test/terminal-every-reply-rules.test.ts apps/cli/test/terminal-rule-part-hook.test.ts apps/cli/test/upgrade-knowledge-store-resume-after-applied.test.ts apps/cli/test/upgrade-knowledge-store-resume.test.ts packages/repository-knowledge-runtime/test/canonical-integration-release.test.ts packages/repository-knowledge-runtime/test/instruction-capture-stage.test.ts packages/repository-knowledge-runtime/test/integration-stall-release.test.ts packages/repository-knowledge-runtime/test/knowledge-store-host-move.test.ts packages/repository-knowledge-runtime/test/knowledge-store-migration-backup-check.test.ts packages/repository-knowledge-runtime/test/knowledge-store-migration-restore-interrupted.test.ts packages/repository-knowledge-runtime/test/knowledge-store-migration-restore.test.ts packages/repository-knowledge-runtime/test/knowledge-store-migration.test.ts packages/repository-knowledge/test/scan-reuse.test.ts scripts/quality/test/ci-test-input-recorder.test.mjs
+          - head: 13db3c129f1361a2801c089cb929535207d465c7
+            base: ae6d7332a6c9e58839591588cf7038f858bb9076
+            files: apps/cli/test/branch-claim.test.ts apps/cli/test/claim-decision.test.ts apps/cli/test/convergence-stage-hold-debt.test.ts apps/cli/test/conversation-closed-lease.test.ts apps/cli/test/conversation-lease-narrowing.test.ts apps/cli/test/conversation-prompt-attachment.test.ts apps/cli/test/conversation-reconciliation.test.ts apps/cli/test/conversation-retirement.test.ts apps/cli/test/conversation-worktree-sweep.test.ts apps/cli/test/core-link-agent-commands.test.ts apps/cli/test/held-change-review.test.ts apps/cli/test/knowledge-query-unverifiable-evidence.test.ts apps/cli/test/output-mark-memory.test.ts apps/cli/test/project-roles-linked-worktree.test.ts apps/cli/test/resting-output-host.test.ts apps/cli/test/turn-check-retry.test.ts apps/cli/test/unused-agent-places-close.test.ts apps/cli/test/workspace-start-command.test.ts apps/cli/test/workspace-start-coordination.test.ts apps/cli/test/workstream-conversation-binding.test.ts
+          - head: 0098fe0a8e02578110964f4b86594a38c23ebf78
+            base: 88f702fa496b44dfe4cd59725ed9db986d65db45
+            files: apps/cli/test/knowledge-host-resident-newer-schema.test.ts apps/cli/test/knowledge-host-resident-process.test.ts apps/cli/test/knowledge-host-resident-start-failed.test.ts packages/repository-knowledge-runtime/test/convergence-parking.test.ts packages/repository-knowledge-runtime/test/effect-fence-sweep-harness.test.ts packages/repository-knowledge-runtime/test/retention-only-slice.test.ts
+          - head: 73e6abcfae48d745eeb4c2dda87a840edc77b880
+            base: 91f62e3f9fcfc213dd4157fb88af8a1d7e741d4a
+            files: packages/repository-knowledge-runtime/test/canonical-integration-release.test.ts packages/repository-knowledge-runtime/test/canonical-integration-stage.test.ts packages/repository-knowledge-runtime/test/canonical-integration-upgrade-yield.test.ts packages/repository-knowledge-runtime/test/maintenance-quantum.test.ts packages/repository-knowledge-runtime/test/worker.test.ts
+          - head: 7620b19a0251d536e63a1d03ea73aaf9d6addc5a
+            base: 038d30f679e6258bae948f88ea84689c2b24db25
+            files: packages/repository-knowledge-runtime/test/convergence-moving-repository.test.ts packages/repository-knowledge-runtime/test/document-freshness-autonomy.test.ts packages/repository-knowledge-runtime/test/document-freshness-cross-check.test.ts packages/repository-knowledge-runtime/test/document-freshness-fixtures.test.ts packages/repository-knowledge-runtime/test/freshness-reverse-headers.test.ts
+          - head: 33116b3ff2599aaa346aaac6b14fe817d649cb10
+            base: 98ef2c40d28ae24d3c3ff63a6b7655dd52cfe45e
+            files: apps/node-runtime/test/supervision-managed-process.test.ts apps/node-runtime/test/supervision-native-completion.test.ts apps/node-runtime/test/supervision-research.test.ts scripts/distribution/test/native-terminal-runtime.test.mjs
+          - head: 345f7e6a28fda1090f5dfab9ed85352afe51f9af
+            base: 98ef2c40d28ae24d3c3ff63a6b7655dd52cfe45e
+            files: apps/node-runtime/test/supervision-managed-process.test.ts apps/node-runtime/test/supervision-native-completion.test.ts apps/node-runtime/test/supervision-research.test.ts scripts/distribution/test/native-terminal-runtime.test.mjs
+          - head: 8a58728353360d38a63775315de56a3bd005ccb6
+            base: 465f164644fd346d03b976083eb830e79bb238b4
+            files: apps/cli/test/knowledge-query-instructions.test.ts apps/cli/test/knowledge-query-unprepared.test.ts apps/cli/test/knowledge-store-fresh-clone-find.test.ts packages/repository-knowledge/test/repository-knowledge.test.ts
+          - head: a948fe85923ebc57a4c08b76f70dec13f3e0ae13
+            base: 88f702fa496b44dfe4cd59725ed9db986d65db45
+            files: apps/cli/test/knowledge-host-resident-newer-schema.test.ts apps/cli/test/knowledge-host-resident-process.test.ts apps/cli/test/knowledge-host-resident-start-failed.test.ts packages/repository-knowledge-runtime/test/retention-only-slice.test.ts
+          - head: c23a8bfd3afd92387228210d2bea7ea43d945ad9
+            base: 286c68c7bf4930943b2d56fbfe2ac29e8b6a6aa7
             files: packages/adapter-claude/test/hosted-transcript-since.test.ts packages/adapter-claude/test/hosted-transcript.test.ts packages/repository-knowledge/test/terminal-hook-coverage.test.ts
+          - head: dde067d5c39c3deab18aafee8cdd7bbd39ff249f
+            base: 50498103ee33c49900439603fed3c4704dcb9841
+            files: apps/cli/test/terminal-session-start.test.ts packages/repository-knowledge-runtime/test/effect-fence-decision-sweep.test.ts packages/repository-knowledge-runtime/test/effect-fence-exact-sweep.test.ts
+          - head: 5e71824098aeb429bb7b63ab5cef5179835be3e9
+            base: 88f9ba60ae138be5c0d3d0f9ff43dca0b2805964
+            files: packages/project-storage/test/storage-pool.test.ts scripts/distribution/test/repository-runtime-validation.test.mjs
+          - head: 5fb58eb313ee2f61688c6f09d862e4177cbb9e18
+            base: 253c3edb2b438cbe82be03194b9898b9c8a0be3d
+            files: apps/cli/test/terminal-hook-failure-reasons.test.ts apps/cli/test/terminal-integration.test.ts
+          - head: 7cf12096ffc949139cde9c3cda86fc82ed529177
+            base: 8c42c9e96ac16906bbeb55a004f19ba699394251
+            files: apps/cli/test/terminal-every-reply-rules-late.test.ts apps/cli/test/written-branch-lines.test.ts
+          - head: 85dd79fadcf9e0b569aac8f75059e8838570fd24
+            base: 50498103ee33c49900439603fed3c4704dcb9841
+            files: packages/repository-knowledge-runtime/test/effect-fence-decision-sweep.test.ts packages/repository-knowledge-runtime/test/effect-fence-exact-sweep.test.ts
+          - head: f2f90ae2ded1e55d35b433b4268d2646cd550249
+            base: e30b54a66d8067ad7f4fe868662d78c17089fd73
+            files: apps/cli/test/knowledge-host-resident-newer-schema.test.ts apps/cli/test/workspace-start-command.test.ts
+          - head: 01e6c0354ce4938e626e05766460cf17419d0f7a
+            base: d85bea77fd27cb2fadba6c97e6bb81a8fb7d8c02
+            files: scripts/distribution/test/native-file-sync-workflows.test.mjs
+          - head: 08a56fda2e61abed684439a43433faf237a70d18
+            base: e30b54a66d8067ad7f4fe868662d78c17089fd73
+            files: apps/cli/test/knowledge-host-resident-newer-schema.test.ts
+          - head: 0eb84297da1925c06f5e135b7c856e65a0b343b2
+            base: e71fe52e65f10c714c6cf1744ca5ebaa55226520
+            files: apps/cli/test/claim-decision.test.ts
+          - head: 0f471040e7233677463c6ccfc2b314a49ed21dfd
+            base: 0a4f1356cc565c838aba90db8879b296d84c096f
+            files: scripts/quality/test/ci-test-input-recorder.test.mjs
+          - head: 0f49f0cc59d32f472e7e34072ed51983eb36612d
+            base: c278929857ba6a39433f42ff42ba88f4049f964a
+            files: apps/cli/test/rule-send-back-report.test.ts
+          - head: 115959ca350c76ba7f02b267a2ba6d210cfbb766
+            base: 5e71824098aeb429bb7b63ab5cef5179835be3e9
+            files: scripts/distribution/test/repository-runtime-validation.test.mjs
+          - head: 11620897efb35082a58e41a001d31890e79f92dc
+            base: 022689310195ae307cf53ce9ad0eb339fbf55438
+            files: apps/cli/test/terminal-stop-hook-failures.test.ts
+          - head: 1355ac3b05df89fdea2676544cefeec56b673161
+            base: e2b711dc82d55487a7a83e41303428f11e3b6c5e
+            files: packages/repository-knowledge-runtime/test/agent-memory-recall.test.ts
+          - head: 14868f6c5dafe0dc56b4e03a53baa0c110757bed
+            base: acd2d3a5935b4020625e491b0edf26a210d343f2
+            files: packages/repository-context/test/find-labelled-turns.test.ts
+          - head: 14e52540fb587fc59d9eef2056e0fa502ad9005c
+            base: db37f49830a20eff3581c80db92df5a31f504447
+            files: packages/repository-knowledge-runtime/test/loop-owner-deadline.test.ts
+          - head: 16c9ddb139543a7b3b1ab3fefb1df61ffe3eaf3d
+            base: 4c064b6c289ab6c57e5085df776a1aab56aa6535
+            files: packages/repository-knowledge-runtime/test/provider-cli-stage.test.ts
+          - head: 18d5bb806ad6a70fbc901d10da3874c70bf61488
+            base: aa2e863e4054245bd44786b054079780787eb3e0
+            files: apps/cli/test/terminal-declaration-kept-readings.test.ts
+          - head: 1a54d3ec577714551252b92f240e4cb0187cff1d
+            base: 34613a031270a7df287b89eca9b403b3e4bff9c6
+            files: apps/ade/test/member-lanes.test.ts
+          - head: 1e1dc292f32f42ab67b050b8283eca9ae972cc6f
+            base: 5e71824098aeb429bb7b63ab5cef5179835be3e9
+            files: scripts/distribution/test/repository-runtime-validation.test.mjs
+          - head: 2035150e3b46c8b0da8147f1f05910bf78e4c1f8
+            base: 3544422a8b86d7ac33f56800e9e732391c2abf4f
+            files: apps/cli/test/managed-deliberation.test.ts
+          - head: 2129785bbd639024ec0c35ccfc13fab22f1701ad
+            base: 47b6a75a3df2387cba83ca15a482156e10bda095
+            files: packages/repository-context/test/find-labelled-turns.test.ts
+          - head: 26fa84c6cd11fcb1b535868a3ca19d8fa07f8e79
+            base: adc46b5c8622f06d1e712d4584a87c1bf0bbc435
+            files: scripts/distribution/test/repository-runtime-validation.test.mjs
+          - head: 273c9acc725d7dc9aa0f08acda4708cbf6a80497
+            base: 17aeb79bcfd54bff4f5148712743bd284d4a4664
+            files: apps/cli/test/lervo-command-detail.test.ts
+          - head: 2868dbe3e8a282825eabed5611907b18661de1a1
+            base: 0a4f1356cc565c838aba90db8879b296d84c096f
+            files: apps/node-runtime/test/repository-replica-ssh-connection.test.ts
+          - head: 2912047c3ae3c3a3c2715951bcddb2c22f4e5a15
+            base: fc7be2b22f0c4999a3c39d965f84d64e94fc0a30
+            files: apps/cli/test/upgrade-hold-host-stages.test.ts
+          - head: 2a20f1be0348cbf796bd9756ffc3c57048955ed6
+            base: 1a573fbaff25e0960616a64e89e6006910833ab7
+            files: packages/repository-knowledge-runtime/test/freshness-reverse-headers.test.ts
+          - head: 3452a95f98f97b65f472889f8a317767c571cf88
+            base: e2b711dc82d55487a7a83e41303428f11e3b6c5e
+            files: packages/repository-knowledge-runtime/test/upgrade-preemption-review-calls.test.ts
+          - head: 367f7ab1b498ffaac4a7bdc3718ecaf6a9cfd17e
+            base: 488ec8f0be58c7a540fca56cf04382b02666045e
+            files: apps/cli/test/decision-comparison-checkout.test.ts
+          - head: 390967f842a2747318090056685a27744b8ff114
+            base: 9be33b9865781202feaf95ccfcfd5768e2dd5c0a
+            files: apps/cli/test/checkout-changed-files.test.ts
+          - head: 3aa2e4b06f16c0aa28c4b0749089ea8de1e4ce8a
+            base: d3d9f67597de391a74b7c2eda6904228e7aec9e7
+            files: apps/cli/test/workspace-start-command.test.ts
+          - head: 3ac9b0823eed1f46ab78dd039db727f0a94a7257
+            base: 281cbc959921071e18d3b4c6a1e97f3af5b0e607
+            files: packages/repository-knowledge-runtime/test/loop-health.test.ts
+          - head: 407c64a9b7b28af21dee724bcfce7e6714399e18
+            base: e2b711dc82d55487a7a83e41303428f11e3b6c5e
+            files: packages/repository-knowledge-runtime/test/agent-memory-recall.test.ts
+          - head: 45590eabb3cdf725b24ab6fc46b8158d91fbdae3
+            base: 2b959383c025387fd14ff9beee28f62d765c51a7
+            files: apps/cli/test/terminal-hook-failure-reasons.test.ts
+          - head: 478f7e9d5ba2f3f9257bb1698c6bb2c37ec58b17
+            base: 696cbb60437aff364847ee62fa9d90990b3cc550
+            files: apps/cli/test/terminal-knowledge-delivery.test.ts
+          - head: 4b4fb499ce11a530409adf1eed3a81a31055e36d
+            base: 7baf8ff607e76db95f75f0c3b494839e72ccb951
+            files: apps/cli/test/lervo-command-detail.test.ts
+          - head: 4f1768211c1235a48f95955a838323f36234b72d
+            base: c55bb4462e8ea5e7b84c0a471e79308b0657000a
+            files: apps/cli/test/core-link-server.test.ts
+          - head: 50209dacfdf5f47b309c161741c64be7ea14ae31
+            base: 47ab1a751677f0b4749e865d9bb05779a0209173
+            files: packages/repository-context/test/repository-knowledge-cache.test.ts
+          - head: 522d7dd75134f1aca1974530b6d903546753ebf7
+            base: 551c63c394c18836f7e8ebcb7d491d5e23e34bfa
+            files: apps/cli/test/knowledge-convergence-command.test.ts
+          - head: 5411d7d20aa0f887d33532348d00c75df9ebf176
+            base: 558211a3c16d7cc48ef6f0d0b11e0243523a130f
+            files: apps/cli/test/knowledge-host-resident-newer-schema.test.ts
+          - head: 54a5ed72c54113c1bf4c84cbd1c2a83d6093312c
+            base: 13eb004b6c575d09abd625d4ea7c75f2868fdf0c
+            files: apps/cli/test/no-forge.test.ts
+          - head: 5605d5fe6a2a27af470052d4948cce86b0b7abaa
+            base: 7317a91b40e1b5cb7cd980bd02e9b982929d018c
+            files: packages/repository-knowledge/test/query-preparation-keeps-scan.test.ts
+          - head: 56d327d746e92f1a11331f9b5e44bbb70b8f4004
+            base: 9e4b427385e4607b9b83e838f17dcda66358c06d
+            files: scripts/distribution/test/native-terminal-runtime.test.mjs
+          - head: 5a237e1d438d7d8580785eee40974f5aa112657f
+            base: c278929857ba6a39433f42ff42ba88f4049f964a
+            files: packages/session-host-contract/test/core-link-contract.test.ts
+          - head: 5c234812d85affb8ba1d90af12cc180792669d83
+            base: 05878852c15bafd036cac9c6b4435cc3bb7439c1
+            files: apps/cli/test/terminal-session-start-knowledge.test.ts
+          - head: 60917e95670a1e46a36efae10567ac8a482b24c4
+            base: 41f553cd38ac97a690520a8cb92865e89a17afbe
+            files: apps/cli/test/workspace-start-command.test.ts
+          - head: 641f65d0845342cde19a6b47b4b82e7545d3bffc
+            base: bd83ad3f2742ab5bca20a6005b22ef29b2bc0f8c
+            files: apps/cli/test/terminal-memory-meter.test.ts
+          - head: 670a12be8cc181789b7b969db68d84db38fa1993
+            base: e2b711dc82d55487a7a83e41303428f11e3b6c5e
+            files: apps/cli/test/terminal-memory-delivery.test.ts
+          - head: 6c520bfce0a770d24ed8bb2ba5ddba103889ecb2
+            base: 1db7ac68a69756a9366131e9d0e2da225dcf320d
+            files: apps/cli/test/terminal-hook-failure-reasons.test.ts
+          - head: 6c7e09a21031749ee9686cbb3b14c8a587c2bb65
+            base: 2fbb792bb73a9f53f709b53e297f7253879e79a9
+            files: apps/cli/test/resting-output-host.test.ts
+          - head: 6eaa40ce79f3cec25bc6bde4b55e3471db64f66f
+            base: c08ee3bae1b20d2b6e588ee8a5a068f745a0ace8
+            files: apps/cli/test/document-normalization-command.test.ts
+          - head: 6eb9ba772edf48b34224039a1dab705429905237
+            base: fc7be2b22f0c4999a3c39d965f84d64e94fc0a30
+            files: apps/cli/test/upgrade-hold-host-stages.test.ts
+          - head: 6ee037d5afb49f0599c9c9ad46d2f1e2e3cd5f6c
+            base: ba5b5386dccdac45b338a1fb652188d2f9dfcd3f
+            files: packages/adapter-claude/test/knowledge-reading.test.ts
+          - head: 701eec7dd0a4764f92ecf19ac06c04b3c24037cc
+            base: 2129785bbd639024ec0c35ccfc13fab22f1701ad
+            files: packages/repository-context/test/find-labelled-turns.test.ts
+          - head: 71b2e4a8f4ddce6932f75ca7b2bdcc3d2c7d52b8
+            base: 549a4688682b2ec570e998889544b645c2f14acc
+            files: packages/repository-knowledge-runtime/test/provider-cli-probe-budget.test.ts
+          - head: 73d3249fd9be3ea70edcf16e8f01c7a3ec980c1c
+            base: 7adaeeef55ab872dfde0cc1140bbf74051c79e56
+            files: packages/repository-knowledge-runtime/test/loop-owner-deadline.test.ts
+          - head: 757edfae34275d8e671d95a77ae700c0667b2d4a
+            base: 310d150135f2d6a0cd549701f8fe99baa0d57125
+            files: apps/cli/test/no-forge.test.ts
+          - head: 789b8fc3ae0cc5a052587b3a354b89cfefefefe6
+            base: 1892c6a80358b11bf5317e7b7b813d783985b8e1
+            files: apps/cli/test/knowledge-convergence-command.test.ts
+          - head: 7a088f21d23b0c0716625f8a8f4a60fbc537ccea
+            base: 8abec1f19a277c21ff1727c0fadd0b2763dcd7c5
+            files: packages/repository-knowledge-runtime/test/document-route-move-authority.test.ts
+          - head: 7f197ff32287603bc55965bab5608bd57ff90977
+            base: baff44b15d9087b60274220ebe829da7aa736f1a
+            files: packages/repository-knowledge/test/query-read-observation.test.ts
+          - head: 81a115899d6e3fba71cb90097e8416a68a0911fd
+            base: 253c3edb2b438cbe82be03194b9898b9c8a0be3d
+            files: apps/cli/test/decision-comparison-checkout.test.ts
+          - head: 85e363d151c03347d1b87c410c550d2d967846d9
+            base: e3ba13b366f3f3c4d77b637c3fe54e9610b0b00b
+            files: apps/cli/test/upgrade-hold-host-stages.test.ts
+          - head: 86d5b8024865407850a410c440a2cee5aec4a340
+            base: 7075d8ee57aadf15e98c236170ecaa28debbf170
+            files: apps/cli/test/knowledge-store-writers.test.ts
+          - head: 870ada18f8457ce3051214decb5b41ae2ba95d8f
+            base: 02b110062aa742fc1d103581faea6ed88d52bd6e
+            files: packages/repository-knowledge-runtime/test/loop.test.ts
+          - head: 8b12e692ce6f3c8a0411f4af865b8d0f46f5eeb8
+            base: 07d8a0387d12a6a74c022e8e1371930618e59cb6
+            files: packages/agent-workforce/test/supervision-process-recovery.test.ts
+          - head: 8bd5171d849d60419c35ea91e56c053f2ac88f38
+            base: 5eb545a8e76b998a8484e77f46fe54653757c30b
+            files: packages/repository-knowledge-runtime/test/loop-ci-reading.test.ts
+          - head: 926c52ce1c10e6a4879de59b2b50185d351e9d40
+            base: 3df0b39800aba580d1117675080ffac37fc5b4fa
+            files: apps/cli/test/checkout-changed-files.test.ts
+          - head: 94549b38ce35f12d19b98e0292904a2f42817eab
+            base: e2b711dc82d55487a7a83e41303428f11e3b6c5e
+            files: packages/repository-knowledge-runtime/test/agent-memory-recall.test.ts
+          - head: 94f8a29b1d6511c12755308a1883e7f8d185860e
+            base: 66a3854f7defd776f39e73c45be538b18b84a3d1
+            files: apps/cli/test/conversation-closed-lease.test.ts
+          - head: 99f24f4c79785b6fd8ac9061c8d72e9845682347
+            base: 3efbbadb9dfd26448c84cfb41da1366d2084a641
+            files: apps/cli/test/workspace-start-command.test.ts
+          - head: a33e8aca3dbd7b2d3c60e27b651b4eb013951293
+            base: 28f921471fa2a2a9a07312343957d529fa1ad213
+            files: packages/repository-knowledge-runtime/test/terminal-skill-stop-seen.test.ts
+          - head: a3d30f7702dd42bbcf982f6e397261d793ca1dbd
+            base: d3d9f67597de391a74b7c2eda6904228e7aec9e7
+            files: apps/cli/test/workspace-start-command.test.ts
+          - head: adc46b5c8622f06d1e712d4584a87c1bf0bbc435
+            base: 88f9ba60ae138be5c0d3d0f9ff43dca0b2805964
+            files: scripts/distribution/test/repository-runtime-validation.test.mjs
+          - head: af60c93694cbe15d62a27d3147ae2b56dc90b850
+            base: c9736c719ca3778dfc2132dc0322477b32d3a322
+            files: apps/cli/test/lervo-command-detail.test.ts
+          - head: b09cbe5e4bde5d10f3e88601d37017e6ea6c08fc
+            base: 96b7b81eacee729cfb94099f8aa62bf8dd0f5b2f
+            files: apps/cli/test/terminal-work-change.test.ts
+          - head: b6d200bcfee437b2166a83d94077a670ab442b4a
+            base: 950c3107465eb60d4e40167a57470b7552c779cd
+            files: packages/repository-knowledge-runtime/test/work-ledger-kept-fold.test.ts
+          - head: bcee2314c1a87f842542b8de86053d3dda198226
+            base: 5e71824098aeb429bb7b63ab5cef5179835be3e9
+            files: scripts/distribution/test/repository-runtime-validation.test.mjs
+          - head: c3ea7f0cf4e0bef6748ec658c282e4f52e1e6a90
+            base: 696cbb60437aff364847ee62fa9d90990b3cc550
+            files: apps/cli/test/terminal-knowledge-delivery.test.ts
+          - head: c4d5f16c8ffbd0b0d388ab0585f164262a298f8f
+            base: 1892c6a80358b11bf5317e7b7b813d783985b8e1
+            files: packages/repository-knowledge-runtime/test/resident-full-cycle.test.ts
+          - head: cc7941cae578b6dc7eab3e51e8de1466ca823089
+            base: 876bd9aaf5800a344d0a71e0a2f81c9fdb888a67
+            files: apps/cli/test/terminal-hook-failure-reasons.test.ts
+          - head: d1911bb71ee187dd5f0dfd472a89eb453eb2ce23
+            base: 3c3188720b8456c04247685993206498f693fef7
+            files: apps/cli/test/knowledge-gate-times-hook.test.ts
+          - head: d863410dd852fa4abcb2a0f7ffa941dbe2e40dbe
+            base: f2f90ae2ded1e55d35b433b4268d2646cd550249
+            files: apps/cli/test/knowledge-host-resident-newer-schema.test.ts
+          - head: da8ec693d9b9eea2a50c52b9221006b1c3da12c3
+            base: 4024c210275206c93c8283124a2a0cef8b321a9d
+            files: apps/cli/test/product-default-search.test.ts
+          - head: de7247a77f0d3d038aca4245f6cf6580ca94cf01
+            base: a6e09d172a4baa316e8ada4e3a164bee8e54129c
+            files: packages/repository-knowledge-runtime/test/loop-health.test.ts
+          - head: debcc6fae69f33828ce984675c06e9f5ee304b6d
+            base: 63db8ecbf98c60accd9ee61387c64a064cebe15c
+            files: apps/cli/test/lervo-command-detail.test.ts
+          - head: e026052c4cddb61becc435df1d351caf791470c4
+            base: 5e71824098aeb429bb7b63ab5cef5179835be3e9
+            files: scripts/distribution/test/repository-runtime-validation.test.mjs
+          - head: e033cd00cd264fcab21d2b1e63acefcab4f9fc4e
+            base: 14868f6c5dafe0dc56b4e03a53baa0c110757bed
+            files: packages/repository-context/test/find-labelled-turns.test.ts
+          - head: e658cd9a09a095e31651a20c73880766e9b76861
+            base: cfaa7830b2094b5e6b38d80a575b0e0d4e94ecd5
+            files: packages/repository-knowledge-runtime/test/governed-placement-call.test.ts
+          - head: f4982c5a03f3921ed08736427c3476c6b61a9cb3
+            base: 94aa40d3e06d7e1d062266477fa58472ba667416
+            files: apps/cli/test/conversation-closed-lease.test.ts
     env:
       HEAD: ${{ matrix.head }}
       BASE: ${{ matrix.base }}
