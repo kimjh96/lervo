@@ -4,9 +4,9 @@ import { FormattedMessage } from "react-intl";
 import { Notice } from "../Notice";
 import { unsureSentence } from "../notice-sentences";
 import { useToolLine } from "../ToolLinesProvider";
-import { useReadMessage } from "../whole-messages";
 import styles from "../notice-details.module.css";
 import { useWholeMessage, WholeMessage } from "../WholeMessage";
+import { useWholeMessages } from "../WholeMessages";
 
 /** The height of a folded text: two lines of `type.meta`, as `.folded[data-folded]` caps it. */
 export function foldedHeight(style: Pick<CSSStyleDeclaration, "getPropertyValue">): number {
@@ -56,12 +56,13 @@ function useOverflows<T extends HTMLElement>(): [boolean, (element: T | null) =>
  * only repeat. Lervo never sends the message again by itself.
  */
 export function UnsureMessage(props: { line: string; text: string; message: string | undefined }) {
-  const read = useReadMessage();
+  const source = useWholeMessages();
   // The core cuts a long message and ends it with "…"; a whole one has nothing more to read.
   const cut = props.text.trimEnd().endsWith("…");
-  const readable = read !== undefined && props.message !== undefined && cut;
+  const message = cut ? props.message : undefined;
+  const readable = source.read !== undefined && message !== undefined;
   const [opened, toggle] = useToolLine(props.line);
-  const whole = useWholeMessage(readable ? read : undefined, props.message, opened);
+  const whole = useWholeMessage(source, message, opened);
   const [overflows, folded] = useOverflows<HTMLParagraphElement>();
   // Words already read stay, also while a lost connection leaves nothing to read them with.
   const reads = readable || whole.words !== null;

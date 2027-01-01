@@ -21,7 +21,7 @@ import { ToolLine } from "../../../src/features/conversation/view/ToolLine";
 import { ToolLinesProvider } from "../../../src/features/conversation/view/ToolLinesProvider";
 import { ReplyButton } from "../../../src/features/conversation/view/ReplyButton";
 import { UnsureMessage } from "../../../src/features/conversation/view/UnsureMessage";
-import { WholeMessages } from "../../../src/features/conversation/view/whole-messages";
+import { WholeMessages } from "../../../src/features/conversation/view/WholeMessages";
 import { StatusLine } from "../../../src/features/conversation/view/StatusLine";
 import { useWorkspaceStore, type Workspace } from "../../../src/features/workspaces";
 import { WorkspaceRow } from "../../../src/features/workspaces/view/WorkspaceRow";
@@ -263,7 +263,7 @@ export const SCENES: Record<string, Scene> = {
     states: [
       () => null,
       () => (
-        <WholeMessages value={undefined}>
+        <WholeMessages read={undefined}>
           <ToolLinesProvider conversation={UNSURE} opened={[]}>
             <UnsureMessage
               line="n1"

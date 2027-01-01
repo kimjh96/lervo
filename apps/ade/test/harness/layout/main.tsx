@@ -31,7 +31,7 @@ import { NoticeLine } from "../../../src/features/connection/view/NoticeLine";
 import {
   type ReadMessage,
   WholeMessages,
-} from "../../../src/features/conversation/view/whole-messages";
+} from "../../../src/features/conversation/view/WholeMessages";
 import { useWorkspaceStore } from "../../../src/features/workspaces";
 import { defaultLocale, messagesFor, withMessages } from "../../../src/i18n/catalog";
 import { arrivals } from "./arrivals";
@@ -179,7 +179,7 @@ function unsure(
     root.render(
       <RawIntlProvider value={intl}>
         <div style={{ width: "320px", paddingBlockStart: "40vh" }}>
-          <WholeMessages value={whole?.read}>
+          <WholeMessages read={whole?.read}>
             <ToolLinesProvider
               key={`${line} ${String(opened)}`}
               conversation={CONVERSATION}
