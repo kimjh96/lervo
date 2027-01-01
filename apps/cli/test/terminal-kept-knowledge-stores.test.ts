@@ -1,14 +1,23 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import type { KnowledgeStoreKeeper, KnowledgeStoreStorage } from "@lervo/project-storage";
 import { beforeEach, expect, it, vi } from "vitest";
 
 import type { TerminalContextRequest } from "../src/terminal-context-request.js";
+import {
+  EMPTY_TERMINAL_KNOWLEDGE_SESSION,
+  readTerminalKnowledgeSession,
+  writeTerminalKnowledgeSession,
+} from "../src/terminal-knowledge-session.js";
 
 const openedAlone = vi.hoisted(() => vi.fn());
 vi.mock("@lervo/project-storage", async (original) => ({
   ...(await original<typeof import("@lervo/project-storage")>()),
   openKnowledgeStoreStorage: openedAlone,
 }));
-const { keepHookStores, openHookKnowledgeStore } =
+const { keepHookStores, openHookKnowledgeStore, withKeptHookStores } =
   await import("../src/terminal-kept-knowledge-stores.js");
 /** The hook is a stand-in that opens the store twice, once after it has waited. */
 vi.mock("../src/terminal-context-served-hook.js", () => ({
@@ -62,4 +71,35 @@ it("opens every store of a served hook through the keeper of its process", async
 it("opens a store of its own for a hook that runs in its own process", async () => {
   expect(await openHookKnowledgeStore("/a", { busyTimeoutMs: 7 })).toBe(store);
   expect(openedAlone.mock.calls).toEqual([["/a", { busyTimeoutMs: 7 }]]);
+});
+
+it("holds the sessions' state open from one hook to the next, until the process ends", async () => {
+  const root = await mkdtemp(join(tmpdir(), "lervo-kept-hook-stores-"));
+  const stores = keepHookStores();
+  const held = vi.spyOn(stores.records, "hold");
+  try {
+    await withKeptHookStores(stores, () =>
+      writeTerminalKnowledgeSession(
+        root,
+        "claude",
+        "session-1",
+        EMPTY_TERMINAL_KNOWLEDGE_SESSION,
+        new Date(),
+      ),
+    );
+    await withKeptHookStores(stores, () =>
+      readTerminalKnowledgeSession(root, "claude", "session-1"),
+    );
+    const [first, second] = held.mock.results.map(
+      ({ value }) => value as ReturnType<typeof stores.records.hold>,
+    );
+    expect(second).toBe(first);
+    const { connection } = first!;
+    expect(connection.prepare("SELECT 1 AS one").get()).toEqual({ one: 1 });
+    await stores.close();
+    expect(() => connection.prepare("SELECT 1")).toThrow("database is not open");
+  } finally {
+    await stores.close();
+    await rm(root, { recursive: true });
+  }
 });
