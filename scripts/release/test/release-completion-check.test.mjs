@@ -37,6 +37,8 @@ async function fixture() {
     name: "@lervo/cli",
     version: "0.2.2",
     private: false,
+    type: "module",
+    scripts: { build: "tsc" },
   });
   await writeJson(root, "apps/cli/release-artifact-manifest.json", {
     artifact: { version: "0.2.2" },
@@ -325,6 +327,52 @@ describe("CLI release completion", () => {
     await expect(
       inspectReleaseCompletion({ repositoryRoot: root, baseRevision: merged }),
     ).resolves.toMatchObject({ valid: false });
+  });
+
+  it("accepts a tagged release merge when main changed another line of a file the release changes", async () => {
+    // v0.111.11: after its candidate was tagged, a pull request changed a script of the package.
+    const { root } = await fixture();
+    const manifest = resolve(root, "apps/cli/package.json");
+    await git(root, "switch", "-c", "lervo/release-cli");
+    await changeBundledSource(root);
+    await createReleaseIntent(root, {
+      impact: "patch",
+      summary: "Correct a bundled behavior in the tagged release.",
+    });
+    await git(root, "add", ".");
+    await git(root, "commit", "-m", "fix: correct bundled behavior");
+    await prepareFixtureRelease(root, "0.2.3");
+    await git(root, "add", ".");
+    await git(root, "commit", "-m", "chore(cli): prepare release");
+    await git(root, "tag", "v0.2.3");
+    await git(root, "switch", "main");
+    await writeFile(
+      manifest,
+      (await readFile(manifest, "utf8")).replace('"tsc"', '"node compile.mjs"'),
+    );
+    await createReleaseIntent(root, {
+      impact: "patch",
+      summary: "Build the package that the next release carries with another compiler.",
+    });
+    await git(root, "add", ".");
+    await git(root, "commit", "-m", "build: compile with another compiler");
+    const moved = await git(root, "rev-parse", "HEAD");
+    const inspect = () => inspectReleaseCompletion({ repositoryRoot: root, baseRevision: moved });
+
+    await git(root, "merge", "--no-ff", "-m", "Merge the release", "v0.2.3");
+    expect(JSON.parse(await readFile(manifest, "utf8"))).toMatchObject({
+      version: "0.2.3",
+      scripts: { build: "node compile.mjs" },
+    });
+    await expect(inspect()).resolves.toMatchObject({
+      valid: true,
+      disposition: "release_tagged",
+    });
+
+    // The tag's whole file undoes what main changed in it.
+    await git(root, "checkout", "v0.2.3", "--", "apps/cli/package.json");
+    await git(root, "commit", "--amend", "--no-edit");
+    await expect(inspect()).resolves.toMatchObject({ valid: false });
   });
 
   it("blocks a squashed intent and preparation because no reviewed intent reached history", async () => {
