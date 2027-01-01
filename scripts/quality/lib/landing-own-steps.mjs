@@ -29,6 +29,8 @@ const SOON_OVER = new Set([CHECK_ENDING, ADMITTING]);
  */
 const ENDING_PAUSE_MS = 20_000;
 const ENDING_READS_LIMIT = 15;
+/** GitHub refuses a merge for some seconds while it takes in the one before. */
+const REFUSED_PAUSE_MS = 20_000;
 /** More steps than one run needs: it closes, splits, or merges the one landing and opens the next. */
 const STEPS_LIMIT = 20;
 const defaultSleep = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -50,10 +52,11 @@ async function readQueue({ github, sleep }) {
  */
 export async function takeOwnSteps({ github, afterMerge, log, sleep = defaultSleep, ...rest }) {
   const steps = [];
+  const pause = () => sleep(REFUSED_PAUSE_MS);
   let endings = 0;
   while (steps.length < STEPS_LIMIT) {
     const queue = await readQueue({ github, sleep });
-    const taken = await landingStep({ github, queue, log, ...rest });
+    const taken = await landingStep({ github, queue, log, pause, ...rest });
     if (SOON_OVER.has(taken.step) && (endings += 1) <= ENDING_READS_LIMIT) {
       await sleep(ENDING_PAUSE_MS);
       continue;

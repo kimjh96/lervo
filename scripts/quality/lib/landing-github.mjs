@@ -23,7 +23,10 @@ const LANDING_WORKFLOW = "landing.yml";
 const STEP_RUNS_READ = 10;
 /** A head has about ten check suites, and each new run adds one. */
 const SUITES_READ = 30;
-const QUEUE_FIELDS = `number title isDraft isCrossRepository headRefName headRefOid mergeStateStatus commits(last: 1) { nodes { commit { oid status { context(name: ${JSON.stringify(LANDING_CONTEXT)}) { state description targetUrl createdAt } urgency: context(name: ${JSON.stringify(URGENT_CONTEXT)}) { state description } } checkSuites(last: ${SUITES_READ}) { nodes { status workflowRun { workflow { resourcePath } } } } } } }`;
+const QUEUE_FIELDS = `number title isDraft isCrossRepository headRefName headRefOid mergeStateStatus commits(last: 1) { nodes { commit { oid messageHeadline author { name } status { context(name: ${JSON.stringify(LANDING_CONTEXT)}) { state description targetUrl createdAt } urgency: context(name: ${JSON.stringify(URGENT_CONTEXT)}) { state description } } checkSuites(last: ${SUITES_READ}) { nodes { status workflowRun { workflow { resourcePath } } } } } } }`;
+/** Who wrote `commit` and its first line, which say whether it prepares a release. */
+const tipOf = (commit) =>
+  commit ? { author: commit.author?.name, subject: commit.messageHeadline } : null;
 /** Whether a Code quality run of `commit` goes on. */
 const isChecking = (commit) =>
   (commit?.checkSuites?.nodes ?? []).some(
@@ -55,6 +58,7 @@ export function landingGitHub({ api, repository, git }) {
         branch: node.headRefName,
         draft: node.isDraft,
         fork: node.isCrossRepository,
+        tip: tipOf(node.commits?.nodes?.[0]?.commit),
         mergeState: node.mergeStateStatus,
         status: node.commits?.nodes?.[0]?.commit?.status?.context ?? null,
         urgency: node.commits?.nodes?.[0]?.commit?.status?.urgency ?? null,
@@ -81,6 +85,12 @@ export function landingGitHub({ api, repository, git }) {
     /** Whether the required check ever passed on `head`. */
     async passed(head) {
       return (await requiredChecksOf(api, repository, head)).passed;
+    },
+
+    /** The author and the first line of the commit `head`, as `openPullRequests` gives them. */
+    async tip(head) {
+      const { commit } = await api(at(`commits/${head}`));
+      return { author: commit.author?.name, subject: commit.message.split("\n")[0] };
     },
 
     /** Whether a release tag names exactly `head`; see `isReleaseTagged`. */

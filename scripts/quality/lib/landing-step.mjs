@@ -245,7 +245,7 @@ async function openLanding({ requests, log, ...rest }) {
 
 /**
  * Takes the one step that `queue`, as just read, needs. Returns the step's name, the landing's number,
- * and the `commit` of `main` that a merge made.
+ * and the `commit` of `main` that a merge made. `pause()` waits before a refused release is tried again.
  */
 export async function landingStep({
   github,
@@ -254,6 +254,7 @@ export async function landingStep({
   template,
   log = () => {},
   now = Date.now,
+  pause = async () => {},
 }) {
   const { requests: asked, landings } = queue;
   const requests = asked.filter(({ awaitsPass }) => !awaitsPass);
@@ -275,7 +276,7 @@ export async function landingStep({
   const ready = requests.filter((request) => !isSetAside(request));
   if (ready.length === 0) return { step: "awaits_main" };
   // Now no landing is open whose check this merge would throw away.
-  const released = await mergeRelease({ github, releases: ready.filter(isRelease), log });
+  const released = await mergeRelease({ github, releases: ready.filter(isRelease), log, pause });
   if (released) return released;
   const others = ready.filter((request) => !isRelease(request));
   if (others.length === 0) return { step: RELEASE_WAITS };

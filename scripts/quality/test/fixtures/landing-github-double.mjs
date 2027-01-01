@@ -155,6 +155,9 @@ export function landingGitHubDouble({
     async passedAsLanding({ head, main: on }) {
       return documents.includes(head) && on === firstMain;
     },
+    async tip(head) {
+      return [...pullRequests.values()].find((entry) => entry.head === head)?.tip ?? null;
+    },
     async releaseTagged(head) {
       return state.tagged.has(head);
     },

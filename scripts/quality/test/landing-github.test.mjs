@@ -81,7 +81,11 @@ describe("reading the queue", () => {
 
   it("keeps the heads that ask, with what a landing needs of each", async () => {
     const { requests, landings } = await queueFrom([
-      node(1, { statuses: { [LANDING_CONTEXT]: asked, [URGENT_CONTEXT]: urgency } }),
+      node(1, {
+        statuses: { [LANDING_CONTEXT]: asked, [URGENT_CONTEXT]: urgency },
+        messageHeadline: "chore(cli): prepare release",
+        author: { name: "lervo-release[bot]" },
+      }),
       node(2),
       node(3, { statuses: { other: "PENDING" } }),
       node(4, { statuses: { [LANDING_CONTEXT]: { ...asked, state: "FAILURE" } } }),
@@ -97,6 +101,7 @@ describe("reading the queue", () => {
         branch: "noel/1",
         draft: false,
         fork: false,
+        tip: { author: "lervo-release[bot]", subject: "chore(cli): prepare release" },
         mergeState: "BLOCKED",
         status: asked,
         urgency,
@@ -107,6 +112,16 @@ describe("reading the queue", () => {
         urgent: true,
       },
     ]);
+  });
+
+  it("reads the newest commit of one head as it reads those of the queue", async () => {
+    const message = "chore(ade): prepare release\n\nCo-Authored-By: x";
+    const commit = { author: { name: "lervo-release[bot]" }, message };
+    const { github } = adapter({ [`GET commits/${sha(1)}`]: { commit } });
+    assert.deepEqual(await github.tip(sha(1)), {
+      author: "lervo-release[bot]",
+      subject: "chore(ade): prepare release",
+    });
   });
 
   it("lists the open landings oldest first, and takes none from a fork", async () => {

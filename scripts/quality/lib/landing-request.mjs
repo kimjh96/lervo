@@ -16,7 +16,6 @@ import {
   workflowTextLine,
 } from "./landing-notices.mjs";
 import {
-  isReleaseBranch,
   isWorkRecord,
   landingNumber,
   parseRequest,
@@ -58,9 +57,12 @@ async function refusalOf({ github, readApproval, number, head, review, urgent, l
     return landingOutcome("notOpen", { number });
   if (pullRequest.head.sha !== head)
     return landingOutcome("headMoved", { number, now: pullRequest.head.sha });
-  if (isReleaseBranch(pullRequest.head.ref) && !(await github.releaseTagged(head)))
-    return landingOutcome("releaseUntagged", { number, head });
-  return approvalRefusal({ readApproval, head, review, log });
+  const unapproved = approvalRefusal({ readApproval, head, review, log });
+  if (unapproved) return unapproved;
+  const release = isRelease({ branch: pullRequest.head.ref, tip: await github.tip(head) });
+  return release && !(await github.releaseTagged(head))
+    ? landingOutcome("releaseUntagged", { number, head })
+    : null;
 }
 
 /**

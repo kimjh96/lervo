@@ -12,6 +12,10 @@ const review = `pli_${"c".repeat(24)}`;
 const template = "## Summary\n\n## Risk and recovery\n";
 const RELEASE = 9;
 const RELEASE_HEAD = `h${RELEASE}`;
+const preparation = (part) => ({
+  author: "lervo-release[bot]",
+  subject: `chore(${part}): prepare release`,
+});
 
 /** A queue with pull requests `numbers` and a tagged release candidate that all ask to land. */
 async function queueWithRelease(numbers, { options, release } = {}) {
@@ -83,11 +87,44 @@ describe("a release in the landing queue", () => {
     assert.deepEqual(await held.run(), ["opened"]);
     assert.deepEqual(held.joined(), [[1, 2]]);
 
-    const alone = await queueWithRelease([], { options: { held: 1 } });
+    const alone = await queueWithRelease([], { options: { held: 2 } });
     await alone.askRelease();
     assert.deepEqual(await alone.run(), [RELEASE_WAITS]);
     assert.match(alone.logs[0], /^landing_merge_refused: GitHub did not merge #9\. HTTP 405/u);
     assert.deepEqual(await alone.run(), ["merged", "empty"]);
+  });
+
+  it("is tried once more in the same step when GitHub refuses it right after another merge", async () => {
+    const queue = await queueWithRelease([1, 2]);
+    await queue.run();
+    await queue.askRelease();
+    queue.add(3);
+    await queue.ask(3);
+    queue.finishRuns();
+    const { merge } = queue.github;
+    let refusals = 1;
+    const github = {
+      ...queue.github,
+      merge: async (number, head) =>
+        head === RELEASE_HEAD && refusals-- > 0
+          ? { refused: { status: 405, cause: "HTTP 405" } }
+          : merge(number, head),
+    };
+    const pauses = [];
+    const steps = await queue.run({ github, sleep: async (ms) => pauses.push(ms) });
+    assert.deepEqual(steps, ["merged", "merged", "opened"]);
+    assert.equal(pauses.length, 1);
+  });
+
+  it("is known by its tip, whatever its branch is called", async () => {
+    for (const part of ["cli", "ade"]) {
+      const release = { branch: "sena/release-inside-small-pr", tip: preparation(part) };
+      const queue = await queueWithRelease([1, 2], { release });
+      await queue.askRelease();
+      assert.deepEqual(await queue.run(), ["merged", "opened"]);
+      assert.deepEqual(queue.state.main, [RELEASE_HEAD]);
+      assert.deepEqual(queue.joined(), [[1, 2]]);
+    }
   });
 
   it("leaves the queue with the reason when it can never merge this way", async () => {
@@ -123,11 +160,13 @@ describe("a release in the landing queue", () => {
     assert.deepEqual(queue.state.main, []);
   });
 
-  it("is not a fork's pull request, whatever its branch is called", () => {
-    const branch = "lervo/release-cli";
-    assert.equal(isRelease({ branch, fork: false }), true);
-    assert.equal(isRelease({ branch, fork: true }), false);
-    assert.equal(isRelease({ branch: "sena/release", fork: false }), false);
+  it("is not a pull request that only looks like one", () => {
+    const branch = "sena/release";
+    assert.equal(isRelease({ branch, tip: preparation("cli") }), true);
+    assert.equal(isRelease({ branch, tip: { ...preparation("cli"), author: "kim" } }), false);
+    assert.equal(isRelease({ branch, tip: { ...preparation("cli"), subject: "fix: x" } }), false);
+    assert.equal(isRelease({ branch, tip: null }), false);
+    assert.equal(isRelease({ branch: "lervo/release-cli", tip: null }), true);
   });
 });
 
@@ -145,11 +184,14 @@ describe("asking for a release to land", () => {
     });
 
   it("is refused before its tag, and writes nothing", async () => {
-    const double = landingGitHubDouble();
-    double.add(RELEASE, { branch: "lervo/release-ade" });
-    const { code, exitCode } = await drive(double);
-    assert.deepEqual([code, exitCode], ["landing_release_untagged", 2]);
-    assert.equal(double.state.statuses.size, 0);
+    const inFeature = { branch: "sena/release-inside-small-pr", tip: preparation("cli") };
+    for (const release of [{ branch: "lervo/release-ade" }, inFeature]) {
+      const double = landingGitHubDouble();
+      double.add(RELEASE, release);
+      const { code, exitCode } = await drive(double);
+      assert.deepEqual([code, exitCode], ["landing_release_untagged", 2]);
+      assert.equal(double.state.statuses.size, 0);
+    }
   });
 
   it("says what it waits for, and ends when it is on main", async () => {
