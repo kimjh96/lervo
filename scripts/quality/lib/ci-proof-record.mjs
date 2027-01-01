@@ -23,7 +23,7 @@ const zip = promisify(gzip);
 const unzip = promisify(gunzip);
 
 /** Gives equal values one number, so that what thousands of files share is written once. */
-class Table {
+export class ProofTable {
   values = [];
   #ids = new Map();
 
@@ -59,8 +59,8 @@ export async function readProofSpool(directory) {
 
 /** `files`: the shard's test files. `records`: `{ file, modules: [[path, [name]]] }` of each. */
 export function createProofRecord({ run, files, records }) {
-  const names = new Table();
-  const modules = new Table();
+  const names = new ProofTable();
+  const modules = new ProofTable();
   const byFile = new Map(records.map((record) => [record.file, record.modules]));
   return {
     schemaVersion: 1,

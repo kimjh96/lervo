@@ -11,12 +11,22 @@ const workflow = resolve(import.meta.dirname, "../../../.github/workflows/test-p
 const ownRun = (id) => ({ id, head_repository: { full_name: "o/r" } });
 const shard = (status) => ({ name: "Tests (shard 1/6)", status });
 const WHOLE = { coverage: "full", testSelection: "full" };
-const recording = ({ ref = "refs/heads/main", plan = WHOLE, runs = [], jobs = {}, fails }) =>
+const recording = ({
+  ref = "refs/heads/main",
+  plan = WHOLE,
+  runs = [],
+  jobs = {},
+  fails,
+  eventName = "push",
+  proofs,
+}) =>
   readProofRecording({
     repository: "o/r",
     runId: "7",
     ref,
     plan,
+    eventName,
+    proofs,
     api: async (path) => {
       if (fails) throw new Error("HTTP 502");
       const id = /runs\/(\d+)\/jobs/u.exec(path)?.[1];
@@ -35,6 +45,22 @@ describe("which run records functions (ADR-1183, step 3)", () => {
       { plan: { ...WHOLE, coverage: "targeted" } },
     ])
       expect(await recording({ ...other, fails: true })).toEqual({ records: false });
+  });
+
+  it("is every run whose passes a later choice takes, once the choice decides (ADR-1211)", async () => {
+    const ref = "refs/heads/landing/1";
+    const run = (over) => recording({ ref, eventName: "pull_request", fails: true, ...over });
+    const unproven = { coverage: "full", testSelection: "unproven" };
+    for (const plan of [unproven, WHOLE])
+      expect(await run({ plan, proofs: "on" })).toEqual({ records: true });
+    for (const other of [
+      { plan: unproven, proofs: "observe" },
+      // A release candidate's pull request keeps its units.
+      { plan: { ...WHOLE, testSelection: "affected" }, proofs: "on" },
+      { plan: { coverage: "documentation_only", testSelection: "none" }, proofs: "on" },
+      { proofs: "on", eventName: "workflow_dispatch" },
+    ])
+      expect(await run(other)).toEqual({ records: false });
   });
 
   it("stops while an earlier run of main still tests, and says so", async () => {

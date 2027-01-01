@@ -17,6 +17,9 @@ const DOCUMENTATION = /^docs\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_.-]+\.md$/u;
 // there can change every result or which tests run, so it is verified against the full suite.
 const PLANNER =
   /^scripts\/quality\/(?:ci-plan\.mjs|lib\/(?:ci-verification-plan|ci-change-classification|ci-main-reach|ci-passed-base|ci-rerun-scope|ci-script-users|main-red-marker|main-guard|landing-queue)\.mjs)$/u;
+/** What compares a tree with older passes and chooses by them (ADR-1211). */
+const PROOF_JUDGE =
+  /^scripts\/quality\/(?:ci-proof-(?:set|choose)|lib\/ci-proof-(?!shadow-)[a-z-]+)\.mjs$/u;
 const TEST_TOOLCHAIN =
   /^scripts\/quality\/(?:ci-vitest\.config\.mjs|ci-test-durations\.json|lib\/test-[a-z-]+\.mjs|lib\/ci-test-(?!shadow-)[a-z-]+\.[cm]?js)$/u;
 const DEPENDENCY_FIELDS = [
@@ -63,6 +66,13 @@ const TEST_FILE =
 export function testToolchain(path) {
   return TEST_TOOLCHAIN.test(path);
 }
+
+/**
+ * Whether a change to `path` can change which tests run or what one of them says, so that no rule of
+ * its own run may leave a test out.
+ */
+export const judgesTests = (path) =>
+  testToolchain(path) || PLANNER.test(path) || PROOF_JUDGE.test(path);
 
 /** The unit that holds `path`, or undefined for a path outside every unit. */
 export function packageOrScriptsUnit(path) {
@@ -269,7 +279,7 @@ export function selectCiTests({ eventName, paths, workspace, reach = TEST_REACH.
       if (ADE_SPECIFICATION.test(path)) readers.add("apps/ade");
       continue;
     }
-    if (testToolchain(path) || PLANNER.test(path)) return full("test_toolchain_changed");
+    if (judgesTests(path)) return full("test_toolchain_changed");
     if (Object.hasOwn(RECORDED_READERS, path)) {
       // The reading test files run; nothing a package exports changed, so no dependent runs.
       for (const unit of RECORDED_READERS[path]) readers.add(unit);

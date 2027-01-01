@@ -15,6 +15,8 @@ import { TIMES } from "../lib/ci-proof-verdict.mjs";
 import { createCiTestLedger } from "../lib/ci-test-ledger.mjs";
 import { createProofRepository } from "./fixtures/ci-proof-repository.mjs";
 
+const NO_BUILDERS = { files: new Set(), packages: [] };
+
 const TEST = "packages/one/test/a.test.ts";
 const SOURCE = "packages/one/src/a.ts";
 const RECORDER = "scripts/quality/lib/ci-proof-recorder.mjs";
@@ -178,6 +180,7 @@ describe("marking a failure from what its trees left", () => {
       tries: await readTries(output),
       root: repository.root,
       entries: new Map(),
+      builders: NO_BUILDERS,
     });
     return { joined, pass: joined.passes[0] };
   }
@@ -231,6 +234,7 @@ describe("marking a failure from what its trees left", () => {
         after: new Map([[TEST, { result }]]),
         trees: compareTrees(repository.root, before, after),
         entries: new Map(),
+        builders: NO_BUILDERS,
         environmentChanged: null,
       });
     expect(count("passed")).toEqual({

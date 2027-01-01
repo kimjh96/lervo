@@ -13,7 +13,8 @@ export const NEEDED_JOBS = [
   "ADE ",
   "Native runtime artifacts",
   "Release manifest and SBOM",
-  "Tests (shard ",
+  // The shards, also of a run that leaves the proven files out (ADR-1211).
+  "Tests",
   "Distribution smoke checks",
 ];
 // GitHub gives a job that ran out of time the conclusion `cancelled` and says why only here.

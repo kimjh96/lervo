@@ -59,6 +59,19 @@ export function contains(git, ancestor, commit) {
 }
 
 /**
+ * The test files that failed on a red `main` that `revision` stands on: none when it stands on no red
+ * one, and `null` when nobody can tell or no file stands for the failure.
+ */
+export function failedBelow(git, revision) {
+  const red = readMainRed(git);
+  if (red.status === "none") return [];
+  if (red.status !== "read") return null;
+  const onRed = contains(git, red.marker.redCommit, revision);
+  if (onRed === false) return [];
+  return onRed === null || red.marker.selectFull ? null : red.marker.failedFiles;
+}
+
+/**
  * Writes `marker` as a commit on its red commit and pushes it over `previous`, the marker commit
  * read before, or none. The lease refuses a marker another guard run wrote meanwhile.
  */
