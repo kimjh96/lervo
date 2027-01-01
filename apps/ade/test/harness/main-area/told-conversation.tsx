@@ -5,8 +5,7 @@ import { flushSync } from "react-dom";
 
 import { MainView } from "../../../src/app/MainView";
 import { WorkspaceConversation } from "../../../src/features/conversation";
-import { useWorkspaceStore } from "../../../src/features/workspaces";
-import type { SessionStatus } from "../../../src/features/workspaces/model/types";
+import { bindWorkspaces } from "../../../src/features/workspaces";
 import {
   type Adapters,
   AdaptersProvider,
@@ -15,6 +14,8 @@ import {
 } from "../../../src/ports";
 
 import { itemsOf, words } from "./conversation-items";
+
+type StatusMessage = Extract<HostMessage, { kind: "session.status" }>;
 
 /** What can reach a conversation: a row, more of the reply it ends with, its agent at work, a question. */
 export type Told = "row" | "words" | "working" | "question";
@@ -85,13 +86,29 @@ export function ToldConversation(props: { view: string; messages: number; adapte
   );
 }
 
-/** Sets what the agent of the conversation `view` does, as the session host's status event would. */
-function agentIs(view: string, status: SessionStatus): void {
-  flushSync(() =>
-    useWorkspaceStore.setState(({ statuses }) => ({
-      statuses: { ...statuses, [sessionOf(view)]: status },
-    })),
-  );
+let following: (() => void) | undefined;
+
+/** Has the app follow what the told sessions' agents do. Its lists are never answered, so they stay. */
+function followStatuses(): void {
+  following ??= bindWorkspaces({
+    client: hostOf(0),
+    commands: { run: () => new Promise(() => undefined) },
+    lists: { load: () => null, save: () => undefined },
+    notifier: { notify: () => undefined },
+    text: () => ({ title: "", body: "" }),
+    isFocused: () => true,
+  });
+}
+
+/** Says what the agent of the conversation `view` does, as the session host's status event. */
+function agentIs(view: string, status: StatusMessage["status"]): void {
+  followStatuses();
+  sequence += 1;
+  const from = { sessionId: sessionOf(view), sequence };
+  const message: StatusMessage = { kind: "session.status", ...from, status };
+  flushSync(() => {
+    for (const listener of listeners) listener(message);
+  });
 }
 
 /** Has the conversation `view` of `messages` hear `told`, as its `at`th thing. */

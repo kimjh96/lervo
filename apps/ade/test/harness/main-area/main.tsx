@@ -336,7 +336,6 @@ function change(view: string, theme: "light" | "dark"): void {
 /** Changes to the app's own view of the conversation `view` of `messages`, whose host `tell` speaks for. */
 function changeToTold(view: string, theme: "light" | "dark", messages: number): void {
   document.documentElement.dataset.theme = theme;
-  useRoomStore.setState({ leadAgentId: null, members: {}, opening: new Set() });
   toldConversation.agentIs(view, "idle");
   render(view, <ToldConversation view={view} messages={messages} adapters={ADAPTERS} />);
 }
