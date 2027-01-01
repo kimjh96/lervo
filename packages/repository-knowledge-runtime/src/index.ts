@@ -537,6 +537,13 @@ export {
   inspectDocumentFreshnessStatus,
   type DocumentFreshnessStatusReport,
 } from "./freshness-status-report.js";
+export {
+  NEW_INSTRUCTION_DAYS,
+  readNewInstructions,
+  refreshNewInstructions,
+  type NewInstructionRecord,
+  type RecordedInstruction,
+} from "./new-instruction-record.js";
 export { maintenanceStepsStatus } from "./maintenance-steps-status.js";
 export { type HeldFreshnessCandidate } from "./freshness-held-candidates.js";
 export { assertFreshnessEventsWritable } from "./freshness-events.js";

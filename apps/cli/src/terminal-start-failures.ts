@@ -28,6 +28,10 @@ const PARTS = {
     next: `Its last summary and your last turns are not here: what you promised, and what you were told not to do, may be missing. ${READ_WORK}`,
   },
   resume: { failed: "restore what this session was doing", next: READ_WORK },
+  new_instructions: {
+    failed: "read the instructions written since this folder's commit",
+    next: "Before work that `AGENTS.md` covers, read it on the base branch too.",
+  },
   room: { failed: "read this conversation's room", next: READ_WORK },
   epoch: {
     failed: "replace the record of this session's earlier start",
@@ -66,7 +70,7 @@ export const repositoryStartFailure = (error: unknown): TerminalStartFailure | n
 /** The line that says what a start could not bring, why, and what to do instead. */
 export function startFailureLine({ part, code }: TerminalStartFailure): string {
   const { failed, next } = PARTS[part];
-  return `Lervo could not ${failed} at this start (${code}). ${next}`;
+  return `${code}: Lervo could not ${failed} at this start. ${next}`;
 }
 
 /** What a start's answer calls these lines when it has no room for them. */

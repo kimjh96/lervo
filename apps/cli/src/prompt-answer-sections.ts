@@ -7,6 +7,7 @@ const SEPARATOR = "\n\n";
 /** What the notice calls each section that waits for a later answer when this one has no room. */
 export const WAITING_SECTION = {
   stoppedServices: "a Lervo service that is off on this computer",
+  newInstructions: "instructions written since you last read them",
   oldMessages: "messages held for you before work records",
   outgrownCommands: "why Lervo ended a command of this session",
   proposals: "reviewed proposals for documents (`lervo knowledge proposal list`)",

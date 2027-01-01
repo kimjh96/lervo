@@ -29,6 +29,7 @@ import { deliverPromptMemory } from "./terminal-memory-delivery.js";
 import { proposalContextAtPrompt } from "./terminal-proposal-gate.js";
 import { stoppedServiceAtPrompt } from "./terminal-stopped-service.js";
 import { memorySessionAgent } from "./memory-session-agent.js";
+import { newInstructionsNotice, newInstructionsUnread } from "./terminal-new-instructions.js";
 import { outgrownCommandLines } from "./terminal-outgrown-command.js";
 import { promptOldMessages } from "./terminal-old-messages.js";
 import type { ShownOldMessages } from "./old-room-messages.js";
@@ -247,6 +248,24 @@ async function promptContextWithKnowledge(input: PromptDraftInput): Promise<Prom
       oldMessages: null,
       ending: await ending,
     };
+  const waiting = await waitingSections(input, prepared.sessionAgentId, oldMessages);
+  return {
+    context: prepared,
+    added: { knowledge, memory, waiting },
+    oldMessages,
+    ending: await ending,
+  };
+}
+
+/**
+ * The sections that wait for a later prompt when this answer has no room for them, in the order
+ * they are given room.
+ */
+async function waitingSections(
+  input: PromptDraftInput,
+  agentId: string | null,
+  oldMessages: ShownOldMessages | null,
+): Promise<WaitingSection[]> {
   // After the rest, so a prompt whose context fails never counts as having shown a proposal.
   const proposals = await proposalContextAtPrompt({
     evidenceRoot: input.root,
@@ -256,12 +275,16 @@ async function promptContextWithKnowledge(input: PromptDraftInput): Promise<Prom
     now: new Date(input.occurredAt),
     deadline: input.deadlineMs,
   });
-  const [outgrown, stopped] = await Promise.all([
+  const [outgrown, stopped, instructions] = await Promise.all([
     outgrownCommandLines(input, input.environment),
-    stoppedServiceAtPrompt({ ...input, agentId: prepared.sessionAgentId }),
+    stoppedServiceAtPrompt({ ...input, agentId }),
+    withinTerminalDeadline(input.deadlineMs, "new_instructions", () =>
+      newInstructionsNotice({ ...input, evidenceRoot: input.root, emptied: false }),
+    ).catch(newInstructionsUnread),
   ]);
-  const waiting: WaitingSection[] = [
+  return [
     ...(stopped === null ? [] : [{ name: WAITING_SECTION.stoppedServices, ...stopped }]),
+    ...(instructions === null ? [] : [{ name: WAITING_SECTION.newInstructions, ...instructions }]),
     ...(oldMessages === null
       ? []
       : // Settled with the turn's records, which name what the answer showed.
@@ -271,12 +294,6 @@ async function promptContextWithKnowledge(input: PromptDraftInput): Promise<Prom
       ? []
       : [{ name: WAITING_SECTION.proposals, text: proposals.text, shown: proposals.shown }]),
   ];
-  return {
-    context: prepared,
-    added: { knowledge, memory, waiting },
-    oldMessages,
-    ending: await ending,
-  };
 }
 
 /**

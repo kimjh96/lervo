@@ -10,6 +10,7 @@ import {
   inspectKnowledgeResidentHealth,
   readConvergenceContinuityState,
   readConvergenceOwnerFence,
+  refreshNewInstructions,
   reobserveConvergence,
 } from "@lervo/repository-knowledge-runtime";
 import type { CapturedMoment } from "./inspected-moment.js";
@@ -57,13 +58,14 @@ async function state<T>(root: string, path: string): Promise<T | null> {
   }
 }
 
-/** What one prefetch captured, and the step after publication that failed, if one did. */
+/** What one prefetch captured, and what failed after publication, if anything did. */
 export interface RepositoryHealthPrefetch {
   /** The repository as the prefetch captured it, so a caller reuses that one walk. */
   readonly repository: CapturedMoment;
   /**
-   * The record of unshown stops when it could not be written (ADR-0852 decision 7). The steps
-   * after it ran anyway; the caller reports it once its own steps are under way. Null otherwise.
+   * The record of unshown stops when it could not be written (ADR-0852 decision 7), and that of new
+   * instructions when it could not be brought up to date (ADR-1219). The steps after them ran
+   * anyway; the caller reports it once its own steps are under way. Null otherwise.
    */
   readonly failure: Error | null;
 }
@@ -199,12 +201,25 @@ export async function prefetchRepositoryHealth(
       );
     // ADR-0549: the learned notice is prepared here, off the prompt path. Failure loses one notice.
     await refreshLearnedNotice(root, now).catch(() => undefined);
+    // ADR-1219: what the base branch says now that running agents have not read. Failure leaves the
+    // record of the last look.
+    await refreshNewInstructions(root, now).catch((error: unknown) => {
+      failure = bothFailures(failure, error);
+    });
     // ADR-0550: a weekly provider-free replay keeps the Find evaluation current.
     await refreshFindReplay(root, now).catch(() => undefined);
   } finally {
     await storage.close();
   }
   return { repository: snapshot, failure };
+}
+
+/** One error for what failed after publishing, so that neither hides the other. */
+function bothFailures(earlier: Error | null, error: unknown): Error {
+  const later = error instanceof Error ? error : new Error(String(error));
+  return earlier === null
+    ? later
+    : new AggregateError([earlier, later], `${earlier.message} ${later.message}`);
 }
 
 async function refreshLearnedNotice(root: string, now: Date): Promise<void> {

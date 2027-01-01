@@ -131,9 +131,8 @@ describe("a prompt's answer within the provider's limit", () => {
     const room = promptAnswerRoom(beside, LIMIT);
     expect(room).toBeGreaterThan(500);
     const memory = "m".repeat(room);
-    const all = (["stoppedServices", "oldMessages", "outgrownCommands", "proposals"] as const).map(
-      (name) => waiting(name, LIMIT),
-    );
+    const names = Object.keys(WAITING_SECTION) as (keyof typeof WAITING_SECTION)[];
+    const all = names.map((name) => waiting(name, LIMIT));
     const answer = fitPromptAnswer(
       parts({ knowledge, memory, bootstrapNotice, waiting: all }),
       LIMIT,

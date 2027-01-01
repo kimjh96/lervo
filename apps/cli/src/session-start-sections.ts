@@ -16,6 +16,8 @@ const KEPT_LONGEST_FIRST = [
   "left_off",
   "plan",
   "work",
+  // Comes with a later prompt when this start has no room for it.
+  "new_instructions",
   "other_sessions",
   "repository",
   "team",

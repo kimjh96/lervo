@@ -495,6 +495,38 @@
     "defaultMessage": "Review {shortHead}, which landed for {itemId} without the commit you approved",
     "description": "Title of the review when the approved commit is not in the landed history."
   },
+  "newInstructions.changed": {
+    "defaultMessage": "Sections of linked documents with other new text, by document: {documents}. Before work that one of them covers, read `git diff {since} {revision} -- '<document>'`.",
+    "description": "In an agent's session start, after the quoted new instructions. documents lists repository paths, each with its number of sections; since and revision are shortened commits."
+  },
+  "newInstructions.head": {
+    "defaultMessage": "Instructions written in the last {days} days, from {branch} at commit {revision}. Follow them in how you work now. This folder stands on commit {folder}: judge its code and documents by that commit, not by this text.",
+    "description": "First line of what an agent is told of new text in the repository's instructions. branch is the base branch, revision and folder are shortened commits."
+  },
+  "newInstructions.headFolderUnknown": {
+    "defaultMessage": "Instructions written in the last {days} days, from {branch} at commit {revision}. Follow them in how you work now. Which commit this folder stands on is unknown, and it may be older: judge its code and documents by what they say, not by this text.",
+    "description": "newInstructions.head when the commit of the agent's folder could not be found."
+  },
+  "newInstructions.left": {
+    "defaultMessage": "{count, plural, one {{count} more new text} other {{count} more new texts}} had no room here; read {count, plural, one {it} other {them}} before work {count, plural, one {it covers} other {they cover}}: {places}.",
+    "description": "After the quoted new instructions. places lists documents and headings."
+  },
+  "newInstructions.text": {
+    "defaultMessage": "- {place}: {text}{missing, plural, =0 {} one { (this folder does not have {names})} other { (this folder does not have {names})}}",
+    "description": "One new instruction. place is a document and its heading, text the document's own words, and names the files it names that the agent's folder lacks."
+  },
+  "newInstructions.toldAgain": {
+    "defaultMessage": "{code}: Lervo could not record that this session was told the new instructions. They come again with the next prompt.",
+    "description": "On a hook's standard error, when a session start told an agent new instructions and the record of it could not be written. code is a fixed code."
+  },
+  "newInstructions.unread": {
+    "defaultMessage": "{code}: Lervo could not read the instructions written since you began. Before work that AGENTS.md covers, read it on the base branch too.",
+    "description": "In the answer to an agent's prompt, in place of new instructions. code is a fixed code."
+  },
+  "newInstructions.withdrawn": {
+    "defaultMessage": "- No longer an instruction, {place}: {text}",
+    "description": "An instruction this agent was told earlier and that the base branch no longer holds. text is its earlier words."
+  },
   "ownerRule.intake.partlyReplaced": {
     "defaultMessage": "replaced in part, still in force: {paths}; see the sentences with lervo knowledge rules show <rule-id>",
     "description": "Line after an owner rule was stored, naming the older rules it replaced only some sentences of."

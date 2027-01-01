@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-29
 Amends: [ADR-0719](../0719-deliver-every-repository-wide-owner-rule-in-full-from-a-set-built-once.md) (the room a prompt has for rules not yet received, and that it always holds one whole rule), [ADR-0956](../../../coordination/work-records/left-programs/0956-end-a-command-that-takes-half-of-the-computers-memory.md) (a prompt without room names the note on an ended command and brings it later), [ADR-1046](1046-end-every-prompt-answer-with-the-owner-rules-for-every-reply.md) (a cached base beside long rules may hold less than its 4,096 bytes)
+Amended by: [ADR-1219](1219-tell-running-agents-the-instructions-written-since-they-began.md) (one more section that waits)
 Related: [ADR-0919](0919-answer-a-session-start-with-whole-sections-within-the-providers-limit.md) (the same bound for a session start), [knowledge delivery](../../../../specifications/knowledge/knowledge-store/delivery.md#the-end-of-each-prompt-and-tool-answer), `pli_b00bf7c4a33a98d3d5881f9e`
 
 ## Context
@@ -17,7 +18,7 @@ Claude Code gives a hook's answer to the model whole up to a limit. A longer ans
 
 1. **The adapter says how long an answer the provider shows whole** (`wholeAnswerCharacters`): 9,998 for Claude. Codex's limit is a setting Lervo does not read, so its value is null and nothing is bounded for it, as before. `contextCharacterLimit` stays Lervo's own lower bound for the other hooks.
 2. **The rules for every reply are never cut or left out.** Everything else makes room for them, in this order:
-   1. Sections that come again until they were shown wait: proposals for documents, then why Lervo ended a command, then messages held before work records.
+   1. Sections that come again until they were shown wait: proposals for documents, then why Lervo ended a command, then messages held before work records, then instructions written since the session began (ADR-1219).
    2. The prepared context is cut at its end, with its own marker. The turn's record then names no workstream as delivered.
 3. **What is left out is named.** One line gives the limit and each section, and the command that shows it where there is one. A waiting section is settled only when the answer held it. When the rules leave no room for this line, it goes before they do, and after it the notice of a fresh clone.
 4. **What is recorded as delivered fits.** Rules and memory record their delivery before the answer is put together. Each asks for its room when it chooses, less the longest notice. An entry without room is not recorded, so a later prompt or call can bring it. Memory is chosen after the rules the prompt carries, and the session's marks are read again then, so neither forgets what the other delivered.

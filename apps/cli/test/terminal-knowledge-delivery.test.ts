@@ -178,7 +178,7 @@ describe("knowledge delivery through terminal hooks (ADR-0687)", () => {
       await putBack();
     }
     expect(start).toContain(
-      `Lervo could not deliver knowledge at this start (${BROKEN_STORE_CODE}). Read the owner rules now with \`lervo knowledge rules\` and \`lervo knowledge rules show <rule-id>\`.`,
+      `${BROKEN_STORE_CODE}: Lervo could not deliver knowledge at this start. Read the owner rules now with \`lervo knowledge rules\` and \`lervo knowledge rules show <rule-id>\`.`,
     );
     expect((await read()).hookSpecificOutput?.additionalContext).toContain("Split CLI modules");
   });
@@ -224,7 +224,7 @@ describe("knowledge delivery through terminal hooks (ADR-0687)", () => {
     expect((reset as NodeJS.ErrnoException).code).toBe("EACCES");
     expect((delivery as NodeJS.ErrnoException).code).toBe(BROKEN_STORE_CODE);
     expect(start).toContain(
-      `Lervo could not deliver knowledge at this start (${BROKEN_STORE_CODE}).`,
+      `${BROKEN_STORE_CODE}: Lervo could not deliver knowledge at this start.`,
     );
   });
 

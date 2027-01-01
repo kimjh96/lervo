@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-24
 Amends: [ADR-0728](../0728-carry-the-owner-rules-for-every-reply-in-the-session-system-prompt.md) (what the session block carries, and what its size notice counts)
+Amended by: [ADR-1219](1219-tell-running-agents-the-instructions-written-since-they-began.md) (the sections of a start and the order they are given up in)
 Related: [ADR-0719](../0719-deliver-every-repository-wide-owner-rule-in-full-from-a-set-built-once.md) (rule parts at a start), [ADR-0900](0900-settle-every-delivery-that-waits-to-be-observed.md) (how a delivery is observed), [knowledge delivery](../../../../specifications/knowledge/knowledge-store/delivery.md#session-start)
 
 ## Context

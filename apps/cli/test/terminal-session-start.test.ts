@@ -142,7 +142,7 @@ it("says when a session that continues another began without its context (ADR-11
     ((await sessionStart(source)).output?.hookSpecificOutput as { additionalContext: string })
       .additionalContext;
   const failed = (code: string) =>
-    `Lervo could not carry the context of your earlier session into this one at this start (${code}).`;
+    `${code}: Lervo could not carry the context of your earlier session into this one at this start.`;
 
   await launched(CONTEXT_NOT_CARRIED.uncompacted);
   expect(await said("startup")).toContain(failed(CONTEXT_NOT_CARRIED.uncompacted));
@@ -168,7 +168,7 @@ it("still answers with the base block when the epoch cannot be written safely", 
   const context = (output?.hookSpecificOutput as { additionalContext: string }).additionalContext;
   expect(context).toContain("Lervo base context for this session start (epoch tepoch_");
   expect(context).toContain(
-    "Lervo could not replace the record of this session's earlier start at this start (unexpected_error).",
+    "unexpected_error: Lervo could not replace the record of this session's earlier start at this start.",
   );
   expect(await readdir(elsewhere)).toEqual([]);
   await rm(elsewhere, { recursive: true, force: true });
@@ -247,7 +247,7 @@ it("says that the repository cannot be read, and never blocks", async () => {
   expect(code).toBe(0);
   const { additionalContext } = output?.hookSpecificOutput as { additionalContext: string };
   expect(additionalContext).toMatch(
-    /^Lervo could not find this session's repository at this start \(unexpected_error\)\./u,
+    /^unexpected_error: Lervo could not find this session's repository at this start\./u,
   );
   expect(additionalContext).toContain("`lervo knowledge rules`");
 });

@@ -96,6 +96,11 @@ export interface TerminalKnowledgeSession extends KnowledgeDeliverySessionState,
    */
   governingToldPaths?: string[];
   /**
+   * The newest change of the repository's new instructions this context was told (ADR-1219); absent
+   * while it was told of none, and forgotten when the context is emptied.
+   */
+  newInstructionsToldThrough?: number;
+  /**
    * Rules a read of this context named only, for space, the first left out first; a later answer
    * brings them whole (ADR-1196). Forgotten when the context is emptied.
    */
@@ -221,6 +226,7 @@ export function emptiedKnowledgeSession(
     everyReplyRecorded: _ending,
     launchRules: _launch,
     governingToldPaths: _told,
+    newInstructionsToldThrough: _instructions,
     rulesLeftOut: _leftOut,
     unprovenWrites,
     lastWrittenPaths,

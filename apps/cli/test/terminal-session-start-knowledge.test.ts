@@ -68,9 +68,9 @@ const RULE = "Respond to the owner in Korean.";
 const BASE = "Lervo base context for this session resume";
 /** The first base line, which a subagent's start carries too. */
 const BASE_LINE = "Lervo compact terminal context.";
-const NO_BASE = "Lervo could not read the base context at this start (unexpected_error).";
+const NO_BASE = "unexpected_error: Lervo could not read the base context at this start.";
 const NOT_DELIVERED =
-  "Lervo could not deliver knowledge at this start (hook_deadline_exceeded). Read the owner rules now";
+  "hook_deadline_exceeded: Lervo could not deliver knowledge at this start. Read the owner rules now";
 const SESSION = "session-1";
 
 let root: string;
@@ -181,7 +181,7 @@ it("says that it could not replace the epoch, and keeps the rest", async () => {
   expect(text).toContain(BASE);
   expect(text).toContain(RULE);
   expect(text).toContain(
-    "Lervo could not replace the record of this session's earlier start at this start (unexpected_error).",
+    "unexpected_error: Lervo could not replace the record of this session's earlier start at this start.",
   );
 });
 
@@ -192,7 +192,7 @@ it("names the epoch, and what waited behind it, when replacing it takes the time
   const lines = (await answer(sessionStart, 2_000)).split("\n");
   const missed = (what: string) =>
     lines.filter((line) =>
-      line.startsWith(`Lervo could not ${what} at this start (hook_deadline_exceeded).`),
+      line.startsWith(`hook_deadline_exceeded: Lervo could not ${what} at this start.`),
     );
   expect(missed("replace the record of this session's earlier start")).toHaveLength(1);
   expect(missed("find which agent this session runs as")).toHaveLength(1);
@@ -208,7 +208,7 @@ it.each([
   steps.roots = (actual) => (looks++ === 0 ? testEnded : actual());
   const text = await answer(start, 1_000);
   expect(text).toContain(
-    "Lervo could not find this session's repository at this start (hook_deadline_exceeded).",
+    "hook_deadline_exceeded: Lervo could not find this session's repository at this start.",
   );
   expect(text).toContain("`lervo knowledge rules`");
 });
@@ -222,7 +222,7 @@ it.each([
   expect(text).toContain(BASE_LINE);
   expect(text).toContain(RULE);
   expect(text).toContain(
-    "Lervo could not find which agent this session runs as at this start (unexpected_error).",
+    "unexpected_error: Lervo could not find which agent this session runs as at this start.",
   );
 });
 

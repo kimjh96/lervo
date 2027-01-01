@@ -107,6 +107,14 @@ export type {
   RetainedDocumentPlacement,
   SemanticRouteEvidence,
 } from "./document-route-resolution.js";
+export { INSTRUCTION_ENTRYPOINT_PATH } from "./recorded-entrypoints.js";
+export {
+  linkedInstructionDocuments,
+  newInstructionText,
+  saysInstruction,
+  type ChangedInstructionSections,
+  type NewInstructionText,
+} from "./new-instruction-text.js";
 export type {
   RepositoryLayoutDeferredDocument,
   RepositoryLayoutRetainedDocument,

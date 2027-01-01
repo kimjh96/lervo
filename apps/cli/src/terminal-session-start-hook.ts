@@ -23,22 +23,21 @@ import { terminalProviderSessionDigest } from "./terminal-event-coordinates.js";
 import { TERMINAL_HOOK_BUDGET_MS, withinTerminalDeadline } from "./terminal-hook-budget.js";
 import type { ParsedSessionStartInput } from "./terminal-hook-contract.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
-import { answerLimit, knowledgeReading } from "./terminal-knowledge-reading.js";
+import { newInstructionsAtStart, newInstructionsToldAgain } from "./terminal-new-instructions.js";
+import { contextResets, knowledgeReading } from "./terminal-knowledge-reading.js";
 import {
   newTerminalEpochId,
   prepareTerminalSessionStart,
   startTerminalEpoch,
-  type TerminalSessionStart,
 } from "./terminal-session-start.js";
 import { answerRulePart } from "./terminal-rule-part-hook.js";
 import { requestOpenTerminalTurnSettlement } from "./terminal-turn-settlement.js";
 import { settleOpenTurnAtCachedPrompt } from "./terminal-cached-base-turn-record.js";
 import { launchTerminalTurnSettlements } from "./terminal-turn-settlement-lease.js";
 import { answerSubagentStart, startsSubagent } from "./terminal-subagent-start.js";
+import { startAnswer, startKnowledgeLimit, startSections } from "./terminal-start-answer.js";
 import {
-  START_FAILURES_NAME,
   repositoryStartFailure,
-  startFailureLines,
   terminalStartFailure,
   type TerminalStartFailure,
   type TerminalStartPart,
@@ -46,17 +45,6 @@ import {
 import type { CliIo } from "./types.js";
 import { earlierContextFailure } from "./hosted-context-carry.js";
 import { readResumeSections } from "./session-resume-read.js";
-import {
-  keepOmittedStart,
-  omittedStartPath,
-  type OmittedStartSession,
-} from "./session-start-omitted.js";
-import {
-  fitStartSections,
-  startKnowledgeRoom,
-  type StartSection,
-} from "./session-start-sections.js";
-import { WORKSTREAM_NOT_INSPECTED } from "./terminal-degraded-context.js";
 
 /**
  * ADR-0669: a cached-base prompt of this session after its open turn ended that turn, which is
@@ -199,14 +187,11 @@ export async function answerSessionStart(
           session: input,
           agentId: found?.agentId ?? null,
           conversationId: found?.conversationId ?? null,
-          knowledgeCharacterLimit: startKnowledgeRoom(answerLimit(provider), [
-            TEXT_NOT_KEPT,
-            textKeptAt({
-              evidenceRoot: resolved.evidenceRoot,
-              provider,
-              providerSessionId: input.providerSessionId,
-            }),
-          ]),
+          knowledgeCharacterLimit: startKnowledgeLimit({
+            evidenceRoot: resolved.evidenceRoot,
+            provider,
+            providerSessionId: input.providerSessionId,
+          }),
           epochId,
           deadline: startedAt + TERMINAL_HOOK_BUDGET_MS,
           now,
@@ -235,82 +220,32 @@ export async function answerSessionStart(
             worktree: resolved.executionRoot,
           }),
         ).catch(failed("resume"));
+  const instructions =
+    resolved === null
+      ? null
+      : await newInstructionsAtStart({
+          ...{ ...resolved, provider, providerSessionId: input.providerSessionId },
+          emptied: contextResets(provider, input.source),
+          deadline: startedAt + TERMINAL_HOOK_BUDGET_MS,
+        }).catch(failed("new_instructions"));
   const context = await startAnswer(
     provider,
     input,
     resolved?.evidenceRoot ?? null,
-    startSections(resumed, base, room, failures),
+    startSections(resumed, base, room, failures, instructions),
   );
   io.stdout(
     context.length === 0
       ? HOOK_NO_ANSWER
       : `${JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: context } })}\n`,
   );
+  // Left out of this start, they come with the next prompt.
+  if (instructions !== null && context.includes(instructions.text))
+    await instructions
+      .shown()
+      .catch((error: unknown) => io.stderr(newInstructionsToldAgain(error)));
   // Schema 12: a resumed session whose last turn no Stop closed settles that turn now.
   await settleOnSessionStart(io.cwd, provider, input).catch(() => false);
-}
-
-/** The start's sections in reading order: the agent's own state, the base block, then its room. */
-function startSections(
-  resumed: readonly StartSection[] | null,
-  base: TerminalSessionStart | null,
-  room: readonly StartSection[] | null,
-  failures: readonly TerminalStartFailure[],
-): StartSection[] {
-  // The restored plan says how current it is, so the headline's own caveat goes (ADR-0726).
-  const showsPlan = resumed?.some((section) => section.kind === "plan") === true;
-  const repository = (base?.repository ?? []).filter(
-    (line) => !(showsPlan && line === WORKSTREAM_NOT_INSPECTED),
-  );
-  const section = (
-    kind: StartSection["kind"],
-    name: string,
-    text: string | null,
-  ): StartSection[] => (text === null ? [] : [{ kind, name, text }]);
-  return [
-    ...(resumed ?? []),
-    ...section(
-      "failures",
-      START_FAILURES_NAME,
-      startFailureLines([...failures, ...(base?.failures ?? [])]),
-    ),
-    ...section("epoch", "the base context", base?.epoch ?? null),
-    ...section(
-      "repository",
-      "the repository's publication policy and workstream headline",
-      repository.length === 0 ? null : repository.join("\n\n"),
-    ),
-    ...section("knowledge", "knowledge", base?.knowledge ?? null),
-    ...(room ?? []),
-  ];
-}
-
-/** Where the text a start left out is, as its notice says it. */
-const TEXT_NOT_KEPT = "Lervo could not keep their text (session_start_omitted_unwritten).";
-const textKeptAt = (session: OmittedStartSession) =>
-  `Read them in ${omittedStartPath(session)} when you need them.`;
-
-/**
- * The answer within the provider's limit (ADR-0919). What it leaves out is kept in the session's
- * own file, which the answer names; when that write fails, the answer says so instead.
- */
-async function startAnswer(
-  provider: TerminalIntegrationProvider,
-  input: { providerSessionId: string },
-  evidenceRoot: string | null,
-  sections: readonly StartSection[],
-): Promise<string> {
-  const limit = answerLimit(provider);
-  if (evidenceRoot === null) return fitStartSections(sections, limit, TEXT_NOT_KEPT).text;
-  const session = { evidenceRoot, provider, providerSessionId: input.providerSessionId };
-  const fitted = fitStartSections(sections, limit, textKeptAt(session));
-  const kept = await keepOmittedStart(session, fitted.omitted, new Date()).then(
-    () => true,
-    () => false,
-  );
-  return kept || fitted.omitted.length === 0
-    ? fitted.text
-    : fitStartSections(sections, limit, TEXT_NOT_KEPT).text;
 }
 
 /**

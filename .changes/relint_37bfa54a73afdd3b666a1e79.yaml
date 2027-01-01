@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_37bfa54a73afdd3b666a1e79"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Tell agents that are already working, or that stand on an older commit, the instructions their repository's documents gained since"

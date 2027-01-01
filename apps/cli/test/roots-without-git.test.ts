@@ -168,7 +168,7 @@ describe.skipIf(process.platform === "win32")("a linked worktree Git does not an
     const { main, worktree } = await repository();
     await gitThat(REFUSES, main);
     const start = await hook(worktree, { hook_event_name: "SessionStart", source: "startup" });
-    expect(start.answer).toContain(`at this start (${UNANSWERED.code})`);
+    expect(start.answer).toContain(`${UNANSWERED.code}: Lervo could not`);
     const call = { hook_event_name: "PreToolUse", tool_use_id: "call" };
     const commit = await hook(
       worktree,
