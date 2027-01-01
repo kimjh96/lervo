@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_faa13386e63401d7be0f0fd1"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Find repository edits and commits that macOS did not report while another file watch opened or closed"

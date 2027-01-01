@@ -31,7 +31,10 @@ export type FoundScanPath =
 
 /** Which paths a scan has now, when they may not be the ones an earlier scan had. */
 export interface ScanPathChanges {
-  /** Every link and excluded name in the folders that were walked again, and each file new there. */
+  /**
+   * Every link and excluded name in the folders that were walked again, and each file new there but
+   * for the generated ones the scan left out.
+   */
   found: FoundScanPath[];
   /** Whether the walk still finds this path of the earlier scan, as what it was. */
   stands(path: string, kind: ScanPathKind): boolean;
@@ -50,6 +53,8 @@ export interface FollowedScanChanges extends RepositoryScanChanges {
 export async function repositoryScanPathChanges(asked: {
   fingerprint: RepositoryScanFingerprint;
   observations: RepositoryScanObservations;
+  /** The generated files the scan left out, which are none of its files. */
+  generatedPathsLeftOut: readonly string[];
   /** The policy's limit of the files a scan walks. */
   maxFiles: number;
   signal: AbortSignal | undefined;
@@ -64,7 +69,7 @@ export async function repositoryScanPathChanges(asked: {
         ? null
         : { ...scanInputChanges(fingerprint, observed), paths: null };
     const walked = await walkedFolders(asked, observed, folders);
-    return walked === null ? null : withWalkedFolders(fingerprint, observed, walked);
+    return walked === null ? null : withWalkedFolders(asked, observed, walked);
   });
 }
 
@@ -144,7 +149,7 @@ async function walkedFolders(
 }
 
 function withWalkedFolders(
-  fingerprint: RepositoryScanFingerprint,
+  { fingerprint, generatedPathsLeftOut }: Parameters<typeof repositoryScanPathChanges>[0],
   observed: ObservedScanInputs,
   { steps, held, gone }: WalkedFolders,
 ): FollowedScanChanges | null {
@@ -165,13 +170,14 @@ function withWalkedFolders(
     const folder = folderOf(repositoryPath(root, absolute));
     return reached(folder) && !held.has(folder);
   });
+  const leftOut = new Set(generatedPathsLeftOut);
   const found: FoundScanPath[] = [];
   for (const step of steps) {
     if (step.kind === "failure") throw step.error;
     if (step.kind === "listing") directories.set(step.directory, listingDigest(step.entries));
     else if (step.kind === "nested_working_tree") nestedWorkingTrees.push(step.absolute);
     else if (step.kind === "excluded" || step.kind === "symbolic_link") found.push(step);
-    else if (step.kind === "file" && !files.has(step.path)) {
+    else if (step.kind === "file" && !files.has(step.path) && !leftOut.has(step.path)) {
       const { path, absolute, stat } = step;
       if (stat.kind !== "observed") return null;
       files.set(path, scannedFileStamp(absolute, stat.stats, stat.observedAtMilliseconds, true));

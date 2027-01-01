@@ -5,7 +5,10 @@
 /* global document, getComputedStyle, requestAnimationFrame -- handed to the page */
 import assert from "node:assert/strict";
 
-import { lane, LANDED_MS } from "./opening-still-checks.mjs";
+import { lane } from "./opening-still-checks.mjs";
+import { scrollDrawn, settle } from "./page-settle.mjs";
+
+const LOG = 'main [role="log"]';
 
 /** How many rows a long conversation holds: more than land at once, so most land after it shows. */
 const LONG = 120;
@@ -17,7 +20,7 @@ const CAME = 4;
  * the length ends on is another once a message came, so the end is another than the one left.
  */
 const RETURNED = 300;
-/** How long a row that came, or a scroll, is given to come to rest, in ms. */
+/** How long a row that came is watched, in ms. */
 const RESTS_MS = 450;
 /** How far a reader goes up before a message comes, in px. */
 const AWAY_PX = 300;
@@ -26,31 +29,42 @@ const SAME_PX = 0.05;
 
 /**
  * Opens a conversation with `rows` and reads, after each frame, the room between its newest row and the
- * status line, and where the line stands, from the first frame that shows rows on.
+ * status line, and where the line stands, from the first frame that shows rows on until all have landed.
  */
-const roomsAbove = (page, theme, rows) =>
-  page.evaluate(
-    async ([mode, items, watched]) => {
+async function roomsAbove(page, theme, rows) {
+  await page.evaluate(
+    ([mode, items]) => {
       const driver = globalThis.__mainArea;
       const rooms = [];
       const last = [];
-      driver.open(mode);
-      driver.bringLanes([items]);
-      const start = performance.now();
-      while (performance.now() - start < watched) {
-        await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
+      let reads = true;
+      // A timer would count as work the page still has to do (`settle`).
+      const afterFrame = new MessageChannel();
+      const read = () => {
+        if (!reads) return;
+        requestAnimationFrame(() => afterFrame.port2.postMessage(null));
         const list = document.querySelector('main [role="log"] > [data-placed]');
         const shown = [...(list?.querySelectorAll("[data-index]") ?? [])];
-        if (shown.length === 0) continue;
+        if (shown.length === 0) return;
         last.push(Math.max(...shown.map((row) => Number(row.dataset.index))));
         const end = Math.max(...shown.map((row) => row.getBoundingClientRect().bottom));
         const line = document.querySelector("main [data-working-line]").getBoundingClientRect().top;
         rooms.push([line - end, line]);
-      }
-      return { rooms, landed: last.at(-1) - last[0] };
+      };
+      afterFrame.port1.onmessage = read;
+      globalThis.__roomsRead = () => {
+        reads = false;
+        return { rooms, landed: last.at(-1) - last[0] };
+      };
+      driver.open(mode);
+      driver.bringLanes([items]);
+      read();
     },
-    [theme, rows, 2 * LANDED_MS],
+    [theme, rows],
   );
+  await settle(page);
+  return page.evaluate(() => globalThis.__roomsRead());
+}
 
 /**
  * Brings messages one by one to a conversation that does not fill its view, and answers every place its
@@ -107,6 +121,13 @@ const partsInView = (page) =>
     },
     [CAME, RESTS_MS],
   );
+
+/** Wheels by `px` and waits until the scroll and the list rest. */
+async function wheels(page, px) {
+  await page.mouse.wheel(0, px);
+  await scrollDrawn(page, LOG, 0);
+  await settle(page);
+}
 
 /** How the newest row rests: its room to what floats over the end, the room it is due, and the scroll left. */
 const atRest = (page) =>
@@ -171,16 +192,14 @@ export const endRestChecks = (theme, show) => [
     `a reader back at the end stands at it, whatever came meanwhile, in ${theme}`,
     async (page) => {
       await show(page, RETURNED, "reply");
-      const box = await page.locator('main [role="log"]').boundingBox();
+      const box = await page.locator(LOG).boundingBox();
       await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
       for (let round = 0; round < CAME; round += 1) {
-        await page.mouse.wheel(0, -AWAY_PX);
-        await page.waitForTimeout(RESTS_MS);
+        await wheels(page, -AWAY_PX);
         await page.evaluate((at) => globalThis.__mainArea.arrive("message", at), 40_000 + round);
-        await page.waitForTimeout(RESTS_MS);
+        await settle(page);
         assert.ok((await atRest(page)).left > SAME_PX, `${theme}: the reader never left the end`);
-        await page.mouse.wheel(0, 3 * AWAY_PX);
-        await page.waitForTimeout(2 * RESTS_MS);
+        await wheels(page, 3 * AWAY_PX);
         const { room, due, left } = await atRest(page);
         const says = `${theme}, return ${round + 1}: the room is ${room.toFixed(2)} px of ${due}, and ${left} px are left`;
         assert.ok(left <= SAME_PX && Math.abs(room - due) <= SAME_PX, says);

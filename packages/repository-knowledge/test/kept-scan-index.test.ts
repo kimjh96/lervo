@@ -86,9 +86,10 @@ describe("snapshot ids by group", () => {
   });
 
   it("gives an index that replaced a source every identity a scan of it gives", () => {
-    const replaced = KeptScanIndex.of(scan)!.replacing([
-      { source: edited, units: unitsOf(edited) },
-    ])!;
+    const replaced = KeptScanIndex.of(scan)!.changed({
+      placed: [{ source: edited, units: unitsOf(edited) }],
+      gone: [],
+    })!;
     expect(replaced.projection()).toEqual(KeptScanIndex.of(editedScan)!.projection());
     expect(replaced.snapshotId).toBe(editedScan.snapshotId);
     expect(replaced.snapshotId).not.toBe(scan.snapshotId);
@@ -132,11 +133,4 @@ describe("a kept index that has to give way to a scan", () => {
       expect(KeptScanIndex.of({ ...scan, units })).toBeNull();
     },
   );
-
-  it("does not take a source the scan did not hold", () => {
-    const added = source("src/added.ts", "added");
-    expect(
-      KeptScanIndex.of(scan)!.replacing([{ source: added, units: unitsOf(added) }]),
-    ).toBeNull();
-  });
 });

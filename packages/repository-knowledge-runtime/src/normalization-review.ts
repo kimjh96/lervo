@@ -35,6 +35,8 @@ export interface NormalizationSemanticDecision {
   rationale: string;
   checks: Record<(typeof checks)[number], boolean>;
   unitReviews: { unitVersionId: string; outputHashes: string[]; rationale: string }[];
+  /** ADR-1200: what the reading of dropped words found, when that is what rejected the document. */
+  reasons?: string[];
 }
 
 /**
