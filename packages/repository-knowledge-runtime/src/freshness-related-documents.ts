@@ -1,6 +1,6 @@
 // The documents that may help to correct a stale one: those its finding cites, and those that name
 // what replaced a changed path (ADR-0463, ADR-0716).
-import { sha256, type DocumentFreshnessFindingV1 } from "@lervo/repository-knowledge";
+import { nodePath, sha256, type DocumentFreshnessFindingV1 } from "@lervo/repository-knowledge";
 
 import { freshnessBlob, freshnessExcerpt, freshnessGitOrEmpty } from "./freshness-git-evidence.js";
 
@@ -16,7 +16,7 @@ const MAXIMUM_EXCERPT_LINES = 10;
 function relatedPaths(finding: DocumentFreshnessFindingV1): string[] {
   const paths = finding.supersededBy === null ? [] : [finding.supersededBy];
   for (const suspicion of finding.suspicions ?? [])
-    for (const path of [suspicion.target.replace(/^path:/u, ""), suspicion.via])
+    for (const path of [nodePath(suspicion.target) ?? suspicion.target, suspicion.via])
       if (path !== null && /\.mdx?$/iu.test(path) && !paths.includes(path)) paths.push(path);
   return paths;
 }

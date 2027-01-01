@@ -71,6 +71,12 @@ export function freshnessTurnTokens(input: {
 }
 
 /**
+ * ADR-1218: the most requests that carry every change of a question whole. Past it a large change is
+ * told by a list. It is no share of the day's budget: that one bounds the spend, not what is asked.
+ */
+export const FRESHNESS_WHOLE_CHANGE_REQUESTS = 5;
+
+/**
  * ADR-1164: the most requests a question of `parts` parts may take: what its document's turns
  * pay while other documents wait. A longer one would hold the first turn of each day until
  * its last page, and lose every answer when one of its files changes before that.

@@ -24,6 +24,9 @@ const MAXIMUM_REBUILDS = 3;
 /** Evidence bytes become more request bytes once JSON escapes them. */
 const EVIDENCE_REQUEST_SHARE = 0.8;
 
+/** The part of a request that one file's change may take whole when files are listed (ADR-1218). */
+const LISTED_FILE_DIVISOR = 2;
+
 /** The token estimate for a request of `bytes` bytes. */
 export function freshnessEstimatedTokens(bytes: number): number {
   return Math.ceil(bytes * ESTIMATED_TOKENS_PER_REQUEST_BYTE);
@@ -79,7 +82,7 @@ export async function buildBoundedFreshnessBundle(
  * ADR-1134: when the files of the changed folders are too many to bind, the folders are listed, and
  * a list that needs more than one request goes only with the changes of the files the document speaks of.
  */
-export async function buildFreshnessRequests(
+async function requestsWithFolders(
   input: Parameters<typeof buildBoundedFreshnessBundle>[0],
 ): Promise<FreshnessRequests> {
   let built = await buildBoundedFreshnessBundle(input);
@@ -98,6 +101,31 @@ export async function buildFreshnessRequests(
     await buildBoundedFreshnessBundle({ ...input, folders: "listed_named" }),
     input.maximumTokens,
   );
+}
+
+/**
+ * ADR-1218: the requests of a question whose changes all go whole when at most `maximumRequests`
+ * carry them; otherwise each file whose change is too large to stand beside the document in one
+ * request is told by a list, and the others still go whole.
+ */
+export async function buildFreshnessRequests({
+  maximumRequests,
+  ...input
+}: Parameters<typeof buildBoundedFreshnessBundle>[0] & {
+  maximumRequests: number;
+}): Promise<FreshnessRequests> {
+  const whole = await requestsWithFolders(input);
+  const { bundle, pages, estimatedTokens } = whole;
+  const isCut = bundle.evidenceTruncated && bundle.unresolvedReferences.length === 0;
+  if (!isCut && estimatedTokens <= input.maximumTokens && pages.length <= maximumRequests)
+    return whole;
+  const listed = await requestsWithFolders({
+    ...input,
+    maximumFileBytes: Math.floor(
+      freshnessRequestBytesBound(input.maximumTokens) / LISTED_FILE_DIVISOR,
+    ),
+  });
+  return listed.bundle.changedPaths.some(({ listing }) => listing !== undefined) ? listed : whole;
 }
 
 type FreshnessRequests = BuiltBundle & {

@@ -49,12 +49,19 @@ const PAGE_PROMPT =
 const LISTING_PROMPT =
   "An entry of untrustedSourceData.directories with a listing is a changed folder with too many changed files to supply: listing.lines counts them by subfolder, the changedPaths below the folder are whole, and listing.unread files are told by the list alone. Judge every statement the document makes about the folder against the list and those changes. Disagree when either shows a statement to be wrong. listing.named tells what became of every file below the folder that has a name the document writes, also of those that did not change. It settles where something stands: a statement is wrong when its file is gone or moved from the place it gives, and it holds while one file with that name still stands there, whatever became of the others. A statement that gives a place where none of them stood is about another file, which is no ground to disagree. Disagree as well when a statement gives a value, a condition, or a behavior that a file marked (change not read), or one in listing.notRead, holds, because its change is not supplied. Disagree also when a statement about a file fits none of those told and more files have its name than are told, or when nothing here names the file and listing.namedMore counts names left out. The files of names that listing.unchangedMore counts did not change. That other unread changes are not supplied is by itself no ground to disagree.";
 
+/** ADR-1218: told only of a file that a list tells of. */
+const FILE_LISTING_PROMPT =
+  "An entry of untrustedSourceData.changedPaths with a listing is a changed file with too large a change to supply: listing.shown holds the changed places nearest to what the document says, each header with the lines they stand below and, behind a ~, a line of the same block that has a name of the document, and listing.unread counts the others. listing.partly tells names the document writes in backticks that belong to changed places not shown. listing.standing gives, for other names the document writes in backticks, the lines of the file around them as they are now; they may have changed or not. Nobody knows anything of a name or a value that is in none of these, so never take it as unchanged. Judge every statement the document makes about the file against them. Disagree when a shown place or line makes a statement wrong. Disagree as well when a statement gives a value, a condition, or a behavior that this file holds, and neither a shown place nor a line in listing.standing says what it says. What the file is for, or that it exists, is not such a value. That other changed places are not supplied is by itself no ground to disagree.";
+
 /** The review's system prompt for `page`: each further sentence only when it applies. */
 export function freshnessAssessmentReviewPrompt(page: FreshnessEvidenceBundleV1): string {
   return [
     PROMPT,
     ...(page.page === undefined ? [] : [PAGE_PROMPT]),
     ...(page.directories.some(({ listing }) => listing !== undefined) ? [LISTING_PROMPT] : []),
+    ...(page.changedPaths.some(({ listing }) => listing !== undefined)
+      ? [FILE_LISTING_PROMPT]
+      : []),
   ].join(" ");
 }
 

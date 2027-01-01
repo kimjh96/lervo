@@ -49,10 +49,9 @@ const sectionsNaming = (path: string, count: number) =>
     (_, index) =>
       `## Part ${index}\n\nSee \`${path}\`. ${"The part does its work. ".repeat(120)}\n`,
   ).join("\n")}`;
-const blocksOf =
-  (count: number): typeof lines =>
-  (prefix, value) =>
-    Array.from({ length: count }, (_, block) => lines(`${prefix}${block}_`, value)).join("\n");
+/** The files of a folder that change together: each is small enough to go whole (ADR-1218). */
+const filesOf = (folder: string, count: number) =>
+  Array.from({ length: count }, (_, index) => `${folder}/part${String(index + 10)}.ts`);
 
 /** The reasons of the document's one suspicion, in place of those of `changed`. */
 const setReasons = async (
@@ -123,9 +122,9 @@ describe("the requests of one question", () => {
   });
 
   it("may be more for one change that nothing makes smaller, asked over several days", async () => {
-    const path = "src/part.ts";
-    const f = await changed([path], sectionsNaming(path, 5), blocksOf(2));
-    // Each of the five lines that name the file is a reason, and none of them makes it smaller.
+    const path = "src/kit";
+    const f = await changed(filesOf(path, 4), sectionsNaming(path, 5), lines);
+    // Each of the five lines that name the folder is a reason, and none of them makes it smaller.
     await setReasons(
       f,
       Array.from({ length: 5 }, (_, index) => [path, 5 + index * 4]),
@@ -138,11 +137,12 @@ describe("the requests of one question", () => {
   });
 
   it("are each asked once when a smaller question takes several days", async () => {
-    const path = "src/kit/part.ts";
-    const f = await changed([path], sectionsNaming(path, 5), blocksOf(2));
+    const folder = "src/kit";
+    const files = filesOf(folder, 3);
+    const f = await changed(files, sectionsNaming(folder, 5), lines);
     await setReasons(f, [
-      ["src/kit", 5],
-      [path, 9],
+      [folder, 5],
+      [files[0]!, 9],
     ]);
     await days(f, 10, 60_000);
     expect(await openTargets(f)).toEqual([]);
@@ -156,8 +156,8 @@ describe("the requests of one question", () => {
   });
 
   it("leave out the amendments that only inform when they make the question too large", async () => {
-    const path = "src/part.ts";
-    const f = await changed([path], sectionsNaming(path, 5), blocksOf(2));
+    const path = "src/kit";
+    const f = await changed(filesOf(path, 4), sectionsNaming(path, 5), lines);
     const informing = ["docs/adr/one.md", "docs/adr/two.md"];
     for (const via of informing) await f.write(via, `# Amends\n\n${"It says so. ".repeat(900)}\n`);
     await f.commit("amend");
@@ -169,17 +169,17 @@ describe("the requests of one question", () => {
   });
 
   it("hold back no other change, however many cannot be asked", async () => {
-    // One line that no request can hold, for a third of the changes, newest and oldest among them.
+    // Bytes that are no text, for a third of the changes, newest and oldest among them.
     const paths = Array.from({ length: 18 }, (_, index) => `src/${String(index + 10)}.ts`);
-    const large = paths.filter((_, index) => index % 3 === 0);
+    const unreadable = paths.filter((_, index) => index % 3 === 0);
     const f = await changed(paths, "# Large\n\nThe parts change together.\n", (prefix, value) =>
-      large.some((path) => prefix === `p${paths.indexOf(path)}_`)
-        ? `export const ${prefix} = "${String(value).repeat(120_000)}";`
+      unreadable.some((path) => prefix === `p${paths.indexOf(path)}_`)
+        ? `\0\0${value}`
         : `export const ${prefix} = ${value};`,
     );
     // A slow machine gets less far in the time one cycle looks for a smaller question.
-    await days(f, 8, undefined, large.length);
-    expect(await openTargets(f)).toEqual(large.map((path) => [DOCUMENT, `path:${path}`]));
+    await days(f, 8, undefined, unreadable.length);
+    expect(await openTargets(f)).toEqual(unreadable.map((path) => [DOCUMENT, `path:${path}`]));
     // Now they are the whole question. Once its evidence was read, the status says nothing asks it.
     for (let cycle = 0; cycle < 4; cycle += 1) await f.cycle();
     const { technicalRecovery } = await inspectDocumentFreshnessStatus(f.root, new Date(testNow()));
@@ -187,8 +187,9 @@ describe("the requests of one question", () => {
   });
 
   it("are not begun when one change alone takes too many, and the reason stays in the status", async () => {
-    const path = "src/part.ts";
-    const f = await changed([path], sectionsNaming(path, 8), blocksOf(6));
+    const path = "src/kit";
+    const f = await changed(filesOf(path, 6), sectionsNaming(path, 8), lines);
+    await setReasons(f, [[path, 5]]);
     // Another document that waits is asked in the same cycle.
     await f.write("docs/specs/small.md", "# Small\n\nSee `src/part-of-small.ts`.\n");
     await f.write("src/part-of-small.ts", `${lines("s", 1)}\n`);
