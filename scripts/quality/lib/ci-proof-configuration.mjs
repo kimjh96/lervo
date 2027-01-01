@@ -1,10 +1,8 @@
 import { isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { PROOF_RECORDING_SWITCH } from "./ci-proof-record.mjs";
 import CiProofReporter from "./ci-proof-reporter.mjs";
-
-/** The switch the test job sets for a run that records functions. */
-export const PROOF_RECORDING_SWITCH = "LERVO_CI_TEST_FUNCTIONS";
 
 /**
  * `test`, the Vitest configuration of a shard, with the function recorder added when this run

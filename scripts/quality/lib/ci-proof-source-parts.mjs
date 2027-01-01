@@ -1,6 +1,6 @@
-import { createRequire } from "node:module";
-
 import ts from "typescript";
+
+import { transformSync } from "./ci-proof-vite.mjs";
 
 /**
  * Splits one source file into the parts a proof compares (ADR-1183, decision 1): the text of each
@@ -11,9 +11,6 @@ import ts from "typescript";
  * V8 names the functions a test ran, so the names here must be V8's. The text is therefore the
  * output of the esbuild that Vitest runs, which renames a function that hides an outer one.
  */
-const viteRequire = createRequire(
-  createRequire(createRequire(import.meta.url).resolve("vitest/node")).resolve("vite"),
-);
 
 /** V8 puts a getter's or setter's keyword in front of its name. */
 const ACCESSOR_PREFIX = /^(?:get|set) /u;
@@ -182,7 +179,7 @@ const isFunctionStatement = (statement) =>
 /** The code that ran, without types and comments. Vite hands JavaScript on without esbuild. */
 function transformed(path, text) {
   if (/\.[cm]?tsx?$/u.test(path))
-    return viteRequire("esbuild").transformSync(text, {
+    return transformSync(text, {
       loader: path.endsWith("x") ? "tsx" : "ts",
       target: "esnext",
       legalComments: "none",

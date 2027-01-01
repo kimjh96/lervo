@@ -996,12 +996,12 @@ it("records test input ledgers without changing which tests run or the verdict",
     "pnpm exec vitest run --maxWorkers=2 --config=scripts/quality/ci-vitest.config.mjs --shard=${{ matrix.shard }}/" +
       CI_TEST_SHARD_COUNT,
   );
-  const upload = job.steps.at(-1);
+  const upload = job.steps.at(-2);
   assert.equal(upload.name, "Publish the test input ledger");
-  assert.equal(names.indexOf("Run tests"), names.length - 3);
+  assert.equal(names.indexOf("Run tests"), names.length - 4);
   // A cancelled shard never reaches the reporter's end of run; the salvage step writes its
   // partial ledger before the upload, under the same condition, and never fails the shard.
-  const salvage = job.steps.at(-2);
+  const salvage = job.steps.at(-3);
   assert.equal(salvage.name, "Salvage the test input ledger of a cancelled shard");
   assert.equal(salvage.if, upload.if);
   assert.equal(salvage["continue-on-error"], true);
@@ -1030,6 +1030,34 @@ it("records test input ledgers without changing which tests run or the verdict",
       /ledger/iu,
       script,
     );
+});
+
+it("records functions only in a whole run of main, without changing which tests run", async () => {
+  const workflow = parse(await readFile(workflowPath, "utf8"));
+  const { plan, test } = workflow.jobs;
+  assert.equal(plan.outputs.recordFunctions, "${{ steps.plan.outputs.recordFunctions }}");
+  assert.equal(
+    test.env.LERVO_CI_TEST_FUNCTIONS,
+    "${{ needs.plan.outputs.recordFunctions == 'true' && vars.LERVO_CI_TEST_FUNCTIONS != 'off' && 'on' || 'off' }}",
+  );
+  const upload = test.steps.at(-1);
+  assert.equal(upload.name, "Publish the function record");
+  assert.equal(
+    upload.if,
+    "env.REUSED_RUN == '' && always() && env.LERVO_CI_TEST_FUNCTIONS == 'on'",
+  );
+  assert.equal(upload["continue-on-error"], true);
+  assert.deepEqual(upload.with, {
+    name: "lervo-ci-test-functions-${{ matrix.shard }}",
+    path: "${{ runner.temp }}/lervo-ci-test-ledger/functions",
+    "if-no-files-found": "ignore",
+    "retention-days": 7,
+    overwrite: true,
+  });
+  // No job of the check reads the record.
+  for (const [name, definition] of Object.entries(workflow.jobs))
+    if (!["plan", "test"].includes(name))
+      assert.doesNotMatch(JSON.stringify(definition), /functions|recordFunctions/iu, name);
 });
 
 it("compares predicted test reuse in a shadow job that can never fail the run", async () => {

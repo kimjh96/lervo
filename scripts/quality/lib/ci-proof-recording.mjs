@@ -1,0 +1,45 @@
+// Whether a run records the functions its tests run (ADR-1183, step 3). Only a run of every test
+// on `main` does, so no pull request and no landing waits for it.
+import { PAGE_SIZE } from "./ci-github-rest.mjs";
+import { CODE_QUALITY_WORKFLOW } from "./ci-main-moved-head-runs.mjs";
+import { MAIN_BRANCH } from "./ci-main-moved.mjs";
+import { CI_TEST_SHARD_JOB } from "./ci-test-shard-jobs.mjs";
+
+/** Why a whole run of `main` records nothing. */
+export const PROOF_RECORDING_STOPPED = {
+  earlierRun: "ci_proof_recording_stopped",
+  unread: "ci_proof_recording_unread",
+};
+
+const testsStillRun = ({ name, status }) => CI_TEST_SHARD_JOB.test(name) && status !== "completed";
+
+/**
+ * `{ records, code, detail }` for the run `runId`. `whole`: whether it runs every test of `main`.
+ * Recording makes the tests slower, so it stops while an earlier run of `main` still tests: the
+ * runs would otherwise fall further and further behind.
+ */
+export async function readProofRecording({ api, repository, runId, whole }) {
+  if (!whole) return { records: false };
+  try {
+    const { workflow_runs: runs } = await api(
+      `repos/${repository}/actions/workflows/${CODE_QUALITY_WORKFLOW}/runs?branch=${MAIN_BRANCH}&status=in_progress&per_page=${PAGE_SIZE}`,
+    );
+    const earlier = runs.filter(
+      (run) => run.head_repository?.full_name === repository && run.id < Number(runId),
+    );
+    for (const { id } of earlier) {
+      const { jobs } = await api(
+        `repos/${repository}/actions/runs/${id}/jobs?filter=latest&per_page=${PAGE_SIZE}`,
+      );
+      if (jobs.some(testsStillRun))
+        return {
+          records: false,
+          code: PROOF_RECORDING_STOPPED.earlierRun,
+          detail: `run ${id} still tests main`,
+        };
+    }
+    return { records: true };
+  } catch (error) {
+    return { records: false, code: PROOF_RECORDING_STOPPED.unread, detail: error.message };
+  }
+}

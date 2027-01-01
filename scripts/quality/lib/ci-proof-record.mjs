@@ -9,6 +9,8 @@ import { gunzip, gzip } from "node:zlib";
  * which names everything else the file used. Records hold repository paths and function names only.
  */
 export const PROOF_RECORD_CONTRACT = "lervo-ci-proof-record-v1";
+/** The variable that is `on` for a run that records functions. */
+export const PROOF_RECORDING_SWITCH = "LERVO_CI_TEST_FUNCTIONS";
 /** Where the recorder leaves one file for each test file, below the ledger directory. */
 export const PROOF_SPOOL_DIRECTORY = "functions-spool";
 /** What the test job uploads, below the ledger directory. */
