@@ -299,9 +299,13 @@ WebKit does it, in any page. It makes the momentum of a trackpad's scroll itself
 
 So the first event of a momentum reaches the web view telling half of the way it had before macOS sped it up (`start_where_the_fingers_left` in `apps/ade/momentum-start/src/lib.rs`, `apps/ade/momentum-start/src/event.rs`). The curve begins at about nine tenths of that way, so nothing is left to take back: with the owner's pushes that were not sped up, WebKit took back 4 to 8%. The curve counts the first event's way already, so the page glides as far as before, and no place is corrected. Every scroller of the app gets this, at both ends.
 
-@@TABLE
+| Pushes at the end                                                                   | WebKit alone                                         | With the change     |
+| ----------------------------------------------------------------------------------- | ---------------------------------------------------- | ------------------- |
+| A bare web view, 32 fast pushes, farthest from the end, 5 runs                      | 451 to 630 px                                        | 0 px in 5 of 5      |
+| The same pushes upward in the middle of the page, way covered                       | 13,980 to 13,985 px                                  | 13,981 to 13,995 px |
+| A copy of ADE 0.27.37, pushes one after another, frames off the end, 4 windows each | 17 to 35 of about 570 in each window, up to 1,099 px | 0 in 4 of 4         |
 
-@@GLIDE
+The bare web view is `apps/ade/momentum-start/tests/end_holds.rs`. It runs the crate itself, on a Mac only, and fails without it. In the copies of 0.27.37 the same arithmetic was put in from outside, because that build does not hold the crate. Gliding up with the owner's recorded wheels in those copies, 12 of 3,271 frames (0.4%, 95% range 0.2 to 0.6) stood still without the change and 10 of 3,372 (0.3%, 0.1 to 0.6) with it, 6 windows each in turn: no difference seen. Fingers left the trackpad within 50 ms before 2 of the 12 and 4 of the 10, too few to tell apart. These wheels are made events that carry a trackpad's hardware part. A hand on the owner's trackpad was not tried: the installed app's record of scrolls shows that after a release.
 
 Four other ways were tried, in copies of 0.27.37 with the owner's recorded wheels and the hardware part of a trackpad's event:
 
