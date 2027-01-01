@@ -40,7 +40,11 @@ Current formal named-agent assignment is repository-local and co-resident. Cross
 
 ### Allocate quality by responsibility
 
-Routine repository work uses `routine`; architecture, design, planning, and consequential judgment use `reasoning`; verification, audit, critique, and acceptance use `review`. Formal participant routes may select a stronger model and high effort for specific stakeholder seats without moving all conversation traffic to that route. Actual provider, model, effort, agent causality, and token observations are execution evidence; configuration alone does not prove usage.
+- Routine repository work uses `routine`.
+- Architecture, design, planning, and consequential judgment use `reasoning`.
+- Verification, audit, critique, and acceptance use `review`.
+
+Formal participant routes may select a stronger model and high effort for specific stakeholder seats without moving all conversation traffic to that route. Actual provider, model, effort, agent causality, and token observations are execution evidence; configuration alone does not prove usage.
 
 Human-facing publication uses the shared managed-context projection. Exact evidence-token comments are recorded as machine evidence and removed before delivery. Empty standalone Markdown HTML comments such as `<!-- -->` are removed, without treating arbitrary nonempty comments as references. Conversation-specific renderers do not append or strip ad hoc suffixes.
 
