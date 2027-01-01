@@ -9,7 +9,7 @@ Related: [ADR-0484](../operations/services/0484-keep-upgrades-exclusive-with-bac
 
 ## Context
 
-On the v0.25.4 hands-off follower pass on 2026-11-18, the WSL `lervo` repository waited 703 seconds for full-cycle admission before its upgrade could apply (`waitMs: 703152` in the follower state). Under ADR-0574, an upgrade goes ahead of waiting residents, and the running resident stops at its next stage boundary. So one stage of one resident cycle held the host for almost 12 minutes. On the Mac, `axli` waited 415 seconds on the same pass and 339 seconds on v0.25.3.
+On the v0.25.4 hands-off follower pass on 2026-11-18, the WSL `lervo` repository waited 703 seconds for full-cycle admission before its upgrade could apply (`waitMs: 703152` in the follower state). Under ADR-0574, an upgrade goes ahead of waiting residents, and the running resident stops at its next stage boundary, so one stage of one resident cycle held the host for almost 12 minutes. On the Mac, `axli` waited 415 seconds on the same pass and 339 seconds on v0.25.3.
 
 Read-only evidence from WSL names the stage:
 
@@ -18,7 +18,7 @@ Read-only evidence from WSL names the stage:
 - **Which stage it was.** The maintenance observation names `activeStage: normalization_generation`, in `attention_required` with `knowledge_retry_exhausted`, and 262 documents of normalization debt. A generation call that times out is a transient failure, so the stage had been retried until its attempts ran out.
 - **Who else waited.** The `flemo` resident on the same host recorded stage events until 01:07:37 and none until 01:22:21, 8 seconds after the `lervo` upgrade released admission.
 
-So a provider call that ran to its 10-minute timeout held host-wide admission. ADR-0574 had decided that "a provider call in progress finishes first". The stage boundary therefore came only after the timeout. The same holds for every background call made inside a cycle:
+So a provider call that ran to its 10-minute timeout held host-wide admission. ADR-0574 had decided that "a provider call in progress finishes first", so the stage boundary came only after the timeout. The same holds for every background call made inside a cycle:
 
 | Call                                                              | Timeout |
 | ----------------------------------------------------------------- | ------- |
@@ -30,13 +30,13 @@ So a provider call that ran to its 10-minute timeout held host-wide admission. A
 
 A resident's provider quantum allows one convergence, freshness, owner-turn, or practice call per cycle, and change review takes one job per cycle. So each row bounds one stage, not the whole cycle.
 
-The Mac case is not explained by this. Every Mac resident in `~/Library/Logs/Lervo/knowledge-host.log` reported `waiting_owner`: the Mac does not own convergence, so its residents make only owner-turn and practice calls. Their read-only debt inspection, the `scan` scope in that log, usually took 30 to 140 seconds. The log has no timestamps, so the stage that held the Mac for 415 seconds could not be identified.
+This does not explain the Mac case. Every Mac resident in `~/Library/Logs/Lervo/knowledge-host.log` reported `waiting_owner`: the Mac does not own convergence, so its residents make only owner-turn and practice calls. Their read-only debt inspection, the `scan` scope in that log, usually took 30 to 140 seconds. The log has no timestamps, so the stage that held the Mac for 415 seconds could not be identified.
 
 ## Decision
 
 ### Before a call: no call starts while an upgrade waits
 
-Each background provider call that a resident cycle makes asks `yieldToUpgrade`, which is the resident's `FullCycleAdmission.preempted()`, before it reserves budget. If an upgrade waits, the call does not start, no budget is reserved, and the provider quantum is unchanged. The call defers with `knowledge_capacity_unavailable`. This covers three paths:
+Each background provider call that a resident cycle makes asks `yieldToUpgrade`, which is the resident's `FullCycleAdmission.preempted()`, before it reserves budget. If an upgrade waits, the call does not start, no budget is reserved, the provider quantum is unchanged, and the call defers with `knowledge_capacity_unavailable`. This covers three paths:
 
 - `withKnowledgeProviderAdmission`, which runs normalization generation and every convergence review.
 - `generateFreshnessProposal`, which runs freshness generation, assessment, and cross-check.
@@ -46,7 +46,7 @@ Each background provider call that a resident cycle makes asks `yieldToUpgrade`,
 
 While the call runs, the caller asks `yieldToUpgrade` once per second. When an upgrade waits, the caller aborts the call's own signal. The provider process is cancelled and its answer is discarded. Only the provider call listens to that signal. The cycle signal, the stage, and every durable write are untouched.
 
-The watch stops before the caller's exact fence. In convergence, it stops when `endPolling` stops the source poll. So an abort never lands after a write has started. An answer that arrived before the abort is used as usual.
+The watch stops before the caller's exact fence; in convergence, it stops when `endPolling` stops the source poll. So an abort never lands after a write has started. An answer that arrived before the abort is used as usual.
 
 Each path defers on the existing code `knowledge_capacity_unavailable`:
 
@@ -77,7 +77,9 @@ No event, field, failure code, file, or column is added.
 
 ## Consequences
 
-An upgrade that arrives during a background provider call now waits about one second for that call, plus the stage's settlement and the next boundary check. Estimated, not measured: the WSL `lervo` wait on v0.25.4 would have dropped from 703 seconds to the settlement and discovery after the call, under a minute. The longest remaining stages are not provider calls. On WSL `lervo`, ADR-0580 measured freshness lint at 46 seconds and convergence discovery at 52 to 56 seconds of CPU per cycle. The owner-turn assessment and practice calls take up to 120 seconds. The expected worst-case wait is therefore about 2 minutes. A Mac non-owner's debt inspection under heavy host load can still take longer.
+An upgrade that arrives during a background provider call now waits about one second for that call, plus the stage's settlement and the next boundary check. Estimated, not measured: the WSL `lervo` wait on v0.25.4 would have dropped from 703 seconds to the settlement and discovery after the call, under a minute.
+
+The longest remaining stages are not provider calls. On WSL `lervo`, ADR-0580 measured freshness lint at 46 seconds and convergence discovery at 52 to 56 seconds of CPU per cycle. The owner-turn assessment and practice calls take up to 120 seconds. The expected worst-case wait is therefore about 2 minutes. A Mac non-owner's debt inspection under heavy host load can still take longer.
 
 Each abandoned call costs the tokens it spent before cancellation. Upgrades are rare, and one host abandons at most one call per upgrade: only one resident holds admission, and every later call in its cycle checks before it starts. These costs are accepted:
 
