@@ -57,7 +57,7 @@ it("keeps one journal beside an earlier release that deletes its own", async () 
     expect(await readdir(directory)).not.toContain(journal);
     write(current, "d");
     const rows = earlier.prepare("SELECT provider FROM provider_recoveries ORDER BY 1").all();
-    expect(rows.map((row) => row.provider)).toEqual(["a", "b", "c", "d"]);
+    expect(rows).toEqual(["a", "b", "c", "d"].map((provider) => ({ provider })));
   } finally {
     current.close();
     earlier.close();
