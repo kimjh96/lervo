@@ -1,24 +1,20 @@
-<!-- lervo-release package="@lervo/cli" version="0.111.10" schema="1" -->
+<!-- lervo-release package="@lervo/cli" version="0.111.11" schema="1" -->
 
 ## What's changed
 
-- A knowledge inspection right after an edit keeps its scan, so the next one reads only what changed, and a scan with more than a tenth of its files changed is made in full.
-- A lint and a knowledge inspection after an edit ask the kept scan only for the units that stored knowledge cites, instead of making every unit of the repository.
-- A look at the work records asks once about every handed program and reads each project's team once, so it waits less on a busy Mac
-- A recorded knowledge lifecycle is no longer shown as current after a commit, reset, or checkout moved HEAD, or after a file that knowledge reads and the repository revision leaves out changed.
-- Background knowledge work waits up to 30 seconds while another Lervo process checks the provider CLIs, instead of putting its call off at once, and the host log says how many calls a cycle that gave way had put off and why
-- Following a kept scan, an inspection and a lint read only the files that were added, removed, or renamed since, instead of scanning the repository in full.
-- Go past a waiting process that does not take the free knowledge cycle slot, so one stuck or scratch process no longer stops knowledge upkeep of every repository, and show such a slot in the convergence status
-- Inspect a repository without reading its execution events, lint it without them unless a claim cites one, and inspect again after a document was judged.
-- Keep the stored answer of a prompt within what the provider shows whole
-- Lervo's document clean-up keeps pace with your agents: it waits while 20 proposals nobody saw are open, and proposes no rewrite that changes no words.
-- Make lervo knowledge lint judge only the documents that changed since the last lint for staleness, until the next commit.
-- Name the first run's result when a verification suite is cancelled before its second run.
-- Nothing changes for you: the folders that Lervo's own tests prepare once and copy now keep their folder permissions, and refuse content that names the place they were prepared in.
-- On a busy Mac, the process that answers Lervo's hooks no longer waits behind builds and tests, so tool calls start sooner
-- Record the knowledge lifecycle again in a repository whose generation manifest is larger than 512 KiB.
-- Stop giving a session rules and lessons its context already holds: a long context keeps all its delivery marks, and hooks that run at once no longer undo each other's.
-- Take a work result whose first approved commit had landed by an earlier merge, once another reviewer approved the rest.
-- Tell a running turn the results that come back under the record it works on, such as a review that sends a commit back.
-- The background document check goes on from what an earlier or cut check read, and its cost line names each step.
-- When the event store cannot write, such as on a full disk, Lervo now says why instead of 'cannot rollback - no transaction is active'.
+- A normalization answer that a stopped write cut off is replaced by the next one, so its document is not asked about every time.
+- A reviewer is no longer called again when a result names a later merge of the default branch that already held the approved commit and brought only other approved work.
+- A turn end no longer holds the next ones for minutes: Lervo asks Git about a result only with the commits approved for that work.
+- Ask the owner's login shell for the tool PATH outside the background band, so a busy Mac no longer makes verification miss installed programs
+- Generated knowledge files, hashes, and stored records no longer depend on the language of the terminal or process that made them.
+- Inspect a repository again after its generated knowledge changed or went, or a document came due for review.
+- Name the interval at which a running provider call looks at its sources again; the interval stays one second.
+- Notice file changes that another watch swallowed
+- One reserved turn settles stale documents one after another while its provider calls last, instead of stopping after the first.
+- Record the event of an agent change that a stopped process left without one, at the next agent change.
+- Record what a failed review call spent as unknown
+- Record what each normalization call spends
+- Say in the conversation list which sessions' work records the core has not read yet, so the app does not take a core that just started for one where nobody waits.
+- Send the review of a normalized document only its source and its rewrite, and no longer the instructions and related documents, which were about 79% of its input.
+- The background knowledge upkeep reads only the files that changed when it looks at a repository again, so it needs less processor time.
+- When Lervo cannot list the files of a commit for its document check, its record now says whether Git ran out of time, Git failed and how, or Lervo itself failed.
