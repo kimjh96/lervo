@@ -59,7 +59,6 @@ export function validChangedPathHolder(value: unknown): value is ChangedPathHold
 
 /** Each conversation assignment's workspace, keyed by assignment ID, as a refusal names it. */
 export function validLeaseHolderWorkspaceIds(value: unknown): boolean {
-  if (value === undefined) return true;
   if (!(value instanceof Map)) return false;
   for (const [assignmentId, workspaceId] of value as Map<unknown, unknown>)
     if (

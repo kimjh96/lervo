@@ -6,7 +6,7 @@ import { realpath } from "node:fs/promises";
 
 import {
   isConversationWorkspace,
-  listWorkspaces,
+  listLiveWorkspaces,
   newestConversationWorkspace,
   type AgentWorkspace,
 } from "@lervo/agent-workforce";
@@ -106,7 +106,7 @@ export async function findBranchHolders(input: {
   /** The repository's workspace records, when the caller has read them already. */
   readonly workspaces?: readonly AgentWorkspace[];
 }): Promise<BranchHolder[]> {
-  const workspaces = input.workspaces ?? (await listWorkspaces(input.repositoryRoot));
+  const workspaces = input.workspaces ?? (await listLiveWorkspaces(input.repositoryRoot));
   const live = await liveConversationWorktrees(workspaces, input.claimantConversationId);
   if (live.size === 0) return [];
   const claimantWorktree = await conversationWorktree(workspaces, input.claimantConversationId);
