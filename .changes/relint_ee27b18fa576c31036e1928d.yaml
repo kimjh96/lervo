@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_ee27b18fa576c31036e1928d"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Keep the limits of the checks at a turn's end in the one table of hook limits; what each limit is stays the same"
