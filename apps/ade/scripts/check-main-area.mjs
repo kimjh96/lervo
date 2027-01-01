@@ -24,6 +24,7 @@
 import assert from "node:assert/strict";
 
 import { cutOpeningChecks } from "./cut-opening-checks.mjs";
+import { endRestChecks } from "./end-rest-checks.mjs";
 import { failedReadChecks } from "./failed-read-checks.mjs";
 import { grownTextChecks } from "./grown-text-checks.mjs";
 import { heldAnswerChecks } from "./held-answer-checks.mjs";
@@ -280,6 +281,7 @@ const checks = Object.fromEntries([
     ...openingChecks(theme, ENDED),
     ...cutOpeningChecks(theme, ENDED),
     ...openingStillChecks(theme),
+    ...endRestChecks(theme, (page, messages, end) => show(page, messages, theme, end)),
     ...lateNamesChecks(theme),
     ...mountedRowsChecks(theme),
     ...listLayerChecks(theme, MESSAGES),

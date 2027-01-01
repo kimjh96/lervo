@@ -7,14 +7,21 @@ import {
   snapshotLimitExceeded,
   type RepositorySnapshotPolicy,
 } from "./repository-snapshot-policy.js";
+import { repositoryRevision } from "./repository-snapshot-changes.js";
+import type { RepositorySnapshot } from "./repository-snapshot-contract.js";
 import { requireRealDirectory } from "./repository-snapshot-root.js";
+export type { RepositorySnapshot } from "./repository-snapshot-contract.js";
 export {
   defaultRepositorySnapshotPolicy,
   resolveRepositorySnapshotPolicy,
   RepositorySnapshotError,
   type RepositorySnapshotPolicy,
 } from "./repository-snapshot-policy.js";
-import { repositorySnapshotGitHead, snapshotCoordinates } from "./repository-snapshot-git.js";
+import {
+  GIT_ENTRY,
+  repositorySnapshotGitHead,
+  snapshotCoordinates,
+} from "./repository-snapshot-git.js";
 import {
   freshIgnoredPaths,
   ignoredBy,
@@ -32,14 +39,6 @@ import { readRepositoryFile } from "@lervo/context";
 import { inOneOrder } from "@lervo/name-order-contract";
 
 import { boundedConcurrency, type BoundedConcurrency } from "./bounded-concurrency.js";
-
-export interface RepositorySnapshot {
-  revision: string;
-  files: Readonly<Record<string, string>>;
-  commits?: Readonly<Record<string, string>>;
-  /** The commits a merge still waiting for its own commit was bringing in; absent without one. */
-  mergeHeads?: readonly string[];
-}
 
 export type CaptureRepositorySnapshot = (
   repositoryRoot: string,
@@ -114,9 +113,11 @@ function named(
   files: Readonly<Record<string, string>>,
   entries: ReadonlyMap<string, CachedSnapshotEntry>,
 ): Pick<CapturedRepositorySnapshot, "revision" | "files" | "writes"> {
-  const paths = Object.keys(files).sort();
-  const revision = sha256(JSON.stringify(paths.map((path) => [path, files[path]])));
-  return { revision, files, writes: writesDigest(paths, entries) };
+  return {
+    revision: repositoryRevision(files),
+    files,
+    writes: writesDigest(Object.keys(files).sort(), entries),
+  };
 }
 
 /**
@@ -141,7 +142,7 @@ export async function captureRepositorySnapshotWithCache(input: {
   const checkDeadline = () => checkSnapshotDeadline(resolvedPolicy.deadlineMs);
   checkDeadline();
   const excludedDirectories = new Set(resolvedPolicy.excludedDirectoryNames);
-  const excludedPaths = new Set(resolvedPolicy.excludedPaths);
+  const excludedPaths = new Set([...resolvedPolicy.excludedPaths, GIT_ENTRY]);
   const root = resolve(input.repositoryRoot);
   const cacheKey = snapshotCacheKey(root, resolvedPolicy);
   const previous = input.previous?.cacheKey === cacheKey ? input.previous : undefined;
@@ -220,7 +221,7 @@ export async function captureRepositorySnapshotWithCache(input: {
     }
     live();
     // A nested `.git` marks another checkout, such as a linked worktree, with its own snapshot.
-    if (directory !== root && entries.some((entry) => entry.name === ".git")) return [];
+    if (directory !== root && entries.some((entry) => entry.name === GIT_ENTRY)) return [];
     entries.sort((left, right) => inOneOrder(left.name, right.name));
     const visitEntry = async (entry: (typeof entries)[number]): Promise<[string, string][]> => {
       live();
@@ -385,6 +386,8 @@ export async function captureRepositorySnapshotWithCache(input: {
 
 export {
   changedRepositoryPaths,
+  entriesOfCheckout,
   inspectManagedRepositoryChanges,
+  revisionWithinOneCheckout,
   type ManagedRepositoryChangeInspection,
 } from "./repository-snapshot-changes.js";

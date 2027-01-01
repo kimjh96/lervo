@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_df829ce0060042cd13bc8c45"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Keep looking for files a command may have written when a commit runs beside it"

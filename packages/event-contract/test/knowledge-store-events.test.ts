@@ -356,6 +356,43 @@ describe("the knowledge store (schemas 19 through 21, ADR-0687, ADR-0693)", () =
     ).toBe(true);
   });
 
+  it("records how a proposal ended from 35 only (ADR-1181)", () => {
+    const type = "knowledge.proposal.recorded";
+    const ended = {
+      projectId,
+      proposalId: `kpr_${"e".repeat(24)}`,
+      documentPathDigest: digest("a"),
+      kind: "freshness",
+      state: "ended",
+      reasonCode: "conflicts",
+      baseHash: digest("b"),
+      contentHash: null,
+      occurredAt,
+    };
+    const valid = (version: number, payload: Record<string, unknown>) =>
+      validateSchema("event", envelope(type, version as 35, payload)).valid;
+    for (const payload of [
+      ended,
+      { ...ended, reasonCode: "carried", nextProposalId: `kpr_${"f".repeat(24)}` },
+    ]) {
+      expect(valid(35, payload)).toBe(true);
+      expect(valid(34, payload)).toBe(false);
+      // The path of a document never enters an event; its digest and the hashes do.
+      expect(sanitizeEventPayload(type, { ...payload, path: "docs/a.md" }).payload).toEqual(
+        payload,
+      );
+    }
+    const schema = "knowledgeProposalRecordedEventPayload";
+    expect(validateSchema(schema, ended).valid).toBe(true);
+    expect(validateSchema(schema, { ...ended, reasonCode: "overtaken" }).valid).toBe(false);
+    // One new field or reason is enough for an older reader to refuse the event.
+    const { baseHash, reasonCode: _reason, contentHash: _content, ...plain } = ended;
+    const declined = { ...plain, state: "declined" };
+    expect(valid(34, declined)).toBe(true);
+    expect(valid(34, { ...declined, baseHash })).toBe(false);
+    expect(valid(34, { ...declined, reasonCode: "conflicts" })).toBe(false);
+  });
+
   it("reads any item kind of the pattern from 21, and only the closed set up to 20", () => {
     // A kind a later release adds folds without a new schema (ADR-0693).
     const later = versionWith("team_playbook");

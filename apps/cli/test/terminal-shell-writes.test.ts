@@ -5,6 +5,7 @@ import {
   EMPTY_TERMINAL_KNOWLEDGE_SESSION,
   emptiedKnowledgeSession,
   filesLastWritten,
+  withDeliveryChanges,
   type TerminalKnowledgeSession,
 } from "../src/terminal-knowledge-session.js";
 import { parseKnowledgeSession } from "../src/terminal-stored-knowledge-session.js";
@@ -85,6 +86,7 @@ const at = (
     session,
     rules: { rules: [edit] },
     now,
+    occasion: "toolu_now",
   });
 const selectors = (writes: Awaited<ReturnType<typeof at>>) =>
   writes.steps.map((step) => step.rules);
@@ -105,6 +107,7 @@ describe("what a session's shell commands wrote (ADR-0886)", () => {
     expect(look.looks).toBe(0);
     expect(writes.after(EMPTY_TERMINAL_KNOWLEDGE_SESSION, given).unprovenWrites).toEqual({
       since: start.toISOString(),
+      lastCall: "toolu_now",
     });
     // A denied command did not run, so it wrote nothing.
     expect(
@@ -136,6 +139,7 @@ describe("what a session's shell commands wrote (ADR-0886)", () => {
         session: waiting,
         rules: { rules: [rule] },
         now,
+        occasion: "toolu_now",
       });
     // Not before the interval, and not for a rule that names only some paths.
     expect((await program(edit, after(9_999))).written).toBeNull();
@@ -223,6 +227,25 @@ describe("what a session's shell commands wrote (ADR-0886)", () => {
     expect(emptied(EMPTY_TERMINAL_KNOWLEDGE_SESSION)).not.toHaveProperty("memoryGivenBefore");
   });
 
+  it("looks from the last look on, and no more often than its interval, for calls one at a time", async () => {
+    let session = EMPTY_TERMINAL_KNOWLEDGE_SESSION;
+    const call = async (triggers: readonly KnowledgeDeliveryTrigger[], now: Date) => {
+      const writes = await at(triggers, session, now);
+      // As the hook writes it, with no other hook beside it.
+      session = withDeliveryChanges(session, {
+        before: session,
+        after: writes.after(session, given),
+      });
+    };
+    for (let index = 0; index < 30; index += 1) await call([possible], after(index * 2_000));
+    expect(look.looks).toBe(5);
+    // Each look accounts for what came before it, so the next starts there.
+    for (const minute of [10, 11, 12]) {
+      await call([possible, commit], after(minute * 60_000));
+      expect(session.unprovenWrites?.since).toBe(after(minute * 60_000).toISOString());
+    }
+  });
+
   it("keeps a possible write as one when the same command also commits", async () => {
     const writes = await at([possible, commit], EMPTY_TERMINAL_KNOWLEDGE_SESSION, start);
     expect(selectors(writes)).toEqual([possible, commit]);
@@ -231,7 +254,11 @@ describe("what a session's shell commands wrote (ADR-0886)", () => {
   it("looks at the next call after a command that may write and commits, whatever rules are awaited", async () => {
     const both = await at([possible, commit], EMPTY_TERMINAL_KNOWLEDGE_SESSION, start);
     const left = both.after({ ...EMPTY_TERMINAL_KNOWLEDGE_SESSION, delivered: held }, given);
-    expect(left.unprovenWrites).toEqual({ since: start.toISOString(), committed: true });
+    expect(left.unprovenWrites).toEqual({
+      since: start.toISOString(),
+      lastCall: "toolu_now",
+      committed: true,
+    });
     look.changed = ["apps/b.ts"];
     const next = await at([read], left, after(1));
     expect(next.written).toEqual({ kind: "written", paths: ["apps/b.ts"] });
@@ -496,8 +523,16 @@ describe("a commit in another checkout (ADR-0936)", () => {
     const none = both.after(EMPTY_TERMINAL_KNOWLEDGE_SESSION, { ...given, denied: true });
     expect(none.committedElsewhere).toBeUndefined();
     const left = both.after({ ...EMPTY_TERMINAL_KNOWLEDGE_SESSION, delivered: held }, given);
-    expect(left.committedElsewhere).toEqual({ since: start.toISOString(), directories: ["/side"] });
-    expect(left.unprovenWrites).toEqual({ since: start.toISOString() });
+    expect(left.committedElsewhere).toEqual({
+      since: start.toISOString(),
+      lastCall: "toolu_now",
+      directories: ["/side"],
+    });
+    expect(left.unprovenWrites).toEqual({ since: start.toISOString(), lastCall: "toolu_now" });
+    // What a later hook checks its own look against survives the file.
+    const stored = parseKnowledgeSession(JSON.stringify(left));
+    expect(stored.unprovenWrites).toEqual(left.unprovenWrites);
+    expect(stored.committedElsewhere).toEqual(left.committedElsewhere);
 
     look.elsewhere.files = [{ path: "apps/s.ts", at: start.getTime() }];
     const next = await at([read], left, after(1));

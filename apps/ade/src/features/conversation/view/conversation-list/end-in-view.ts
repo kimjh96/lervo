@@ -66,13 +66,16 @@ export function useEndInView(input: {
   whole: boolean;
   rows: readonly ConversationItem[];
   endRoom: number;
+  /** How far down the whole list lies, which its end goes with (`endRest`). */
+  rest: number;
   /** Told each judgment, and whether the reader had scrolled up by it. */
   onAtEnd: (atEnd: boolean, up: boolean) => void;
 }): boolean {
-  const { scroller, virtualizer, reader, keyed, reachesEnd, whole, rows, endRoom, onAtEnd } = input;
+  const { scroller, virtualizer, reader, keyed, reachesEnd, whole, rows, endRoom, rest } = input;
+  const { onAtEnd } = input;
   const [settled, setSettled] = useState(false);
   const [taker] = useState(wheelTaker);
-  const length = virtualizer.getTotalSize();
+  const length = virtualizer.getTotalSize() + rest;
   /**
    * The length the last commit gave the list, not one that rows measured since then make. The
    * reader's scroll keeps the end the view had to stand at then (`dueEnd`), which is the farthest its
@@ -105,7 +108,7 @@ export function useEndInView(input: {
     virtualizer.scrollToEnd({ onSettled });
   }, [virtualizer, whole]);
   const changed = useEffectEvent(() => {
-    const longer = virtualizer.getTotalSize() !== laidLength.current;
+    const longer = virtualizer.getTotalSize() + rest !== laidLength.current;
     if (!settled || (stood.current && longer)) goToEnd();
   });
   useLayoutEffect(() => {

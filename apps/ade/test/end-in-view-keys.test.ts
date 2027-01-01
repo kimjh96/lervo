@@ -69,6 +69,7 @@ async function press(key: string, taken = false) {
     reachesEnd: true,
     whole: true,
     endRoom: 0,
+    rest: 0,
     onAtEnd: () => undefined,
   };
   const Log = ({ rows }: { rows: readonly string[] }) => {

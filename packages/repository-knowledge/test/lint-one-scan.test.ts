@@ -31,9 +31,14 @@ afterEach(async () => {
 const write = (root: string, path: string, content: string) =>
   writeFile(resolve(root, path), content);
 
+/** Holds the clock, so that files written from now on stay too new for their stamps to prove. */
+function stayInRacyWindow(): void {
+  vi.setSystemTime(Date.now());
+}
+
 /** Moves the clock past the window in which a file's stamp cannot prove its reading. */
 function passRacyWindow(): void {
-  vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 60_000 });
+  vi.setSystemTime(Date.now() + 60_000);
 }
 
 function commitAll(root: string, message: string): void {
@@ -94,11 +99,16 @@ describe("a scan that leaves generated documents out", () => {
 });
 
 describe("one lint", () => {
-  it("scans the repository once, with and without kept readings", async () => {
+  it("scans the repository once, and not at all once it can follow the kept scan", async () => {
+    stayInRacyWindow();
     const root = await repository();
     expect(await scansOf(() => lintRepositoryKnowledge(root))).toBe(1);
     expect(await scansOf(() => lintRepositoryKnowledge(root, reuse))).toBe(1);
     expect(await scansOf(() => lintRepositoryKnowledge(root, reuse))).toBe(1);
+    passRacyWindow();
+    // The kept scan proves no file, too many to read again one by one, so this is full (ADR-1174).
+    expect(await scansOf(() => lintRepositoryKnowledge(root, reuse))).toBe(1);
+    expect(await scansOf(() => lintRepositoryKnowledge(root, reuse))).toBe(0);
   });
 
   it("answers from kept readings what a lint that reads everything answers", async () => {

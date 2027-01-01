@@ -140,6 +140,7 @@ function leftElsewhere(
   places: readonly (CommitPlace | null)[],
   mayWrite: boolean,
   now: Date,
+  lastCall: string,
 ): CommittedElsewhere | undefined {
   const added = places.flatMap((place) =>
     place?.kind === "unknown"
@@ -151,6 +152,7 @@ function leftElsewhere(
   if (added.length === 0) return before;
   return {
     since: before?.since ?? now.toISOString(),
+    lastCall,
     directories: [...new Set([...(before?.directories ?? []), ...added])],
   };
 }
@@ -186,6 +188,8 @@ export async function readShellWrites(input: {
   session: TerminalKnowledgeSession;
   rules: Pick<DeliverableKnowledgeRules, "rules">;
   now: Date;
+  /** Names this answer among those of hooks that run at once. */
+  occasion: string;
 }): Promise<ShellWrites> {
   const { session, now, triggers } = input;
   const unproven = session.unprovenWrites;
@@ -274,6 +278,7 @@ export async function readShellWrites(input: {
             places,
             mayWrite,
             now,
+            input.occasion,
           );
       const settled =
         remembered === undefined ? others : { ...others, committedElsewhere: remembered };
@@ -296,7 +301,7 @@ export async function readShellWrites(input: {
       const before = left === undefined || heldBefore === undefined ? {} : { heldBefore };
       if (answer.denied || !mayWrite)
         return left === undefined ? rest : { ...rest, ...before, unprovenWrites: left };
-      const next = left ?? { since: now.toISOString() };
+      const next = { ...(left ?? { since: now.toISOString() }), lastCall: input.occasion };
       return {
         ...rest,
         ...before,
