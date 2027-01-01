@@ -1,7 +1,7 @@
 # CI test choice by proofs
 
 Status: `active`
-As of: 2027-01-01
+As of: 2027-01-02
 
 This page specifies step 4 of [ADR-1183](../decisions/operations/services/merge-admission/1183-run-only-what-a-tree-has-no-proof-for-and-merge-from-the-check-itself.md) as far as it is built: each run says which test files an earlier pass proves for its tree, and with the switch on it runs only the others. [ADR-1211](../decisions/operations/services/merge-admission/1211-choose-tests-from-the-proof-sets-that-runs-leave-behind-a-switch.md) holds the rules. What a proof is and what ends it are on the page of the [function shadow](ci-test-function-shadow.md#when-a-proof-ends).
 
@@ -20,6 +20,7 @@ With `on`, `scripts/quality/lib/ci-proof-admission.mjs` gives the plan of a pull
 An `unproven` run has these differences:
 
 - **The shards wait for the choice as well as for the build,** and leave out the files it calls proven. Each checks that the choice is for its own tree. A file the choice never saw runs. `scripts/quality/lib/ci-test-proven-files.mjs` reads the choice for the [sequencer](../../scripts/quality/lib/ci-test-sequencer.mjs).
+- **A pull request that a landing follows runs only those in the units of its change.** The units are those of [ADR-1159](../decisions/operations/services/merge-admission/1159-run-a-pull-requests-own-tests-first-and-leave-its-dependents-to-the-landing.md). The other files without a proof are left to the landing ([ADR-1226](../decisions/operations/services/merge-admission/1226-leave-what-a-pull-requests-change-does-not-hold-to-its-landing.md)). They get no proof from this run, so the landing runs them. Whatever merges on its own pass leaves nothing, and neither does a change that selects every test.
 - **There are one to six shards,** one for each 600 seconds of test time by the placement profile. When it leaves files out, their jobs are called `Tests without a proof (shard 1/2)`. Whoever needs a run of every test looks for `Tests (shard …)` and finds none here. Only what asks what failed, the main guard and `scripts/quality/lib/landing-run.mjs`, knows both.
 - **When no choice could be made or published, every test runs** in six shards called `Tests (shard …)`. A choice that proves nothing gives its run that name too.
 - **It records the functions of its tests** and leaves a proof set. So does a pull request or a landing that had to run every test.
@@ -55,7 +56,7 @@ A file is proven when one pass still holds for the tree. Otherwise it is named w
 
 Every file is `no_record` when `main` is red and no file stands for the failure, or when the marker of a red `main` does not read.
 
-The job publishes `lervo-ci-proof-choice` for 14 days. Its `carried.json.gz` is the proof set of the older proofs that hold, for the set this run leaves. Its `choice.json`, contract `lervo-ci-proof-choice-v1`, holds the run, the tree, the sets used, the proven files with the run that passed each, and the reason for each other file. It also counts files and seconds for every test, for what the changed units select, and for the files without a proof. The seconds come from the [placement profile](code-quality-and-commit-ci.md), so they are an estimate. The job's summary shows the counts.
+The job publishes `lervo-ci-proof-choice` for 14 days. Its `carried.json.gz` is the proof set of the older proofs that hold, for the set this run leaves. Its `choice.json`, contract `lervo-ci-proof-choice-v2`, holds the run, the tree, the sets used, the proven files with the run that passed each, the reason for each other file, and in `left` the ones of these that wait for the landing. It also counts files and seconds for every test, for what the changed units select, for the files without a proof, and in `remaining` for those of them that are not left. The seconds come from the [placement profile](code-quality-and-commit-ci.md), so they are an estimate. The job's summary shows the counts.
 
 ## A miss
 

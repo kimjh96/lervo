@@ -4,8 +4,9 @@ import { NO_PROOF, chooseByProofs } from "../lib/ci-proof-choice.mjs";
 import {
   choiceMarkdown,
   choiceRecord,
+  leavesOut,
+  leftOutOn,
   missesRecord,
-  provenFor,
   readChoice,
   shardsOf,
 } from "../lib/ci-proof-choice-report.mjs";
@@ -53,6 +54,12 @@ describe("choosing tests by their proofs (ADR-1211)", () => {
   it("runs a file that no set names, also when there is no set at all", () => {
     expect(reasonOf(choose([set([origin(3, { [B]: null })])]))).toBe(NO_PROOF.noRecord);
     expect(reasonOf(choose([]))).toBe(NO_PROOF.noRecord);
+  });
+
+  it("runs in a landing what the head's own run left to it, however new that run is (ADR-1226)", () => {
+    const head = set([origin(9, { [B]: null })]);
+    const main = set([origin(5, { [A]: "function_changed" })]);
+    expect(reasonOf(choose([head, main]))).toBe("function_changed");
   });
 
   it("ends the passes from before a failure of any place, and takes one from after it", () => {
@@ -262,20 +269,24 @@ describe("what a red main adds to the choice", () => {
 });
 
 describe("the report of a choice (ADR-1211)", () => {
-  const record = choiceRecord({
+  const C = "scripts/quality/test/c.test.mjs";
+  const made = {
     tested: { run: 7, tree: "t" },
     sets: [{ place: "main", run: 3 }],
-    files: [A, B, "scripts/quality/test/c.test.mjs"],
+    files: [A, B, C],
     choice: {
       proven: new Map([[A, { run: 3 }]]),
       unproven: new Map([
         [B, { reason: "function_changed", detail: "x" }],
-        ["scripts/quality/test/c.test.mjs", { reason: "no_record", detail: "y" }],
+        [C, { reason: "no_record", detail: "y" }],
       ]),
     },
     units: ["packages/one", "packages/two/test/d.test.ts"],
     profile: { weights: { [A]: 9_000 }, defaultWeight: 1_500 },
-  });
+    landingFollows: false,
+  };
+  const record = choiceRecord(made);
+  const before = (over = {}) => choiceRecord({ ...made, landingFollows: true, ...over });
 
   it("counts what the run selects beside what has no proof, with the same times", () => {
     expect(record).toMatchObject({
@@ -292,7 +303,7 @@ describe("the report of a choice (ADR-1211)", () => {
   });
 
   it("starts as many shards as the files without a proof need, at least one and at most all", () => {
-    const shards = (seconds) => shardsOf({ unproven: { seconds } }, 6);
+    const shards = (seconds) => shardsOf({ remaining: { seconds } }, 6);
     expect(shards(0)).toEqual([1]);
     expect(shards(600)).toEqual([1]);
     expect(shards(601)).toEqual([1, 2]);
@@ -300,8 +311,31 @@ describe("the report of a choice (ADR-1211)", () => {
   });
 
   it("names its proven files for its own tree only", () => {
-    expect(provenFor(record, "t")).toEqual(new Set([A]));
-    expect(() => provenFor(record, "another")).toThrow("ci_proof_choice_tree");
+    expect(leftOutOn(record, "t")).toEqual(new Set([A]));
+    expect(() => leftOutOn(record, "another")).toThrow("ci_proof_choice_tree");
+  });
+
+  it("leaves the landing that follows what its change does not hold, and calls it unproven (ADR-1226)", () => {
+    expect(before()).toMatchObject({
+      unproven: { files: 2 },
+      remaining: { files: 1, seconds: 2 },
+      proven: [[A, 3]],
+      left: [C],
+    });
+    expect(leftOutOn(before(), "t")).toEqual(new Set([A, C]));
+    expect(choiceMarkdown(before(), true)).toContain("outside the change's units: 1 files");
+    // Without a landing nothing runs it later, and a change that selects every test has no outside.
+    for (const whole of [record, before({ units: null })]) {
+      expect(whole).toMatchObject({ remaining: { files: 2, seconds: 3 }, left: [] });
+      expect(leftOutOn(whole, "t")).toEqual(new Set([A]));
+    }
+  });
+
+  it("is no run of every test when it leaves out a file, proven or not", () => {
+    const nothing = { ...made.choice, proven: new Map() };
+    expect(leavesOut(record)).toBe(true);
+    expect(leavesOut(before({ choice: nothing }))).toBe(true);
+    expect(leavesOut(choiceRecord({ ...made, choice: nothing }))).toBe(false);
   });
 
   it("names as a miss only a failed file that it called proven", () => {

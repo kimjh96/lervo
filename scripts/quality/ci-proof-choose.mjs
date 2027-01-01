@@ -13,6 +13,7 @@ import {
   CHOICE_FILE,
   choiceMarkdown,
   choiceRecord,
+  leavesOut,
   shardsOf,
 } from "./lib/ci-proof-choice-report.mjs";
 import { makeProofChoice } from "./lib/ci-proof-choice-run.mjs";
@@ -76,6 +77,7 @@ const record = choiceRecord({
   files,
   choice,
   units: env.TEST_UNITS ? JSON.parse(env.TEST_UNITS) : null,
+  landingFollows: env.LANDING_FOLLOWS === "true",
   profile: readCiTestDurationProfile(
     JSON.parse(env.LERVO_CI_TEST_PROFILE || (await readFile(COMMITTED_PROFILE, "utf8"))),
   ),
@@ -88,5 +90,5 @@ await appendFile(env.GITHUB_STEP_SUMMARY, choiceMarkdown(record, decides));
 if (decides)
   await appendFile(
     env.GITHUB_OUTPUT,
-    `shards=${JSON.stringify(shardsOf(record, CI_TEST_SHARD_COUNT))}\nleaves_out=${record.proven.length > 0}\n`,
+    `shards=${JSON.stringify(shardsOf(record, CI_TEST_SHARD_COUNT))}\nleaves_out=${leavesOut(record)}\n`,
   );

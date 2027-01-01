@@ -212,14 +212,22 @@ describe("how far the plan follows a change (ADR-1159)", () => {
 
   it("leaves the dependents to the landing for a head that lands through one", async () => {
     const { outputs } = await first("remi/some-fix");
-    expect(outputs).toMatchObject({ testUnits: own, testSelectionReason: "changed_units" });
+    expect(outputs).toMatchObject({
+      testUnits: own,
+      testSelectionReason: "changed_units",
+      landingFollows: "true",
+    });
   });
 
   it.each(["landing/7-abc", "lervo/release-cli", "lervo/main-guard/revert-7", ""])(
     "runs every dependent for the branch %j, which nothing verifies again",
     async (headRef) => {
       const { outputs } = await first(headRef);
-      expect(outputs).toMatchObject({ testUnits: all, testSelectionReason: "affected_units" });
+      expect(outputs).toMatchObject({
+        testUnits: all,
+        testSelectionReason: "affected_units",
+        landingFollows: "false",
+      });
     },
   );
 });

@@ -114,11 +114,16 @@ it("lets Vitest's own file list reach exactly one shard, slowest known files fir
   expect(first.moduleId).toBe(resolve(root, slowest));
 });
 
-it("leaves a proven file out of every shard and runs one the choice never saw (ADR-1211)", async () => {
+it("leaves out of every shard what the choice says and runs a file it never saw (ADR-1211)", async () => {
   const root = resolve(import.meta.dirname, "../../..");
   const tree = execFileSync("git", ["rev-parse", "HEAD^{tree}"], { cwd: root, encoding: "utf8" });
-  const [proven, open, unseen] = ["a", "b", "c"].map((name) => `packages/new/test/${name}.test.ts`);
-  const files = [proven, open, unseen].map((path) => ({
+  const [proven, open, unseen, left] = [
+    "new/test/a",
+    "new/test/b",
+    "new/test/c",
+    "other/test/d",
+  ].map((name) => `packages/${name}.test.ts`);
+  const files = [proven, open, unseen, left].map((path) => ({
     project: { name: "" },
     moduleId: resolve(root, path),
   }));
@@ -131,12 +136,15 @@ it("leaves a proven file out of every shard and runs one the choice never saw (A
         choiceRecord({
           tested: { run: 7, tree: testedTree },
           sets: [],
-          files: [proven, open],
+          files: [proven, open, left],
           choice: {
             proven: new Map([[proven, { run: 3 }]]),
-            unproven: new Map([[open, { reason: "no_record", detail: open }]]),
+            unproven: new Map(
+              [open, left].map((file) => [file, { reason: "no_record", detail: file }]),
+            ),
           },
-          units: null,
+          units: ["packages/new"],
+          landingFollows: true,
           profile: { weights: {}, defaultWeight: 1_500 },
         }),
       ),
@@ -148,11 +156,11 @@ it("leaves a proven file out of every shard and runs one the choice never saw (A
     vi.stubEnv(CI_TEST_CHOICE, choice);
     await expect(run()).rejects.toThrow("ENOENT");
     await choose(tree.trim());
-    expect((await run()).toSorted()).toEqual(files.slice(1).toSorted());
+    expect((await run()).toSorted()).toEqual(files.slice(1, 3).toSorted());
     await choose("another");
     await expect(run()).rejects.toThrow("ci_proof_choice_tree");
     vi.stubEnv(CI_TEST_CHOICE, "");
-    expect(await run()).toHaveLength(3);
+    expect(await run()).toHaveLength(4);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
