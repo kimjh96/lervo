@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2027-01-01
+Amends: [ADR-0205](../../../execution/orchestration/0205-conflict-safe-repository-agent-workforce.md) ("Without an event, the mutation did not commit": an agent change can now stand before its event, which is owed and recorded later)
 Related: [ADR-1002](1002-recover-the-initialization-and-organization-locks-and-staged-workforce-writes.md) (what a crash leaves among the workforce files), [ADR-0986](../0986-hold-a-file-lock-through-one-handle-and-the-workforce-lock-in-the-kernel.md) (the lock a change holds)
 
 ## Context
