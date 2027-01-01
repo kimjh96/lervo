@@ -1,3 +1,4 @@
+import { UNVOUCHED_STAMP } from "./file-stamp.js";
 import { repositoryScanWalkable, type RepositoryScanFingerprint } from "./scan-fingerprint.js";
 import type { FileStamp } from "./scan-moved-files.js";
 import type { RepositoryKnowledgePolicy } from "./types.js";
@@ -16,17 +17,16 @@ export interface StoredRepositoryScanFingerprint {
   skillPackages: [string, string][];
 }
 
-/** The stamp of no file, so whoever compares it takes the file for one that moved. */
-export const UNVOUCHED_STAMP = "";
-
-/** A stored stamp alone vouches for the bytes that were read, which a racy one cannot. */
-function storedStamp({ stamp, racy, bytesRead }: FileStamp): string {
-  return racy && bytesRead ? UNVOUCHED_STAMP : stamp;
-}
-
+/**
+ * A stored stamp alone vouches for the bytes that were read, which a racy one cannot. Files
+ * whose bytes the caller asked for, whether or not the scan did, are in `readBeside`.
+ */
 export function storedRepositoryScanFingerprint(
   fingerprint: RepositoryScanFingerprint,
+  readBeside: ReadonlySet<string> = new Set(),
 ): StoredRepositoryScanFingerprint {
+  const storedStamp = (path: string, { stamp, racy, bytesRead }: FileStamp) =>
+    racy && (bytesRead || readBeside.has(path)) ? UNVOUCHED_STAMP : stamp;
   return {
     root: fingerprint.root,
     projectId: fingerprint.projectId,
@@ -36,7 +36,11 @@ export function storedRepositoryScanFingerprint(
     taxonomy: fingerprint.taxonomy,
     directories: [...fingerprint.directories],
     nestedWorkingTrees: [...fingerprint.nestedWorkingTrees],
-    files: [...fingerprint.files].map(([path, file]) => [path, file.absolute, storedStamp(file)]),
+    files: [...fingerprint.files].map(([path, file]) => [
+      path,
+      file.absolute,
+      storedStamp(path, file),
+    ]),
     skillPackages: [...fingerprint.skillPackages],
   };
 }

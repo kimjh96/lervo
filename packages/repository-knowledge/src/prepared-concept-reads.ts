@@ -1,5 +1,6 @@
 import { serialize } from "node:v8";
 
+import { UNVOUCHED_STAMP } from "./file-stamp.js";
 import { sha256 } from "./integrity.js";
 import type { KnowledgeQueryPublication, PublicationText } from "./query-publications.js";
 import type { StoredConcept, StoredValue } from "./store-reader.js";
@@ -34,7 +35,7 @@ export interface PublicationStamp {
   walked: boolean;
 }
 
-/** What a publication read as, and the stamp that vouched for its bytes. */
+/** What a publication read as, and the stamp that vouched for its bytes, or that of no file. */
 interface KeptPublication {
   stamp: string;
   text: PublicationText;
@@ -48,8 +49,8 @@ export interface ConceptReadStamps {
 
 /**
  * What one concept file decoded to and what its publication read as, each bound to the stamp that
- * vouched for the bytes. A publication that was not read, or whose stamp vouched for nothing, is
- * null; a failed read is never kept, so the next query reads it again.
+ * vouched for the bytes. A read that no stamp vouched for has the stamp of no file: only the corpus
+ * made of it names it, and the next query reads it again. A publication that was not read is null.
  */
 export interface KeptConceptRead {
   file: string;
@@ -58,11 +59,19 @@ export interface KeptConceptRead {
   publication: KeptPublication | null;
 }
 
-/** A record's key binds every stamp its value was read under, so it determines the value. */
-function keyOf(record: KeptConceptRead): string {
-  const { publication } = record;
+/**
+ * A record's key binds every stamp its value was read under, and the value itself where the stamp is
+ * that of no file, so it determines the value.
+ */
+function keyOf({ file, stamp, concept, publication }: KeptConceptRead): string {
   return sha256(
-    serialize([record.file, record.stamp, publication === null ? null : publication.stamp]),
+    serialize([
+      file,
+      stamp === UNVOUCHED_STAMP ? concept : stamp,
+      publication === null || publication.stamp !== UNVOUCHED_STAMP
+        ? (publication?.stamp ?? null)
+        : [publication.text.contentHash],
+    ]),
   );
 }
 
@@ -163,24 +172,21 @@ export class PreparedConceptReads {
     return stamp?.walked === true && stamp.stamp === previous.stamp ? previous.text : undefined;
   }
 
-  /** Keeps every concept file and publication this preparation read under a vouching stamp. */
+  /** Keeps every concept file and publication this preparation read. */
   keep(concepts: readonly ReadConcept[], publications: readonly KnowledgeQueryPublication[]): void {
     const texts = new Map(publications.map((publication) => [publication.file, publication]));
     for (const { file, stamp: derived, value: concept } of concepts) {
-      const stamp = concept === null ? undefined : (derived ?? this.stamps.concept(file));
-      if (concept === null || stamp === undefined) continue;
+      if (concept === null) continue;
       const read = texts.get(file);
-      const publicationStamp =
-        read === undefined ? undefined : this.stamps.publication(concept.path);
       const record: KeptConceptRead = {
         file,
-        stamp,
+        stamp: derived ?? this.stamps.concept(file) ?? UNVOUCHED_STAMP,
         concept,
         publication:
-          read === undefined || publicationStamp === undefined
+          read === undefined
             ? null
             : {
-                stamp: publicationStamp.stamp,
+                stamp: this.stamps.publication(concept.path)?.stamp ?? UNVOUCHED_STAMP,
                 text: {
                   content: read.content,
                   contentHash: read.contentHash,
@@ -194,12 +200,9 @@ export class PreparedConceptReads {
     }
   }
 
-  /** The key a concept's read is kept under, and whether its publication was kept with it. */
-  keyOf(file: string): { key: string; withPublication: boolean } | undefined {
-    const key = this.keys.get(file);
-    return key === undefined
-      ? undefined
-      : { key, withPublication: this.current.get(key)!.publication !== null };
+  /** The key the read of a concept this preparation kept is stored under. */
+  keyOf(file: string): string {
+    return this.keys.get(file)!;
   }
 
   /** Everything kept, keyed so that an edit stores again only the shards it moved (ADR-0831). */
