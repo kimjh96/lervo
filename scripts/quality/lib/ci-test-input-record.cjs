@@ -7,6 +7,7 @@ const {
   stringify,
   toText,
 } = require("./ci-test-input-intrinsics.cjs");
+const { CI_TEST_FACT, CI_TEST_RECORD_LISTS } = require("./ci-test-input-record-form.cjs");
 
 /**
  * One process's bounded observation (ADR-0565). Records hold repository-relative paths, package
@@ -22,27 +23,20 @@ const maximumArgumentLength = 160;
 const maximumArguments = 8;
 
 /**
- * The bounded tail of a command line. A parent records its child's tail and the child records its
- * own, so the ledger can match a child that a synchronous API started without exposing its PID.
+ * The bounded tail of a command line, which names a process or a child for a reader.
  */
 const ciTestInvocation = (args) =>
   args.slice(-maximumArguments).map((argument) => toText(argument).slice(0, maximumArgumentLength));
 
+/** Lists that keep only examples of what the counts hold in full. */
+const sampled = new SafeSet(["host", "external"]);
+
 class CiTestInputRecord {
-  #inputs = new SafeSet();
-  #reads = new SafeSet();
-  #absent = new SafeSet();
+  #lists = fromEntries(CI_TEST_RECORD_LISTS.map((name) => [name, new SafeSet()]));
   #listings = new SafeMap();
-  #trees = new SafeSet();
-  #writes = new SafeSet();
   #writesDropped = false;
-  #dependencies = new SafeSet();
-  #modules = new SafeSet();
-  #host = new SafeSet();
   #children = [];
   #collapsed = new SafeMap();
-  #external = new SafeSet();
-  #notes = new SafeSet();
   #counts = {
     temporary: 0,
     host: 0,
@@ -55,24 +49,35 @@ class CiTestInputRecord {
     childrenDropped: 0,
   };
   #pending = new SafeMap();
+  #unresolved = new SafeSet();
   #truncated = false;
+  #journal;
 
-  constructor(identity) {
+  /**
+   * `journal(fact)` is told every new fact that decides a closure, before the observed call goes on
+   * (ADR-1229). Without it the record is whole only once its process ended.
+   */
+  constructor(identity, journal = () => {}) {
     this.identity = identity;
     this.file = null;
+    this.#journal = journal;
   }
 
-  #add(set, value) {
-    if (set.has(value)) return;
-    if (set.size >= maximumPaths) {
-      this.#truncated = true;
+  #truncate() {
+    if (this.#truncated) return;
+    this.#truncated = true;
+    this.#journal([CI_TEST_FACT.truncated]);
+  }
+
+  #add(name, value) {
+    const list = this.#lists[name];
+    if (list.has(value)) return;
+    if (sampled.has(name) ? list.size >= maximumSamples : list.size >= maximumPaths) {
+      if (!sampled.has(name)) this.#truncate();
       return;
     }
-    set.add(value);
-  }
-
-  #sample(set, value) {
-    if (set.size < maximumSamples) set.add(value);
+    list.add(value);
+    this.#journal([name, value]);
   }
 
   /**
@@ -85,24 +90,25 @@ class CiTestInputRecord {
     if (access === "write") {
       const key = kind === "git" ? `.git:${path}` : path;
       if (kind !== "repository" && kind !== "git" && kind !== "dependency") return;
-      if (!this.#writes.has(key) && this.#writes.size >= maximumPaths) this.#writesDropped = true;
-      this.#add(this.#writes, key);
+      if (!this.#lists.writes.has(key) && this.#lists.writes.size >= maximumPaths)
+        this.#writesDropped = true;
+      this.#add("writes", key);
       return;
     }
     if (kind === "temporary") this.#counts.temporary += 1;
     else if (kind === "host") {
       this.#counts.host += 1;
-      this.#sample(this.#host, path);
-    } else if (kind === "dependency") this.#add(this.#dependencies, path);
+      this.#add("host", path);
+    } else if (kind === "dependency") this.#add("dependencies", path);
     else if (kind === "repository" || kind === "git") {
       const key = kind === "git" ? `.git:${path}` : path;
       let entry = this.#pending.get(key);
       if (entry === undefined) {
         if (this.#pending.size >= maximumPaths) {
-          this.#truncated = true;
+          this.#truncate();
           return;
         }
-        entry = { absolute, kind, accesses: new SafeSet(), resolved: false };
+        entry = { absolute, kind, accesses: new SafeSet() };
         this.#pending.set(key, entry);
       }
       const accesses =
@@ -112,7 +118,7 @@ class CiTestInputRecord {
             ? ["list", "listRecursive"]
             : [recursive === true ? "listRecursive" : "list"];
       for (const each of accesses) {
-        if (!entry.accesses.has(each)) entry.resolved = false;
+        if (!entry.accesses.has(each)) this.#unresolved.add(key);
         entry.accesses.add(each);
       }
     }
@@ -124,27 +130,28 @@ class CiTestInputRecord {
    * Plain and recursive listings are kept apart, because their digests mean different things.
    */
   resolve({ exists, list }) {
-    for (const [key, entry] of this.#pending) {
-      if (entry.resolved) continue;
-      entry.resolved = true;
+    for (const key of this.#unresolved) {
+      const entry = this.#pending.get(key);
+      this.#unresolved.delete(key);
       if (!exists(entry.absolute)) {
-        this.#add(this.#absent, key);
+        this.#add("absent", key);
         continue;
       }
-      this.#absent.delete(key);
-      if (entry.accesses.has("tree")) this.#add(this.#trees, key);
-      if (entry.accesses.has("read") || entry.accesses.has("probe")) this.#add(this.#inputs, key);
-      if (entry.accesses.has("read")) this.#add(this.#reads, key);
+      if (this.#lists.absent.delete(key)) this.#journal([CI_TEST_FACT.present, key]);
+      if (entry.accesses.has("tree")) this.#add("trees", key);
+      if (entry.accesses.has("read") || entry.accesses.has("probe")) this.#add("inputs", key);
+      if (entry.accesses.has("read")) this.#add("reads", key);
       for (const [access, kind] of [
         ["list", "plain"],
         ["listRecursive", "recursive"],
       ]) {
         if (!entry.accesses.has(access)) continue;
-        if (entry.kind === "git") this.#add(this.#inputs, key);
+        if (entry.kind === "git") this.#add("inputs", key);
         else {
           const listing = this.#listings.get(key) ?? {};
           listing[kind] = list(entry.absolute, kind === "recursive");
           this.#listings.set(key, listing);
+          this.#journal([CI_TEST_FACT.listing, key, kind, listing[kind]]);
         }
       }
     }
@@ -152,27 +159,33 @@ class CiTestInputRecord {
 
   /** Records a module path that a loader observed without a filesystem read, such as vite-node. */
   module({ kind, path }) {
-    if (kind === "repository") this.#add(this.#modules, path);
+    if (kind === "repository") this.#add("modules", path);
     else this.path({ kind, path }, "read");
   }
 
+  /** A child is about to start: a synchronous call ends only with it, and its starter may not. */
+  childStarting(command) {
+    this.#journal([CI_TEST_FACT.childStarting, command]);
+  }
+
   /**
-   * A child that cannot have its own record, Git or one started without the recorder, needs no
+   * A child that cannot have its own record, because it never started or has no recorder, needs no
    * PID to be matched, so identical ones collapse into one entry with a count.
    */
-  child({ command, args, cwd, pid, inherited, synchronous, failed, bootstrap, startedAt }) {
+  child({ command, args, cwd, pid, inherited, idle, failed, bootstrap, startedAt }) {
+    this.#journal([CI_TEST_FACT.childStarted, command]);
     const entry = {
       command,
       args: ciTestInvocation(args),
       cwd,
       pid: pid ?? null,
       inherited,
-      synchronous,
+      idle,
       failed,
       bootstrap,
       count: 1,
     };
-    const collapsible = command === "git" || !inherited || failed;
+    const collapsible = !inherited || failed;
     const key = collapsible ? stringify({ ...entry, pid: null }) : null;
     // Wall-clock start in milliseconds; a collapsed entry keeps the first, which is the earliest.
     entry.startedAt = startedAt ?? null;
@@ -182,7 +195,7 @@ class CiTestInputRecord {
     }
     if (this.#children.length >= maximumChildren) {
       this.#counts.childrenDropped += 1;
-      this.#truncated = true;
+      this.#truncate();
       return;
     }
     if (key !== null) {
@@ -190,12 +203,18 @@ class CiTestInputRecord {
       this.#collapsed.set(key, entry);
     }
     this.#children.push(entry);
+    this.#journal([CI_TEST_FACT.child, entry]);
+  }
+
+  /** A thread this process started, by its number; `null` is one whose number is not known. */
+  thread(id) {
+    this.#add("threads", id);
   }
 
   connection(kind, endpoint) {
     if (kind === "external") {
       this.#counts.external += 1;
-      this.#sample(this.#external, endpoint);
+      this.#add("external", endpoint);
     } else if (kind === "loopback") this.#counts.loopback += 1;
     else this.#counts.localSocket += 1;
   }
@@ -207,30 +226,19 @@ class CiTestInputRecord {
   }
 
   note(code) {
-    this.#notes.add(code);
+    this.#add("notes", code);
   }
 
   toJSON() {
-    const sorted = (values) => [...values].sort();
     return {
       schemaVersion: CI_TEST_INPUT_RECORD_SCHEMA,
       ...this.identity,
       file: this.file,
-      inputs: sorted(this.#inputs),
-      // The inputs whose bytes the process read; of the others it only saw that they are there.
-      reads: sorted(this.#reads),
-      modules: sorted(this.#modules),
-      absent: sorted(this.#absent),
+      ...fromEntries(CI_TEST_RECORD_LISTS.map((name) => [name, [...this.#lists[name]].sort()])),
       listings: fromEntries([...this.#listings].sort(([left], [right]) => (left < right ? -1 : 1))),
-      trees: sorted(this.#trees),
-      writes: sorted(this.#writes),
       writesDropped: this.#writesDropped,
-      dependencies: sorted(this.#dependencies),
-      host: sorted(this.#host),
       children: this.#children,
-      external: sorted(this.#external),
       counts: { ...this.#counts },
-      notes: sorted(this.#notes),
       truncated: this.#truncated,
     };
   }

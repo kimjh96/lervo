@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2027-01-02
 Amends: [ADR-1183](../merge-admission/1183-run-only-what-a-tree-has-no-proof-for-and-merge-from-the-check-itself.md) (decision 1: what counts is the text of each product module that the test loaded, not of the functions it ran), [ADR-0565](../0565-record-what-each-ci-test-file-reads-before-reusing-its-result.md) (ledger: a synchronous child without a PID needs a whole record for each of its runs)
+Amended by: [ADR-1229](1229-see-the-node-children-that-a-test-starts-with-a-clean-environment.md) (decision 3: every synchronous child has a PID)
 Related: `pli_80dafd3b65699a39cce326ac`, `pli_bc5d45a8ceacd2ebcadb02e8`, `pli_2daba744`, `pli_f311e235`; [ADR-1227](1227-end-a-proof-when-what-made-its-input-was-not-seen.md), [ADR-1202](../merge-admission/1202-mark-a-failure-against-every-pass-that-could-have-been-its-proof.md), [the function shadow](../../../../foundation/ci-test-function-shadow.md)
 
 ## Context
@@ -47,7 +48,7 @@ Counted with the nearest of five recorded runs of 2027-01-01, for the last 70 me
 | Once step 5 sees every input (estimated) | 2,377; 94         | 2,655; 118       | 1,921; 73         | 2,324; 81        |
 
 - **Today it costs 1.9% more for a merge and 3.5% for a head.** Most tests that it adds run already, because something they used was not seen.
-- **After step 5 it would cost 12% and 21% more.** A few changes pay nearly all of it: those that edit a module which most tests load and few use. One head that edits such a package without an alias goes from 4,761 to 7,929 seconds.
+- **After step 5 it would cost 12% and 21% more.** A few changes pay nearly all of it: those that edit a module which most tests load and few use. The largest rise of a head is 3,220 seconds (`baa8883cd4`), and the next is 3,168 (`103c9bbf4c`). What causes these two was not told apart.
 - **Decision 2 costs most when a release raises the version** in `apps/cli/package.json`. Commands read it, and 217 test files load the module that may still start one. That adds about 480 seconds to such a change.
 - Reading the imports takes 0.3 to 0.6 seconds for each comparison of two trees.
 
@@ -56,7 +57,8 @@ Counted with the nearest of five recorded runs of 2027-01-01, for the last 70 me
 - A file that is read, not loaded, in one run and not in another is not seen in the run without it. Among the 2,253 files of the first pair with no unseen input, none differed in such a file of the repository.
 - An `import()` whose name is made while it runs (26 places) or that names a built file (20 places) is not followed, nor is one in a child process beyond what the child itself loaded. `vi.importActual` is not either; in the five files of its six places that were read, the module is an input already.
 - The imports are found by their lines, in the form that Prettier gives them. A name in a comment of that form counts too, which ends a proof too much and never too little.
-- A killed `execFileSync` whose arguments another program's record also ends with could still be taken for it. None was found.
+- A new file that hides another one is not seen. When `x.js` appears beside a used `x.ts`, Vitest loads the new file and the proof still holds. The repository has no such pair.
+- The name of a workspace package is the first `"name"` of its manifest. That is right in all 73 manifests, and would be wrong in one that names something else first.
 
 ## Verification
 

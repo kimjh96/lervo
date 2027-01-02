@@ -4,6 +4,7 @@ import { relative, resolve } from "node:path";
 
 import { readBundleMetafile, readSchemaValidatorManifest } from "./ci-test-build-output-map.mjs";
 import { createCiTestLedger } from "./ci-test-ledger.mjs";
+import { readCiTestSpool } from "./ci-test-ledger-spool.mjs";
 import {
   computeCiTestToolchainDigest,
   observeCiTestToolchain,
@@ -64,24 +65,6 @@ export async function readCiTestLedgerStart(root, config) {
       observed: observeCiTestToolchain(),
     },
   };
-}
-
-async function readSpool(directory) {
-  const records = [];
-  let names = [];
-  try {
-    names = await readdir(directory);
-  } catch (error) {
-    if (error?.code !== "ENOENT") throw error;
-  }
-  for (const name of names.filter((entry) => entry.endsWith(".json")).sort()) {
-    try {
-      records.push(JSON.parse(await readFile(resolve(directory, name), "utf8")));
-    } catch {
-      // A record cut off mid-write leaves its process unobserved.
-    }
-  }
-  return records;
 }
 
 async function readWorkspaces(root, tracked) {
@@ -175,7 +158,7 @@ export async function writeCiTestLedger({
 }) {
   const ledger = createCiTestLedger({
     results,
-    records: await readSpool(resolve(directory, "spool")),
+    records: await readCiTestSpool(directory),
     tracked,
     generated: await readGeneratedOutputs(root),
     workspaces: await readWorkspaces(root, tracked),

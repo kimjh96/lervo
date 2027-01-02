@@ -3,7 +3,7 @@
 Status: `proposed` (Stages 1 and 2 are in place and reuse is not enabled; the 14-day shadow comparison with zero false reuses is not finished)
 Decision date: 2026-11-14
 Amended by: [ADR-0691](../../execution/verification/0691-salvage-partial-test-ledgers-from-cancelled-shards.md) (partial ledgers, main trust), [ADR-0774](continuous-integration/0774-run-the-code-quality-tests-in-six-shards.md) (a trusted run passed every shard of its own matrix)
-Amended by: [ADR-0779](continuous-integration/0779-place-test-shards-by-the-times-recent-main-runs-measured.md), [ADR-1211](merge-admission/1211-choose-tests-from-the-proof-sets-that-runs-leave-behind-a-switch.md), [ADR-1225](test-reuse/1225-end-every-proof-when-the-global-setup-of-its-tests-reads-something-else.md), [ADR-1227](test-reuse/1227-end-a-proof-when-what-made-its-input-was-not-seen.md), [ADR-1228](test-reuse/1228-compare-the-whole-of-every-module-a-test-loaded-not-the-functions-of-one-run.md)
+Amended by: [ADR-0779](continuous-integration/0779-place-test-shards-by-the-times-recent-main-runs-measured.md), [ADR-1211](merge-admission/1211-choose-tests-from-the-proof-sets-that-runs-leave-behind-a-switch.md), [ADR-1225](test-reuse/1225-end-every-proof-when-the-global-setup-of-its-tests-reads-something-else.md), [ADR-1227](test-reuse/1227-end-a-proof-when-what-made-its-input-was-not-seen.md), [ADR-1228](test-reuse/1228-compare-the-whole-of-every-module-a-test-loaded-not-the-functions-of-one-run.md), [ADR-1229](test-reuse/1229-see-the-node-children-that-a-test-starts-with-a-clean-environment.md)
 Amended by: [ADR-0998](continuous-integration/0998-read-each-ci-run-into-the-shadow-history-once.md); [ADR-1030](test-reuse/1030-let-main-runs-with-the-same-tools-share-a-toolchain-digest.md) (which variables G holds); [ADR-1031](test-reuse/1031-compare-the-shards-tree-instead-of-distrusting-every-unseen-writer.md) (what an unseen writer can have changed)
 Builds on: [ADR-0522](0522-reuse-ci-verification-for-identical-content.md) (whole-tree reuse), [ADR-0564](0564-prepare-the-release-inside-the-feature-pull-request.md) (the daily audit reuses nothing)
 
@@ -21,11 +21,11 @@ Delivery happens in three stages. This ADR accepts Stages 1 and 2. Neither skips
 
 Nothing in Stage 1 changes which tests run, their order within Vitest's isolation, or how the aggregate judges them.
 
-**Recorder.** `scripts/quality/lib/ci-test-input-recorder.cjs` is preloaded into every Vitest worker with `NODE_OPTIONS=--require`. Children inherit the preload through `NODE_OPTIONS`. CommonJS is used because a `--require` preload does not start the ESM loader. The forks pool with isolation runs one test file per worker process. The setup file `ci-test-input-binding.mjs` binds the worker to its file and exports `LERVO_CI_TEST_FILE` to children. Each process records the following:
+**Recorder.** `scripts/quality/lib/ci-test-input-recorder.cjs` is preloaded into every Vitest worker with `NODE_OPTIONS=--require`. Node children inherit it, or are given it ([ADR-1229](test-reuse/1229-see-the-node-children-that-a-test-starts-with-a-clean-environment.md)). CommonJS is used because a `--require` preload does not start the ESM loader. The forks pool with isolation runs one test file per worker process. The setup file `ci-test-input-binding.mjs` binds the worker to its file and exports `LERVO_CI_TEST_FILE` to children. Each process records the following:
 
 - Repository paths that fs and fs/promises read, stat, test for existence, open for reading, list or copy. The call only names the path; when the record is spooled, the recorder checks whether it exists and digests a listed directory's sorted names. A path that does not exist then goes into `absent`. Reads under `node_modules` collapse to one pnpm store key per package.
 - Module loads. Node's loaders read module sources through the public fs API: CommonJS always, ESM through `fs.promises.readFile` on Node 22.13 and through `readFileSync` from Node 22.15. The fs wrappers therefore observe them, with no `module.register` thread. That thread measured 34 ms per process and about 0.75 ms per module on Node 22.13. The worker also lists vite-node's module cache, because Vitest serves repository modules over RPC instead of reading them. `process.dlopen` adds native addons.
-- Child processes: command, a bounded argument tail, working directory, PID when the API exposes it, and whether the child inherited the recorder.
+- Child processes: command, a bounded argument tail, working directory, PID, and whether the child has the recorder.
 - Outgoing connections. Loopback and local sockets are only counted; other endpoints are recorded by host and port.
 - Real-clock reads: `Date.now()` and `new Date()` without arguments, made by test or product code. The fake timer `Date` never reaches these counters.
 
@@ -42,7 +42,7 @@ Wrappers follow `ci-test-input-transparent-call.cjs`. Each wrapped function is a
 - `files[]`: `file`, `result`, `tests` counts, `durationMs`, `collectMs`, `inputs`, `directories` (path and listing digests), `trees`, `absent`, `dependencies`, `untracked`, `children`, `network`, `host`, `clock`, `processes`, `notes`, `uncacheableReasons` and `toolchainDigest`.
 - `summary`: counts of files, complete closures, reasons and records.
 
-A file's closure joins its worker with every child the ledger can match, by PID or, for synchronous APIs, by parent PID and argument tail. Children that Vitest's worker starts before it is given a file, such as tinypool counting CPUs, belong to the toolchain. A ledger above 32 MB keeps results and reasons but drops the path lists, and every file in it is then marked `module_graph_unavailable`.
+A file's closure joins its worker with every child the ledger can match, by PID. Children that Vitest's worker starts before it is given a file, such as tinypool counting CPUs, belong to the toolchain. A ledger above 32 MB keeps results and reasons but drops the path lists, and every file in it is then marked `module_graph_unavailable`.
 
 **Uncacheable reasons.** Each file lists the reasons its closure cannot yet key a reuse. The list is closed:
 

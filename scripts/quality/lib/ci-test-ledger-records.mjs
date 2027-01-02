@@ -1,24 +1,31 @@
 // What the processes of one test file left in the recorder's spool, joined into one account of the
 // file (ADR-0565). `ci-test-ledger.mjs` judges that account and writes it down.
 
+import recordForm from "./ci-test-input-record-form.cjs";
 import setupIdentity from "./ci-test-setup-identity.cjs";
 
 /** How many examples a ledger keeps of what it otherwise only counts. */
 export const MAXIMUM_SAMPLES = 32;
 
+const { CI_TEST_JOURNAL_END } = recordForm;
 const { CI_TEST_SETUP_END, CI_TEST_SETUP_ROLE } = setupIdentity;
 
 /**
- * A process record is complete once it spooled at `exit`. A Vitest worker's record is complete
+ * A process record is complete once it spooled at `exit`, or when a killed process kept a journal. A Vitest worker's record is complete
  * once it spooled after its file's last hook, because the pool kills workers after that. The record
  * of the global setup is complete once the last setup file ended it.
  */
 const isComplete = (record) =>
-  record.end === "exit" || (record.role === "worker" && record.end === "file") || isSetup(record);
+  record.end === "exit" ||
+  record.end === CI_TEST_JOURNAL_END ||
+  (record.role === "worker" && record.end === "file") ||
+  isSetup(record);
 
 /** The whole record of Vitest's global setup, which ended before the first worker started. */
 export const isSetup = (record) =>
   record.role === CI_TEST_SETUP_ROLE && record.end === CI_TEST_SETUP_END;
+
+const isMain = (record) => (record.threadId ?? 0) === 0;
 
 /** The name of a thread whose record never got its end marker, among what nobody saw. */
 const UNFINISHED_THREAD = "thread (incomplete record)";
@@ -27,59 +34,39 @@ const UNFINISHED_THREAD = "thread (incomplete record)";
  * Whether the record is of a thread that was ended from outside, and so lost what it read last. Node
  * ends the thread of its module hooks that way, which reads every module the process loads.
  */
-const isUnfinishedThread = (record) => (record.threadId ?? 0) !== 0 && !isComplete(record);
+const isUnfinishedThread = (record) => !isMain(record) && !isComplete(record);
 
-const tailMatches = (parent, child) =>
-  child.length > 0 &&
-  child.length <= parent.length &&
-  child.every((argument, index) => parent[parent.length - child.length + index] === argument);
+/** The name of a thread that left no record at all, such as one with an environment of its own. */
+const UNRECORDED_THREAD = "thread (no recorder)";
 
 function indexRecords(records) {
   const byPid = new Map();
-  const byParent = new Map();
   for (const record of records) {
     if (!byPid.has(record.pid)) byPid.set(record.pid, []);
     byPid.get(record.pid).push(record);
-    if (!byParent.has(record.ppid)) byParent.set(record.ppid, []);
-    byParent.get(record.ppid).push(record);
   }
-  return { byPid, byParent };
+  return byPid;
 }
 
-/** Finds the records of one spawned child: by PID, or by its argument tail when only sync APIs ran. */
-function childRecords(index, parent, child, file) {
-  const candidates =
-    child.pid === null
-      ? (index.byParent.get(parent.pid) ?? []).filter((record) =>
-          tailMatches(child.args, record.invocation ?? []),
-        )
-      : (index.byPid.get(child.pid) ?? []).filter((record) => record.ppid === parent.pid);
-  return candidates.filter((record) => record.file === null || record.file === file);
-}
-
-/**
- * Whether each run of one spawned child left a whole record. A synchronous call leaves no PID, so its
- * runs are found by their arguments, and one whole record could stand for another run that was killed.
- * Then there have to be as many whole records as calls that could have left them.
- */
-function everyRunIsWhole(index, parent, child, file, matched) {
-  if (child.pid !== null) return matched.some(isComplete);
-  // The threads of a process start children under its PID too, each in a record of its own.
-  const started = index.byPid
-    .get(parent.pid)
-    .filter((record) => record.ppid === parent.ppid && record.file === parent.file)
-    .flatMap(({ children }) => children ?? []);
-  const named = new Set(started.map(({ pid }) => pid));
-  const ownRuns = matched.filter(({ pid, threadId }) => !named.has(pid) && (threadId ?? 0) === 0);
-  const calls = started.filter(
-    (each) =>
-      each.pid === null &&
-      !each.failed &&
-      each.inherited &&
-      childRecords(index, parent, each, file).some((record) => ownRuns.includes(record)),
+/** The records of one spawned child, one for each of its threads. */
+function childRecords(byPid, parent, child, file) {
+  if (child.pid === null || !child.inherited) return [];
+  return (byPid.get(child.pid) ?? []).filter(
+    (record) => record.ppid === parent.pid && (record.file === null || record.file === file),
   );
-  const expected = calls.reduce((sum, { count }) => sum + (count ?? 1), 0);
-  return expected > 0 && ownRuns.filter(isComplete).length >= expected;
+}
+
+/** Whether the process itself, and not only a thread of it, ended its record. */
+const isWhole = (matched) => matched.some((record) => isMain(record) && isComplete(record));
+
+/** How many threads the process of this record started that left no record. */
+function unrecordedThreads(byPid, record) {
+  const recorded = new Set(
+    (byPid.get(record.pid) ?? [])
+      .filter(({ ppid }) => ppid === record.ppid)
+      .map(({ threadId }) => threadId),
+  );
+  return (record.threads ?? []).filter((id) => !recorded.has(id)).length;
 }
 
 function createAccumulator() {
@@ -125,7 +112,8 @@ function absorb(accumulator, record) {
   accumulator.endedAt = Math.max(accumulator.endedAt, record.spooledAt ?? Infinity);
   if (isComplete(record)) accumulator.completeRecords += 1;
   if (isUnfinishedThread(record)) addUnobserved(accumulator, UNFINISHED_THREAD, 1);
-  if (record.role !== "process" && isComplete(record)) accumulator.completeRoot = true;
+  if (record.role !== "process" && isMain(record) && isComplete(record))
+    accumulator.completeRoot = true;
   if (record.truncated) accumulator.truncated = true;
   for (const path of record.reads ?? []) accumulator.read.add(path);
   for (const path of [...(record.inputs ?? []), ...(record.modules ?? [])])
@@ -160,7 +148,7 @@ function absorb(accumulator, record) {
 }
 
 /** Walks a file's worker and every child it can match, so each observed descendant contributes. */
-function collectFile(file, index, boundRecords) {
+function collectFile(file, byPid, boundRecords) {
   const accumulator = createAccumulator();
   const visited = new Set();
   const queue = [...(boundRecords.get(file) ?? [])];
@@ -169,6 +157,8 @@ function collectFile(file, index, boundRecords) {
     if (visited.has(record)) continue;
     visited.add(record);
     absorb(accumulator, record);
+    const unrecorded = unrecordedThreads(byPid, record);
+    if (unrecorded > 0) addUnobserved(accumulator, UNRECORDED_THREAD, unrecorded);
     for (const child of record.children ?? []) {
       const count = child.count ?? 1;
       if (child.bootstrap) {
@@ -180,8 +170,13 @@ function collectFile(file, index, boundRecords) {
         accumulator.counts.failed += count;
         continue;
       }
-      const matched = child.inherited ? childRecords(index, record, child, file) : [];
-      if (everyRunIsWhole(index, record, child, file, matched)) {
+      // Node answered from itself, so there was nothing of the repository to record.
+      if (child.idle) {
+        accumulator.counts.observed += count;
+        continue;
+      }
+      const matched = childRecords(byPid, record, child, file);
+      if (isWhole(matched)) {
         accumulator.counts.observed += 1;
         queue.push(...matched);
       } else if (matched.length > 0) {
@@ -207,7 +202,7 @@ function collectFile(file, index, boundRecords) {
  * a child that `record` started left a whole record of its own, its threads included.
  */
 export function collectProcessRecords(records) {
-  const index = indexRecords(records);
+  const byPid = indexRecords(records);
   const boundRecords = new Map();
   for (const record of records) {
     if (record.file === null) continue;
@@ -215,13 +210,13 @@ export function collectProcessRecords(records) {
     boundRecords.get(record.file).push(record);
   }
   return {
-    ofFile: (file) => collectFile(file, index, boundRecords),
+    ofFile: (file) => collectFile(file, byPid, boundRecords),
     sees(record, child) {
-      if (child.inherited !== true) return false;
-      const matched = childRecords(index, record, child, record.file);
+      if (child.idle) return true;
+      const matched = childRecords(byPid, record, child, record.file);
       return (
-        everyRunIsWhole(index, record, child, record.file, matched) &&
-        !matched.some(isUnfinishedThread)
+        isWhole(matched) &&
+        !matched.some((each) => isUnfinishedThread(each) || unrecordedThreads(byPid, each) > 0)
       );
     },
   };

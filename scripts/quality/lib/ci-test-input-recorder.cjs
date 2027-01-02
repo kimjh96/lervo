@@ -6,9 +6,11 @@ const Module = require("node:module");
 const net = require("node:net");
 const { homedir, tmpdir } = require("node:os");
 const { basename, dirname, isAbsolute, resolve } = require("node:path");
-const { threadId } = require("node:worker_threads");
+const { threadId, Worker } = require("node:worker_threads");
 
 const { installChildProcessObserver } = require("./ci-test-input-child-observer.cjs");
+const { refusesRecorder } = require("./ci-test-input-clean-start.cjs");
+const { createChildPreparation, UNPREPARED } = require("./ci-test-input-child-preparation.cjs");
 const { installClockObserver } = require("./ci-test-input-clock-observer.cjs");
 const { installFilesystemObserver } = require("./ci-test-input-filesystem-observer.cjs");
 const {
@@ -16,14 +18,13 @@ const {
   cwd: processCwd,
   defineProperty,
   getBuiltinModule,
+  getOwnPropertyDescriptor,
   global,
-  hrtime,
   NativeDate,
   ProxyConstructor,
   processObject,
   SafeMap,
   SafeSet,
-  stringify,
   toText,
   wallClock,
 } = require("./ci-test-input-intrinsics.cjs");
@@ -32,6 +33,7 @@ const { installModuleObserver } = require("./ci-test-input-module-observer.cjs")
 const { installNetworkObserver } = require("./ci-test-input-network-observer.cjs");
 const { absoluteInputPath, createCiTestPathClassifier } = require("./ci-test-input-paths.cjs");
 const { CiTestInputRecord, ciTestInvocation } = require("./ci-test-input-record.cjs");
+const { createSpool } = require("./ci-test-input-spool.cjs");
 const { ownData } = require("./ci-test-input-transparent-call.cjs");
 const {
   CI_TEST_SETUP,
@@ -53,7 +55,8 @@ const {
  * while observations arrive, so it survives a hard kill, and the `exit` event marks it complete
  * through a Proxy of `process.emit`. A record without that mark, or for a worker without the mark
  * its file's last hook writes, is incomplete, and the ledger never treats it as a full closure. A
- * thread spools once at its start, because Node ends the thread of its module hooks without a word.
+ * process that a test started, or a thread, can be ended without a word. It also writes each new fact
+ * into a journal before the observed call goes on, so its record is whole whenever it ends (ADR-1229).
  */
 const RECORDER_KEY = Symbol.for("lervo.ciTestInputRecorder");
 const environment = process.env;
@@ -73,8 +76,7 @@ const startup = {
   legacyRequireEsm: typeof Module.registerHooks !== "function",
   spoolName: `${process.pid}-${threadId}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}.json`,
 };
-const { writeFileSync, renameSync, mkdirSync, realpathSync, statSync, readdirSync } = fs;
-const flushIntervalNanoseconds = 1_000_000_000n;
+const { realpathSync, statSync, readdirSync } = fs;
 
 /** Operations that change the path they name. */
 const writing = new SafeSet(["write", "write-prefix", "open"]);
@@ -97,6 +99,8 @@ function toolchainRoots() {
   if (pnpm > 0) roots.push(startup.npmExecPath.slice(0, pnpm));
   return roots;
 }
+
+const threadIdOf = getOwnPropertyDescriptor(Worker.prototype, "threadId").get;
 
 /** Tells the paths of this checkout from those of the machine, its temporary folders, and its tools. */
 function pathClassifier(repositoryRoot) {
@@ -159,20 +163,42 @@ function start() {
     return path === null ? `<${kind}>` : kind === "dependency" ? `<${path}>` : path;
   };
   const role = startup.entry?.endsWith("/tinypool/dist/entry/process.js") ? "worker" : "process";
-  const record = new CiTestInputRecord({
-    pid: startup.pid,
-    ppid: startup.ppid,
-    threadId,
-    role,
-    // Flags such as `-e <code>` live in execArgv; NODE_OPTIONS flags never appear in either.
-    invocation: ciTestInvocation(startup.argv.map(displayArgument)),
-    startedAt: startup.startedAt,
+  const spool = createSpool({
+    directory,
+    name: startup.spoolName,
+    now,
+    /** The record as it is now, with what can only be looked up when it is written. */
+    describe() {
+      if (record.identity.role === "worker" && record.file !== null)
+        recordWorkerModules(record, vitestWorker(), classify);
+      modules.inspect();
+      if (modules.sqliteLoaded()) record.note("sqlite_unobserved");
+      record.resolve(filesystem);
+      return record.toJSON();
+    },
   });
+  const record = new CiTestInputRecord(
+    {
+      pid: startup.pid,
+      ppid: startup.ppid,
+      threadId,
+      role,
+      // Flags such as `-e <code>` live in execArgv; NODE_OPTIONS flags never appear in either.
+      invocation: ciTestInvocation(startup.argv.map(displayArgument)),
+      startedAt: startup.startedAt,
+    },
+    spool.fact,
+  );
   record.file = startup.file;
+  const prepareChild = createChildPreparation({ directory, node: startup.execPath, cwd });
   const vitestWorker = () => ownData(global, "__vitest_worker__");
 
   /** Set once the global setup ended: what Vitest's own process does next is no test's input. */
   let stopped = false;
+  function observed() {
+    if (spool.writesFacts()) record.resolve(filesystem);
+    spool.writeWhenDue();
+  }
   /** A path the recorder cannot place, or an observation that failed, leaves the closure open. */
   const observePath = (operation, argument, extra) => {
     try {
@@ -202,12 +228,18 @@ function start() {
     observe(operation, argument, extra) {
       if (stopped) return;
       observePath(operation, argument, extra);
-      spoolWhenDue();
+      observed();
     },
   });
   installChildProcessObserver({
     childProcess,
-    observe({ file, args, cwd: requested, environment, pid, synchronous, failed }) {
+    synchronous: processObject.binding("spawn_sync"),
+    prepare(entry) {
+      if (stopped) return UNPREPARED;
+      record.childStarting(basename(entry.file));
+      return prepareChild(entry, record.file);
+    },
+    observe({ file, args, cwd: requested, pid, inherited, idle, failed }) {
       if (stopped) return;
       // `null` is a working directory the observer could not read without running user code.
       const location = requested === null ? null : absoluteInputPath(requested ?? cwd(), cwd());
@@ -220,19 +252,14 @@ function start() {
         args: [file, ...args].map(displayArgument),
         cwd: where.kind === "repository" ? where.path : `<${where.kind}>`,
         pid,
-        // An environment the observer could not read may still carry the recorder.
-        inherited:
-          environment === null ||
-          (environment.LERVO_CI_TEST_LEDGER !== "off" &&
-            typeof environment.LERVO_CI_TEST_LEDGER_DIRECTORY === "string" &&
-            (environment.NODE_OPTIONS ?? "").includes("ci-test-input-recorder.cjs")),
-        synchronous,
+        inherited,
+        idle,
         failed,
         // Before Vitest assigns a file, a worker runs only Vitest's own startup, such as tinypool
         // counting CPUs through `sh`; that belongs to the toolchain, not to any test file.
         bootstrap: role === "worker" && ownData(vitestWorker(), "filepath") === undefined,
       });
-      spoolWhenDue();
+      observed();
     },
   });
   installNetworkObserver({
@@ -240,7 +267,7 @@ function start() {
     observe({ kind, endpoint }) {
       if (stopped) return;
       record.connection(kind, endpoint);
-      spoolWhenDue();
+      observed();
     },
   });
   const modules = installModuleObserver({
@@ -250,6 +277,7 @@ function start() {
       if (event.kind === "native") {
         const path = absoluteInputPath(event.filename, cwd());
         if (path !== null) record.path(classify(path), "read", path);
+        observed();
       } else record.note("require_esm_unobserved");
     },
   });
@@ -262,39 +290,6 @@ function start() {
   // ESM named imports of builtins such as `import { readFileSync } from "node:fs"` see the wrappers.
   Module.syncBuiltinESMExports();
 
-  const spoolDirectory = resolve(directory, "spool");
-  const spoolFile = resolve(spoolDirectory, startup.spoolName);
-  let flushing = false;
-  let spooledAt = hrtime();
-  let end = null;
-  /**
-   * `end` is `exit` once the process exits, `file` after a worker's last file hook, or `setup` after
-   * Vitest's global setup.
-   */
-  const flush = (marker) => {
-    if (flushing || stopped) return;
-    flushing = true;
-    try {
-      if (marker !== null && end !== "exit") end = marker;
-      if (record.identity.role === "worker" && record.file !== null)
-        recordWorkerModules(record, vitestWorker(), classify);
-      modules.inspect();
-      if (modules.sqliteLoaded()) record.note("sqlite_unobserved");
-      record.resolve({ exists, list: listingDigest });
-      mkdirSync(spoolDirectory, { recursive: true });
-      const temporary = `${spoolFile}.partial`;
-      writeFileSync(temporary, stringify({ ...record.toJSON(), end, spooledAt: now() }));
-      renameSync(temporary, spoolFile);
-    } catch {
-      // A lost record is reported by the ledger as an unobserved process.
-    } finally {
-      spooledAt = hrtime();
-      flushing = false;
-    }
-  };
-  function spoolWhenDue() {
-    if (!flushing && hrtime() - spooledAt >= flushIntervalNanoseconds) flush(null);
-  }
   // `process.emit` is inherited; an own Proxy of it adds no listener and runs after the original.
   const emit = processObject.emit;
   defineProperty(processObject, "emit", {
@@ -304,13 +299,14 @@ function start() {
     value: new ProxyConstructor(emit, {
       apply(target, self, args) {
         const result = apply(target, self, args);
-        if (args[0] === "exit") flush("exit");
+        if (args[0] === "exit" && !stopped) spool.write("exit");
+        // Node says so of every thread, also of the one it starts for module hooks.
+        else if (args[0] === "worker" && !stopped) record.thread(startedThread(args[1]));
         return result;
       },
     }),
   });
-  // A thread that is ended within a second would otherwise leave nothing that says it ran.
-  if (threadId !== 0) flush(null);
+  if (role !== "worker" || threadId !== 0) spool.keepJournal();
   return {
     bind(file) {
       const path = absoluteInputPath(file, cwd());
@@ -320,7 +316,7 @@ function start() {
       environment.LERVO_CI_TEST_FILE = classified.path;
     },
     /** Spools after the file's last hook; the worker is often killed before it exits. */
-    fileComplete: () => flush("file"),
+    fileComplete: () => spool.write("file"),
     /** Says that Vitest's global setup begins here: `false` in a worker, whose record is a test's. */
     setupStarted() {
       if (role === "worker") return false;
@@ -331,10 +327,20 @@ function start() {
     /** Spools what this process did since then, and observes nothing more. */
     setupComplete() {
       if (stopped || record.identity.role !== CI_TEST_SETUP_ROLE) return;
-      flush(CI_TEST_SETUP_END);
+      spool.write(CI_TEST_SETUP_END);
       stopped = true;
     },
   };
+}
+
+/** The number of a thread this process started, or `null` when it cannot be read any more. */
+function startedThread(worker) {
+  try {
+    const id = apply(threadIdOf, worker, []);
+    return id > 0 ? id : null;
+  } catch {
+    return null;
+  }
 }
 
 function gitDirectoryArgument(args) {
@@ -356,6 +362,8 @@ function exists(path) {
   }
 }
 
+const filesystem = { exists, list: listingDigest };
+
 let hash;
 /** Digest of the typed entries, read when the record is spooled; `unlisted` on failure. */
 function listingDigest(path, recursive) {
@@ -369,7 +377,7 @@ function listingDigest(path, recursive) {
 
 if (
   globalThis[RECORDER_KEY] === undefined &&
-  process.env.LERVO_CI_TEST_LEDGER !== "off" &&
+  !refusesRecorder(environment) &&
   typeof directory === "string" &&
   directory.startsWith("/")
 ) {

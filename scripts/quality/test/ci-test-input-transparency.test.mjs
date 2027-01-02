@@ -67,6 +67,24 @@ console.log(cp.spawnSync(process.execPath, ["-e", ""], { env }).status);
 console.log(String(cp.execFileSync(process.execPath, ["-e", "process.stdout.write('ok')"], { env })));`,
   ],
   [
+    "a child with a clean environment sees what its caller gave it, in the same order",
+    `const cp = require("node:child_process");
+const show = ["-e", "console.log(JSON.stringify([Object.entries(process.env), process.execArgv, process.argv0]))"];
+for (const env of [{}, { B: "1", A: "2" }, { B: "1", NODE_OPTIONS: "--no-warnings", A: "2" }, { NODE_OPTIONS: "" }]) {
+  console.log(String(cp.execFileSync(process.execPath, show, { env })));
+  console.log(String(cp.execSync("env", { env })));
+}`,
+  ],
+  [
+    "a caller's own spawn options stay as they were, frozen ones too",
+    `const { ChildProcess } = require("node:child_process");
+const start = (freeze) => { const options = freeze({ file: process.execPath, args: ["node", "-e", ""], envPairs: ["A=B"], stdio: "ignore" });
+  const child = new ChildProcess(); child.spawn(options); console.log(JSON.stringify(options));
+  child.on("close", (code) => console.log("exit", code)); };
+start((options) => options);
+try { start(Object.freeze); } catch (error) { console.log(error.name); }`,
+  ],
+  [
     "a small stack trace limit keeps the caller's frame",
     `const fs = require("node:fs"); Error.stackTraceLimit = 3;
 function victim() { fs.readFileSync("missing"); }

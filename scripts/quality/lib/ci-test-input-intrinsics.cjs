@@ -13,6 +13,7 @@ const { types } = util;
  * `String.prototype.startsWith`, are still looked up when called.
  */
 module.exports = Object.freeze({
+  allocate: Buffer.alloc,
   apply: Reflect.apply,
   arrayFrom: Array.from,
   construct: Reflect.construct,
@@ -36,6 +37,7 @@ module.exports = Object.freeze({
   // The clock observer later wraps `Date.now`; the recorder's own timestamps use the original.
   wallClock: Date.now,
   NativeError: Error,
+  parse: JSON.parse,
   ProxyConstructor: Proxy,
   processObject: process,
   SafeMap: Map,

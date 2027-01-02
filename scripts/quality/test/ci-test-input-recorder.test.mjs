@@ -7,6 +7,7 @@ import { pathToFileURL } from "node:url";
 
 import { afterEach, beforeEach, expect, it } from "vitest";
 
+import { readCiTestSpool } from "../lib/ci-test-ledger-spool.mjs";
 import { createCiTestLedger } from "../lib/ci-test-ledger.mjs";
 import { createCiTestInputSnapshot } from "../lib/ci-test-shadow-inputs.mjs";
 
@@ -92,15 +93,15 @@ it("records reads, listings, absent probes, modules, children, sockets, SQLite a
     [command, pid === null ? "no pid" : "pid", inherited, failed, cwd, count].join(" "),
   );
   expect(children).toEqual([
-    "node no pid true false <temporary> 1",
     "node pid true false <temporary> 1",
-    "node no pid false false <temporary> 1",
-    "git no pid true false . 1",
-    "git no pid true false <temporary> 3",
-    "missing-executable no pid true true <temporary> 1",
+    "node pid true false <temporary> 1",
+    "node pid true false <temporary> 1",
+    "git no pid false false . 1",
+    "git no pid false false <temporary> 3",
+    "missing-executable no pid false true <temporary> 1",
   ]);
   const childRecords = records.filter((record) => record.invocation.at(-1) === "child");
-  expect(childRecords).toHaveLength(2);
+  expect(childRecords).toHaveLength(3);
   for (const child of childRecords) {
     expect(child).toMatchObject({ ppid: main.pid, file: testFile, end: "exit" });
     expect(child.inputs).toContain("pnpm-workspace.yaml");
@@ -119,20 +120,15 @@ it("records reads, listings, absent probes, modules, children, sockets, SQLite a
     run: { id: "local" },
   });
   const [file] = ledger.files;
-  expect(file.uncacheableReasons).toEqual([
-    "unobserved_child",
-    "git_in_repository",
-    "network",
-    "host_state",
-  ]);
+  expect(file.uncacheableReasons).toEqual(["git_in_repository", "network", "host_state"]);
   expect(file.children).toMatchObject({
     spawned: 8,
-    observed: 2,
+    observed: 3,
     failed: 1,
     gitInRepository: 1,
     gitOutsideRepository: 3,
   });
-  expect(Object.values(file.children.unobserved)).toEqual([1]);
+  expect(file.children.unobserved).toEqual({});
   expect(file.inputs.map((index) => ledger.paths[index])).toContain("pnpm-workspace.yaml");
 });
 
@@ -186,6 +182,7 @@ it.each([
 import(${JSON.stringify(library.href)}).then(({ startSetupRecord }) => {
   try { startSetupRecord(); console.log("started"); } catch (error) { console.log(error.message); }
 });`;
+  // An outer recorder would otherwise give this program one of its own.
   const { NODE_OPTIONS: _preload, ...env } = environment();
   const output = execFileSync(process.execPath, ["-e", code], { env, encoding: "utf8" });
   expect(output.trim()).toBe(said);
@@ -300,7 +297,7 @@ it("keeps every result and failure identical with the recorder on", () => {
   });
 });
 
-it("keeps an incomplete record of a process killed without warning", async () => {
+it("keeps a whole record of a process killed without warning (ADR-1229)", async () => {
   const child = spawn(process.execPath, [program, "wait"], {
     cwd: scratch,
     env: environment(),
@@ -316,9 +313,11 @@ it("keeps an incomplete record of a process killed without warning", async () =>
   );
   expect({ code, signal }).toEqual({ code: null, signal: "SIGKILL" });
   const [record] = await spool();
-  expect(record).toMatchObject({ pid: child.pid, end: null });
-  expect(record.inputs).toContain("tsconfig.json");
-  expect(record.inputs).toContain("package.json");
+  expect(record).toMatchObject({ pid: child.pid, end: null, journaled: true });
+  const [whole] = await readCiTestSpool(resolve(scratch, "ledger"));
+  expect(whole).toMatchObject({ pid: child.pid, end: "journal" });
+  expect(whole.inputs).toContain("tsconfig.json");
+  expect(whole.inputs).toContain("package.json");
 });
 
 it.each([
@@ -362,4 +361,152 @@ it("stays inert when the repository variable switches the ledger off", () => {
   });
   expect(missingDirectory.stdout).toBe(result.stdout);
   expect(existsSync(resolve(scratch, "ledger"))).toBe(false);
+});
+
+/** Runs `code` from the repository root, and answers what it printed and the records it left. */
+async function startedBy(code, cwd = resolve(import.meta.dirname, "../../..")) {
+  const output = execFileSync(process.execPath, ["-e", code], {
+    cwd,
+    env: environment(),
+    encoding: "utf8",
+  });
+  return { output, records: await spool() };
+}
+
+const printsItself = `require("node:fs").readFileSync(process.env.READS);
+console.log(JSON.stringify([process.env.NODE_OPTIONS ?? null, Object.keys(process.env).filter((name) => name.startsWith("LERVO_CI_"))]));`;
+
+it.each([
+  ["spawnSync", "cp.spawnSync(process.execPath, args, { env }).stdout"],
+  ["execFileSync", "cp.execFileSync(process.execPath, args, { env })"],
+  ["a name on the child's own PATH", "cp.execFileSync('node', args, { env })"],
+  ["spawn", "await once(cp.spawn(process.execPath, args, { env }))"],
+  ["execFile", "await once(cp.execFile(process.execPath, args, { env }))"],
+])("records a Node child with a clean environment from %s (ADR-1229)", async (_name, start) => {
+  const { output, records } = await startedBy(`const cp = require("node:child_process");
+const args = ["-e", ${JSON.stringify(printsItself)}];
+const PATH = require("node:path").dirname(process.execPath);
+const once = (child) => new Promise((done) => { let text = ""; child.stdout.on("data", (data) => { text += data; }); child.on("close", () => done(text)); });
+(async () => {
+  let env = { PATH, READS: "package.json" };
+  process.stdout.write(${start});
+  env = { PATH, READS: "README.md", NODE_OPTIONS: "--no-warnings" };
+  process.stdout.write(${start});
+})();`);
+  // Each child sees the environment its caller gave it.
+  expect(output).toBe('[null,[]]\n["--no-warnings",[]]\n');
+  const parent = records.find(({ children }) => children.length > 0);
+  expect(parent.children).toMatchObject([
+    { inherited: true, failed: false },
+    { inherited: true, failed: false },
+  ]);
+  const children = parent.children.map(({ pid }) => records.find((record) => record.pid === pid));
+  expect(children).toMatchObject([
+    { ppid: parent.pid, file: testFile, end: "exit" },
+    { ppid: parent.pid, file: testFile, end: "exit" },
+  ]);
+  expect(children[0].inputs).toContain("package.json");
+  expect(children[1].inputs).toContain("README.md");
+});
+
+it("records the clean children of a clean child, and a script that Node runs", async () => {
+  const script = resolve(scratch, "tool");
+  await writeFile(
+    script,
+    `#!/usr/bin/env node
+require("node:child_process").execFileSync(process.execPath, ["-e", "require('node:fs').readFileSync('README.md')"], { env: {} });`,
+    { mode: 0o700 },
+  );
+  const { records } = await startedBy(
+    `require("node:child_process").execFileSync(${JSON.stringify(script)}, [], { env: { PATH: require("node:path").dirname(process.execPath) + ":/usr/bin:/bin" } });`,
+  );
+  expect(records).toHaveLength(3);
+  expect(records.every(({ file, end }) => file === testFile && end === "exit")).toBe(true);
+  expect(records.flatMap(({ inputs }) => inputs)).toContain("README.md");
+});
+
+it("leaves a child alone that refuses a recorder, has its own, or is no Node", async () => {
+  const { output, records } = await startedBy(`const cp = require("node:child_process");
+const show = ["-e", "console.log(JSON.stringify(Object.keys(process.env).filter((name) => /^(LERVO_CI|NODE_OPT)/.test(name))))"];
+const run = (env) => process.stdout.write(cp.execFileSync(process.execPath, show, { env }));
+run({ LERVO_CI_TEST_LEDGER: "off" });
+run({ LERVO_CI_TEST_LEDGER_DIRECTORY: ${JSON.stringify(resolve(scratch, "other"))} });
+console.log(String(cp.execFileSync("/usr/bin/env", [], { env: { ONLY: "this" } })).includes("LERVO_CI"));`);
+  expect(output).toBe('["LERVO_CI_TEST_LEDGER"]\n["LERVO_CI_TEST_LEDGER_DIRECTORY"]\nfalse\n');
+  expect(records).toHaveLength(1);
+  expect(records[0].children.every(({ inherited }) => !inherited)).toBe(true);
+});
+
+it("records the threads of a clean child and names one that has no recorder (ADR-1229)", async () => {
+  const child = `require("node:module").register("data:text/javascript,export const load = (url, _, next) => next(url);");
+import("node:path").then(() => {
+  const { Worker } = require("node:worker_threads");
+  new Worker("1", { eval: true }).on("exit", () => new Worker("1", { eval: true, env: {} }));
+});`;
+  const { records } = await startedBy(
+    `require("node:child_process").execFileSync(process.execPath, ["--no-warnings", "-e", ${JSON.stringify(child)}], { env: {} });`,
+  );
+  const own = records.find(({ threads }) => threads.length > 0);
+  expect(own.threads).toHaveLength(3);
+  const recorded = records.filter(({ pid, threadId }) => pid === own.pid && threadId !== 0);
+  expect(recorded.map(({ threadId }) => threadId).sort()).toEqual(own.threads.slice(0, 2).sort());
+});
+
+it("keeps in a killed child's journal all that a whole record says of the same program", async () => {
+  const program = (end) => `const fs = require("node:fs");
+fs.existsSync("scripts/quality/absent-journal-probe"); fs.readdirSync("scripts/quality");
+fs.readFileSync("README.md"); require("yaml");
+fs.existsSync(require("node:os").homedir() + "/.lervo-ci-recorder-absent-probe");
+require("node:child_process").execFileSync("git", ["--version"]);
+require("node:net").connect({ host: "192.0.2.1", port: 9 }).on("error", () => {}).destroy();
+try { fs.readFileSync(Buffer.from([0x52, 0xff])); } catch {}
+${end}`;
+  const shown = async (end) => {
+    await rm(resolve(scratch, "ledger"), { recursive: true, force: true });
+    spawnSync(process.execPath, ["-e", program(end)], {
+      cwd: resolve(import.meta.dirname, "../../.."),
+      env: environment(),
+    });
+    const [record] = await readCiTestSpool(resolve(scratch, "ledger"));
+    const { inputs, reads, absent, listings, dependencies, host, external, notes } = record;
+    const children = record.children.map(({ args }) => args);
+    const reasons = [record.counts.host > 0, record.counts.external > 0, record.truncated];
+    const facts = { inputs, reads, absent, listings, dependencies, host, external, notes };
+    return { end: record.end, facts: { ...facts, children, reasons } };
+  };
+  const ended = await shown("");
+  const killed = await shown('process.kill(process.pid, "SIGKILL");');
+  expect([ended.end, killed.end]).toEqual(["exit", "journal"]);
+  expect(killed.facts).toEqual(ended.facts);
+  expect(killed.facts.external).toEqual(["192.0.2.1:9"]);
+  expect(killed.facts.absent).toContain("scripts/quality/absent-journal-probe");
+});
+
+it("does not take a killed process for recorded when its journal could not be written", async () => {
+  const ledger = JSON.stringify(resolve(scratch, "ledger/spool"));
+  spawnSync(
+    process.execPath,
+    [
+      "-e",
+      `const fs = require("node:fs"); const [name] = fs.readdirSync(${ledger}).filter((each) => each.endsWith(".json"));
+fs.mkdirSync(${ledger} + "/" + name + ".journal", { recursive: true });
+fs.readFileSync("package.json"); process.kill(process.pid, "SIGKILL");`,
+    ],
+    { cwd: resolve(import.meta.dirname, "../../.."), env: environment() },
+  );
+  const [record] = await readCiTestSpool(resolve(scratch, "ledger"));
+  expect(record).toMatchObject({ end: null, journaled: false });
+});
+
+it("names the child that a killed process was still waiting for", async () => {
+  spawnSync(
+    process.execPath,
+    ["-e", `require("node:child_process").spawnSync("sh", ["-c", "kill -9 $PPID"]);`],
+    { cwd: scratch, env: environment() },
+  );
+  const [record] = await readCiTestSpool(resolve(scratch, "ledger"));
+  expect(record).toMatchObject({
+    end: "journal",
+    children: [{ command: "sh", cwd: "<unknown>", inherited: false, failed: false }],
+  });
 });

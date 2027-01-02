@@ -1,7 +1,7 @@
 # CI test reuse shadow gaps
 
 Status: `active`
-As of: 2026-12-29
+As of: 2027-01-02
 
 These are the known gaps of the recorder and the [shadow comparison](ci-test-reuse-shadow.md) of [ADR-0565](../decisions/operations/services/0565-record-what-each-ci-test-file-reads-before-reusing-its-result.md). A gap that can hide a changed input must close before Stage 3 enables reuse.
 
@@ -13,7 +13,7 @@ These are the known gaps of the recorder and the [shadow comparison](ci-test-reu
 - **Environment by computed name.** A process that reads a run-unique variable through a computed name, or by iterating `process.env`, is not found by the name scan.
 - **Unhooked readers.** Node's internal readers that bypass the public `fs` functions, such as the module resolver's existence checks and `package.json` reader, are covered only through resolution neighbourhoods and package scopes. Reads by the main Vitest process, including Vite's resolution, belong to no file.
 - **SQLite and other bindings.** SQLite database paths are not observed. Replacing `DatabaseSync` would change its identity, and loading `node:sqlite` early would print its experimental warning in every process. A process that loaded it gets the note `sqlite_unobserved`. No database file is tracked in the repository.
-- **Spool timing.** Existence and listings are read when the record is spooled. A worker killed within a second of its file's last hook loses what it observed after that hook. A thread that is ended from outside, by `Worker#terminate()` or with its process, loses what it read last. It counts as an unseen child.
+- **Spool timing.** Existence and listings are read when the record is spooled. A worker killed within a second of its file's last hook loses what it observed after that hook. A thread that is ended from outside, by `Worker#terminate()` or with its process, keeps a journal, as every child does, so it loses nothing ([ADR-1229](../decisions/operations/services/test-reuse/1229-see-the-node-children-that-a-test-starts-with-a-clean-environment.md)). One that has no recorder counts as an unseen child.
 - **Real clock.** `performance.now()`, `process.hrtime()`, `Date()` called as a function and `dgram` are not observed, and clock reads are counted without making a file uncacheable. A result that depends on the date can be predicted reusable for 24 hours. The daily audit still reuses nothing.
 
 ## Recorder side effects
@@ -28,8 +28,8 @@ These are the known gaps of the recorder and the [shadow comparison](ci-test-reu
 
 - **Unseen writers.** Only a shard whose trees were not compared still marks every later file for them ([ADR-1031](../decisions/operations/services/test-reuse/1031-compare-the-shards-tree-instead-of-distrusting-every-unseen-writer.md)). A compared shard marks the files whose own paths changed, including a file that wrote them itself.
 - **Host state.** Every test process looked for the pnpm and Rust folders of the home until [ADR-1031](../decisions/operations/services/test-reuse/1031-compare-the-shards-tree-instead-of-distrusting-every-unseen-writer.md), so no closure in five `main` runs of 2026-12-26 was complete. A shard now looks once. How many closures are complete in a full run since then is not measured yet.
-- **Children with a clean environment.** Product code starts providers without `NODE_OPTIONS`, so the recorder does not see them. They are the largest cause of `unobserved_child`, and seeing them would not change what the median pull request can reuse ([evidence](../evidence/quality/ci-test-reuse-shadow.md), 2026-12-29).
-- **Short-lived recorded children.** A child that inherited the recorder but was killed before its first spool, within a second, has no record and counts as unseen.
+- **Shells and system tools.** No recorder runs in them, so each makes its test file `unobserved_child`. Node children with a clean environment were the largest cause until [ADR-1229](../decisions/operations/services/test-reuse/1229-see-the-node-children-that-a-test-starts-with-a-clean-environment.md).
+- **Short-lived recorded children.** A child that inherited the recorder but was killed before the recorder ran has no record and counts as unseen.
 - **Strict G.** In run 43619547245, shards 1 and 4 ran on runner image build `20261111.370.1` and shards 2 and 3 on `20261111.127.1` of the same release. Such files rerun as `toolchain_changed` (`platform`). Dropping the build number needs evidence that both builds install the same tools.
 - **Run-unique environment.** A variable that changes on every run and is not excluded makes every file `toolchain_changed` (`environment`). [ADR-1030](../decisions/operations/services/test-reuse/1030-let-main-runs-with-the-same-tools-share-a-toolchain-digest.md) removed the five that did so in 2026-12. `GITHUB_TRIGGERING_ACTOR`, which differs when a bot restarts a shard, followed on 2026-12-29. The names in G's components show which variables exist.
 - **Two clouds.** `HCA_CLOUD_PROVIDER` and `SGX_AESM_ADDR` name the cloud a runner is on and stay in G, so a shard never reuses a result from the other cloud. In five `main` runs of 2026-12-26, 3 of 30 shards ran on the second one.

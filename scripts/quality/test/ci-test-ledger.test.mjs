@@ -134,7 +134,6 @@ it("classifies every closed uncacheable reason from the recorded closure", () =>
     cwd: "<temporary>",
     pid: null,
     inherited: true,
-    synchronous: true,
     failed: false,
     ...overrides,
   });
@@ -245,7 +244,6 @@ it("treats an unrecorded child working in the repository as a process that could
     cwd: "packages/core",
     pid: null,
     inherited: false,
-    synchronous: true,
     failed: false,
     ...overrides,
   });
@@ -268,7 +266,6 @@ it("treats an inherited child without a record in this shard as unseen", () => {
     cwd: ".",
     pid: 77,
     inherited: true,
-    synchronous: false,
     failed: false,
   };
   const lost = reasonsOf([
@@ -291,7 +288,6 @@ it("orders unseen writers: a file that finished before one started is untouched 
     cwd: ".",
     pid: null,
     inherited: false,
-    synchronous: true,
     failed: false,
     startedAt: 10_000,
   };
@@ -388,7 +384,7 @@ it("treats a record that dropped writes as a process that could have written any
   expect(reasons["bystander.test.ts"]).toEqual(["shard_written_input"]);
 });
 
-it("follows observed children by PID or argument tail and absorbs their inputs", () => {
+it("follows observed children by PID and absorbs their inputs", () => {
   const ledger = ledgerOf(
     [
       worker("cli.test.ts", {
@@ -399,9 +395,8 @@ it("follows observed children by PID or argument tail and absorbs their inputs",
             command: "node",
             args: ["<toolchain>", "--import", "x", "bin.js", "run"],
             cwd: "<temporary>",
-            pid: null,
+            pid: 30,
             inherited: true,
-            synchronous: true,
             failed: false,
           },
           {
@@ -410,7 +405,6 @@ it("follows observed children by PID or argument tail and absorbs their inputs",
             cwd: "<temporary>",
             pid: 31,
             inherited: true,
-            synchronous: false,
             failed: false,
           },
         ],
@@ -606,7 +600,6 @@ it("counts collapsed children by their recorded count", () => {
     cwd,
     pid: null,
     inherited: true,
-    synchronous: true,
     failed: false,
     count,
   });
@@ -639,7 +632,6 @@ it("treats a matched child without an end marker as unobserved", () => {
     cwd: "<temporary>",
     pid: 41,
     inherited: true,
-    synchronous: false,
     failed: false,
   };
   const ledger = ledgerOf(
@@ -667,51 +659,52 @@ it("treats a matched child without an end marker as unobserved", () => {
   expect(file.uncacheableReasons).toEqual(["unobserved_child"]);
 });
 
-it("needs a whole record for each run of a synchronous call without a PID (ADR-1228)", () => {
-  const call = (overrides) => ({
-    command: "node",
-    args: ["<toolchain>", "child.cjs"],
-    cwd: ".",
-    pid: null,
-    inherited: true,
-    synchronous: true,
-    failed: false,
-    ...overrides,
-  });
-  const run = (pid, overrides) => ({
-    ...worker("calls.test.ts", { pid, ppid: 70, invocation: ["<toolchain>", "child.cjs"] }),
+it("needs a whole record of the process itself, whatever its threads left (ADR-1229)", () => {
+  const call = { command: "node", args: ["<toolchain>", "child.cjs"], cwd: ".", pid: 71 };
+  const child = { ...call, inherited: true, failed: false };
+  const run = (overrides) => ({
+    ...worker("calls.test.ts", { pid: 71, ppid: 70, ...overrides }),
     role: "process",
-    ...overrides,
   });
-  const reasons = (children, runs) => {
-    const ledger = ledgerOf([worker("calls.test.ts", { pid: 70, children }), ...runs]);
+  const reasons = (runs, overrides) => {
+    const parent = worker("calls.test.ts", { pid: 70, children: [{ ...child, ...overrides }] });
+    const ledger = ledgerOf([parent, ...runs]);
     const seen = ledger.summary.unseenWriters.length === 0;
     return [...ledger.files[0].uncacheableReasons, seen];
   };
-  const killed = { end: null };
 
-  expect(reasons([call(), call()], [run(71), run(72)])).toEqual([true]);
-  expect(reasons([call(), call()], [run(71), run(72, killed)])).toEqual([
+  expect(reasons([run()])).toEqual([true]);
+  expect(reasons([run({ end: null })])).toEqual(["unobserved_child", false]);
+  expect(reasons([run({ end: null }), run({ threadId: 1 })])).toEqual(["unobserved_child", false]);
+  expect(reasons([])).toEqual(["unobserved_child", false]);
+  // `node --version` runs nothing that could leave a record.
+  expect(reasons([], { inherited: false, idle: true })).toEqual([true]);
+  // A shell can become a Node process under its own PID; what the shell read stays unseen.
+  expect(reasons([run()], { command: "sh", inherited: false })).toEqual([
     "unobserved_child",
     false,
   ]);
-  // A run that was killed before it could write anything leaves one record for two calls.
-  expect(reasons([call(), call()], [run(71)])).toEqual(["unobserved_child", false]);
-  // The record of a call that names its PID stands for that call alone.
-  const named = call({ pid: 73 });
-  expect(reasons([call(), named], [run(71), run(73)])).toEqual([true]);
-  expect(reasons([call(), named], [run(71, killed), run(73)])).toEqual(["unobserved_child", false]);
-  // A call that never started a process expects no record.
-  expect(reasons([call(), call({ failed: true })], [run(71)])).toEqual([true]);
-  // A thread of the test starts children under the same PID, in a record of its own.
-  const thread = worker("calls.test.ts", { pid: 70, threadId: 1, children: [call()] });
-  expect(reasons([call()], [thread, run(71)])).toEqual(["unobserved_child", false]);
-  expect(reasons([call()], [thread, run(71), run(72)])).toEqual([true]);
-  // A thread of the run is no second run.
-  expect(reasons([call(), call()], [run(71), run(71, { threadId: 1 })])).toEqual([
-    "unobserved_child",
-    false,
-  ]);
+});
+
+it("counts a started thread without any record as unobserved (ADR-1229)", () => {
+  const child = { command: "node", args: [], cwd: ".", pid: 51, inherited: true, failed: false };
+  const childRun = (overrides) => ({
+    ...worker("threads.test.ts", { pid: 51, ppid: 50, ...overrides }),
+    role: "process",
+  });
+  const ledger = (records) =>
+    ledgerOf([worker("threads.test.ts", { pid: 50, children: [child] }), ...records]);
+  const lost = ledger([childRun({ threads: [1, 2] }), childRun({ threadId: 1 })]);
+  expect(lost.files[0].children.unobserved).toEqual({ "thread (no recorder)": 1 });
+  expect(lost.files[0].uncacheableReasons).toEqual(["unobserved_child"]);
+  expect(lost.summary.unseenWriters).toHaveLength(1);
+
+  const unknown = ledger([childRun({ threads: [null] })]);
+  expect(unknown.files[0].uncacheableReasons).toEqual(["unobserved_child"]);
+
+  const seen = ledger([childRun({ threads: [1] }), childRun({ threadId: 1 })]);
+  expect(seen.files[0].uncacheableReasons).toEqual([]);
+  expect(seen.summary.unseenWriters).toEqual([]);
 });
 
 it("treats a thread that was ended before its record was whole as unobserved (ADR-1227)", () => {
@@ -721,7 +714,6 @@ it("treats a thread that was ended before its record was whole as unobserved (AD
     cwd: ".",
     pid: 51,
     inherited: true,
-    synchronous: false,
     failed: false,
   };
   const process = (file, overrides) => ({ ...worker(file, overrides), role: "process" });

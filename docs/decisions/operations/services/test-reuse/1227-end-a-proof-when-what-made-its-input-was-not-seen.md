@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2027-01-02
 Amends: [ADR-1183](../merge-admission/1183-run-only-what-a-tree-has-no-proof-for-and-merge-from-the-check-itself.md) (decision 2: an unseen input ends the proof after any change, not only after one to a package the test touches), [ADR-0565](../0565-record-what-each-ci-test-file-reads-before-reusing-its-result.md) (ledger: a thread that was ended from outside counts as an unseen child)
+Amended by: [ADR-1229](1229-see-the-node-children-that-a-test-starts-with-a-clean-environment.md) (decision 2: a thread that keeps a journal is seen)
 Related: `pli_98a56f5e188a80633075f976`, `pli_2daba744`, `pli_f311e235`; [ADR-1202](../merge-admission/1202-mark-a-failure-against-every-pass-that-could-have-been-its-proof.md), [ADR-1225](1225-end-every-proof-when-the-global-setup-of-its-tests-reads-something-else.md), [the function shadow](../../../../foundation/ci-test-function-shadow.md)
 
 ## Context
@@ -50,7 +51,7 @@ Counted with one recorded run of 2,829 test files and 9,185 seconds, for the 21 
 
 - Vitest's transformed modules and Node's compile cache stay shared in the run's directory. They are named by their content, or checked against it.
 - A test that writes to a fixed path outside its temporary directory can still leave something for another one. A search for tests that write below `/tmp` and its kin by name found two, and both make a folder of a new name there.
-- A thread that starts without `NODE_OPTIONS` has no recorder and leaves no trace. No test was found that starts one.
+- A thread that starts without `NODE_OPTIONS` has no recorder. Since [ADR-1229](1229-see-the-node-children-that-a-test-starts-with-a-clean-environment.md) the ledger counts it as unseen.
 - The cost stands on one run's records. Tests that came later are not in it.
 
 ## Verification
