@@ -21,7 +21,6 @@ export function requestAndDrive({
   sleep,
   template,
   readMainRed,
-  readProofStop,
   ...queue
 }) {
   const { ask, turn } = landingTurns({ readApproval: approvedIn(review), ...queue, log });
@@ -29,7 +28,7 @@ export function requestAndDrive({
   const step = async () => {
     try {
       const read = queueOf(await github.openPullRequests(), await github.loneBranches());
-      await landingStep({ github, queue: read, readMainRed, readProofStop, template, now });
+      await landingStep({ github, queue: read, readMainRed, template, now });
     } catch (error) {
       // The step's run fails, and the next one goes on.
       if (!(error instanceof GitHubCallError || error instanceof LandingGitError)) throw error;

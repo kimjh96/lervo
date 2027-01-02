@@ -98,14 +98,6 @@ async function mainline(merges) {
 const completed = (conclusion) => ({ status: "completed", conclusion });
 /** A push that passed on the word of the landing that made it. */
 const landed = () => ({ ...completed("success"), jobs: LANDED });
-/** A push whose every shard passed, without the files that older passes prove (ADR-1211). */
-const withoutProven = () => ({
-  ...completed("success"),
-  jobs: ["Tests without a proof (shard 1/2)", "Tests without a proof (shard 2/2)"].map((name) => ({
-    name,
-    conclusion: "success",
-  })),
-});
 
 const FIRST_PUSH_RUN = 5000;
 const onMain = (run) => ({ event: "push", head_branch: "main", ...run });
@@ -263,10 +255,7 @@ describe("superseded runs (ADR-0741, decision 2)", () => {
       [sha("3")]: completed("failure"),
       [sha("4")]: { status: "in_progress", conclusion: null },
       [sha("6")]: landed(),
-      [sha("7")]: withoutProven(),
     });
-    // Nor does one that left the proven files out: only every test clears a red main.
-    expect(pushVerdict(hub.gh, "o/r", sha("7"))).toBe("partial");
     // A pass that ran no test of its own says nothing about them (ADR-1187).
     expect(pushVerdict(hub.gh, "o/r", sha("6"))).toBe("partial");
     expect(fullPass(hub.gh, "o/r", sha("6"))).toBe(false);

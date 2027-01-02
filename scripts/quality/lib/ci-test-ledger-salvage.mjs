@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readFile, readdir, writeFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import {
@@ -45,38 +45,20 @@ async function readOptional(path) {
   }
 }
 
-/** The path of the shard's ledger, or `null` when it left none. */
-async function ledgerPath(directory) {
+async function hasLedger(directory) {
   try {
-    const name = (await readdir(resolve(directory, CI_TEST_LEDGER_FOLDER))).find((each) =>
-      each.endsWith(".json"),
+    return (await readdir(resolve(directory, CI_TEST_LEDGER_FOLDER))).some((name) =>
+      name.endsWith(".json"),
     );
-    return name === undefined ? null : resolve(directory, CI_TEST_LEDGER_FOLDER, name);
   } catch (error) {
-    if (error?.code === "ENOENT") return null;
+    if (error?.code === "ENOENT") return false;
     throw error;
   }
 }
 
-/**
- * Marks a ledger that names no failed file although its shard's tests failed: the end of the run, such
- * as a global teardown, comes after the ledger.
- */
-async function markUnnamedFailure(path) {
-  const ledger = JSON.parse(await readFile(path, "utf8"));
-  if (ledger.unnamedFailure || ledger.files.some(({ result }) => result === "failed"))
-    return { status: "not_needed" };
-  await writeFile(path, `${JSON.stringify({ ...ledger, unnamedFailure: true })}\n`);
-  return { status: "marked" };
-}
-
-/**
- * Returns `written`, `marked`, `not_needed` or `no_start`, with the summary line when written.
- * `testsFailed`: whether the step that ran the tests failed.
- */
-export async function salvageCiTestLedger({ root, directory, testsFailed }) {
-  const written = await ledgerPath(directory);
-  if (written !== null) return testsFailed ? markUnnamedFailure(written) : { status: "not_needed" };
+/** Returns `written`, `not_needed` or `no_start`, with the summary line when written. */
+export async function salvageCiTestLedger({ root, directory }) {
+  if (await hasLedger(directory)) return { status: "not_needed" };
   const startText = await readOptional(resolve(directory, CI_TEST_LEDGER_START));
   if (startText === null) return { status: "no_start" };
   const { toolchain, shard } = JSON.parse(startText);

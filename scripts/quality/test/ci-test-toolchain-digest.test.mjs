@@ -33,7 +33,6 @@ const files = {
   "tsconfig.json": "{}",
   "vitest.config.ts": "export default {};\n",
   "scripts/quality/lib/ci-test-input-recorder.cjs": "// recorder\n",
-  "scripts/quality/lib/ci-proof-recorder.mjs": "// function recorder\n",
   "scripts/quality/lib/ci-test-shadow-prediction.mjs": "// shadow predictor\n",
   "scripts/quality/lib/test-user-state-isolation.mjs": "// setup\n",
   "scripts/quality/lib/test-compile-cache.mjs": "// compile cache\n",
@@ -150,7 +149,6 @@ it("changes with every toolchain component", async () => {
     ["scripts/quality/lib/test-user-state-isolation.mjs", "// changed setup\n"],
     ["scripts/quality/lib/test-compile-cache.mjs", "// changed compile cache\n"],
     ["scripts/quality/lib/ci-test-input-recorder.cjs", "// changed recorder\n"],
-    ["scripts/quality/lib/ci-proof-recorder.mjs", "// changed function recorder\n"],
     [".github/workflows/code-quality.yml", workflow("pnpm test --shard=1/4")],
     ["packages/cas/dist/native/cas.node", "binary"],
   ]) {

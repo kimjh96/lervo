@@ -1,6 +1,7 @@
 # ADR-1227: End a proof when what made its input was not seen
 
 Status: `accepted`
+Superseded in part by: [ADR-1231](1231-stop-choosing-tests-by-earlier-passes-and-take-it-out.md) (proofs and the temporary directory of each test file ended; the ledger still counts a thread without an end as an unseen child)
 Decision date: 2027-01-02
 Amends: [ADR-1183](../merge-admission/1183-run-only-what-a-tree-has-no-proof-for-and-merge-from-the-check-itself.md) (decision 2: an unseen input ends the proof after any change, not only after one to a package the test touches), [ADR-0565](../0565-record-what-each-ci-test-file-reads-before-reusing-its-result.md) (ledger: a thread that was ended from outside counts as an unseen child)
 Related: `pli_98a56f5e188a80633075f976`, `pli_2daba744`, `pli_f311e235`; [ADR-1202](../merge-admission/1202-mark-a-failure-against-every-pass-that-could-have-been-its-proof.md), [ADR-1225](1225-end-every-proof-when-the-global-setup-of-its-tests-reads-something-else.md), [the function shadow](../../../../foundation/ci-test-function-shadow.md)

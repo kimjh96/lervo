@@ -8,7 +8,6 @@ import { stepLine } from "./landing-notices.mjs";
 import { queueOf } from "./landing-queue.mjs";
 import { isRelease } from "./landing-release.mjs";
 import { landingStep } from "./landing-step.mjs";
-import { PROOFS_STOPPED } from "./landing-stopped-proofs.mjs";
 import { CHECK_ENDING } from "./landing-verdict.mjs";
 
 /** The steps after which the queue may have another one to take at once. */
@@ -16,7 +15,6 @@ const LEADS_ON = new Set([
   "members_changed",
   "conflicts_with_main",
   "main_moved",
-  PROOFS_STOPPED,
   OPENED_AFTER_REFUSAL,
   "merged",
   "split",

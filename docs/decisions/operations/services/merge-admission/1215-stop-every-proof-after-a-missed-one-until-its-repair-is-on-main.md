@@ -1,6 +1,6 @@
 # ADR-1215: Stop every proof after a missed one until its repair is on main
 
-Status: `accepted`
+Status: `superseded` by [ADR-1231](../test-reuse/1231-stop-choosing-tests-by-earlier-passes-and-take-it-out.md) (without the choice there is no proof to stop)
 Decision date: 2027-01-01
 Amends: [ADR-1183](1183-run-only-what-a-tree-has-no-proof-for-and-merge-from-the-check-itself.md) (decision 10: the stop reaches every proof instead of those of one kind of input, and a landing that used a stopped proof is checked again as a whole instead of running those tests first), [ADR-1211](1211-choose-tests-from-the-proof-sets-that-runs-leave-behind-a-switch.md) (limits: the stops are built), [ADR-1214](1214-land-one-head-without-a-pull-request-of-its-own.md) (decision 2: before the head's own pull request merges, the step also asks whether proofs are stopped)
 Related: `pli_ca74c1892fbc34a8dc43d77b`; [ADR-1187](1187-let-a-push-to-main-take-the-pass-of-the-landing-that-made-it.md), [ADR-1193](1193-let-one-run-on-main-land-what-passed.md), [specification](../../../../foundation/ci-test-proof-choice.md)

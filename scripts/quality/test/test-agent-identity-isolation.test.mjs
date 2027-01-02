@@ -6,8 +6,6 @@ import { pathToFileURL } from "node:url";
 
 import { afterAll, expect, it } from "vitest";
 
-import { CI_TEST_CHOICE } from "../lib/ci-test-proven-files.mjs";
-
 const setup = pathToFileURL(resolve(import.meta.dirname, "../lib/test-user-state.mjs"));
 const run = mkdtempSync(resolve(tmpdir(), "lervo-isolation-"));
 afterAll(() => rmSync(run, { recursive: true, force: true }));
@@ -19,7 +17,6 @@ const NAMES = [
   "LERVO_USER_STATE_DIRECTORY",
   "LERVO_USER_CAPABILITY_ROOT",
   "LERVO_CI_TEST_PROFILE",
-  CI_TEST_CHOICE,
   "PNPM_HOME",
   "PNPM_CONFIG_CACHE_DIR",
   "RUSTUP_HOME",
@@ -55,12 +52,8 @@ const SESSION = {
   LERVO_USER_CAPABILITY_ROOT: "/Users/owner/.lervo/capabilities",
 };
 
-// What a CI shard brings: the measured profile its plan handed it (ADR-0779), and the choice that says
-// which files it leaves out (ADR-1211).
-const SHARD = {
-  LERVO_CI_TEST_PROFILE: '{"schemaVersion":2,"defaultWeight":700,"weights":{}}',
-  [CI_TEST_CHOICE]: "/runner/temp/choice.json",
-};
+// What a CI shard brings: the measured profile its plan handed it (ADR-0779).
+const SHARD = { LERVO_CI_TEST_PROFILE: '{"schemaVersion":2,"defaultWeight":700,"weights":{}}' };
 
 it("runs tests as no agent, even from an agent's own session", () => {
   const left = afterSetup(SESSION);
@@ -204,6 +197,6 @@ it("keeps the directory it made for every test file of one process", () => {
   expect(second).toBe(first);
 });
 
-it("places every file by the committed profile in a test, not by what a shard was handed", () => {
-  expect(afterSetup(SHARD)).toMatchObject({ LERVO_CI_TEST_PROFILE: null, [CI_TEST_CHOICE]: null });
+it("places by the committed profile in a test, not by the profile a shard was handed", () => {
+  expect(afterSetup(SHARD).LERVO_CI_TEST_PROFILE).toBeNull();
 });

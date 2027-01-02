@@ -42,7 +42,6 @@ class StatusSlots extends Map {
  * `state.mainRuns` are the push runs of `main`, oldest first: each ends at once, and `fails([])` says
  * that `main` is broken without any head. A test can change them.
  * `state.pushed` counts what reached `main` past the queue; a test adds to it.
- * `state.provenOut` says that every run left tests out on older passes.
  * `state.onHold` is an open hold on every landing: a pending check of the required name.
  * `state.tagged` are the heads that a release tag names.
  * `state.heldHeads` are the heads of pull requests with an open hold, which refuses their own merge, and
@@ -73,7 +72,6 @@ export function landingGitHubDouble({
   const state = {
     ...{ pullRequests, branches, statuses, runs, main, mainRuns, comments, held },
     onHold: false,
-    provenOut: false,
     heldHeads: new Set(),
     tagged: new Set(),
     pushed: 0,
@@ -193,9 +191,6 @@ export function landingGitHubDouble({
     },
     async newestCheck(head) {
       return runs.findLast((run) => run.head === head) ?? null;
-    },
-    async leftProvenOut() {
-      return state.provenOut;
     },
     async checkRun(runId) {
       return runs.find(({ id }) => id === runId);

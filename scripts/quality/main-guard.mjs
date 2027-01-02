@@ -5,12 +5,10 @@ import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { awaitGuardedRun } from "./lib/main-guard-dispatch.mjs";
-import { settleOwedStop } from "./lib/main-guard-clear.mjs";
 import { ghPort, runMainGuard } from "./lib/main-guard-run.mjs";
 import { continueSearch, startSearchBelow } from "./lib/main-guard-search-run.mjs";
 import { probedEntry } from "./lib/main-guard-search.mjs";
 import { gitPort, readMainRed } from "./lib/main-red-marker.mjs";
-import { proofsStoppedNotice, stopNotWrittenNotice } from "./lib/proof-stop-notices.mjs";
 
 // ADR-0725, decision 2: the main guard, run by main-guard.yml after a Code quality push run on
 // main, or dispatched with `DISPATCHED_RUN_ID` for a run that was rerun with the Actions token.
@@ -54,21 +52,6 @@ function pendingHead() {
   return probedEntry(read.marker.search).commit;
 }
 
-/** Says that the stop of every proof could not be written, and fails the run at its end. */
-function reportUnwrittenStop(error) {
-  process.stdout.write(stopNotWrittenNotice(error));
-  process.exitCode = 1;
-}
-
-/** Settles a stop that an earlier guard could not write; the search goes on either way. */
-function settleOwed() {
-  try {
-    settleOwedStop({ git, gh, repository, now: new Date() });
-  } catch (error) {
-    reportUnwrittenStop(error);
-  }
-}
-
 let environment = process.env;
 let guardsPush = Boolean(process.env.RUN_ID);
 if (process.env.DISPATCHED_RUN_ID) {
@@ -101,15 +84,10 @@ if (guardsPush) {
     ledgerDirectory: ledgerDirectory(),
   });
   report("main guard", action);
-  if (action.wrongProofs) {
-    if (action.stopError === null) process.stdout.write(proofsStoppedNotice(action.wrongProofs));
-    else reportUnwrittenStop(action.stopError);
-  }
   if (action.search)
     report(
       "main guard search start",
       startSearchBelow({ git, gh, repository, now: new Date() }, action.search.commit),
     );
 }
-settleOwed();
 search();

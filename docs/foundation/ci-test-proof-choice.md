@@ -1,7 +1,9 @@
 # CI test choice by proofs
 
-Status: `active`
+Status: `superseded` by [ADR-1231](../decisions/operations/services/test-reuse/1231-stop-choosing-tests-by-earlier-passes-and-take-it-out.md)
 As of: 2027-01-02
+
+**This ended on 2027-01-02.** The code of step 4 was taken out of `main`. The page stays as the record of what was built and is written as it stood then; the files it names are in `97e04dfb55`. What tests run today is in [Code quality and commit CI](code-quality-and-commit-ci.md).
 
 This page specifies step 4 of [ADR-1183](../decisions/operations/services/merge-admission/1183-run-only-what-a-tree-has-no-proof-for-and-merge-from-the-check-itself.md) as far as it is built: each run says which test files an earlier pass proves for its tree, and with the switch on it runs only the others. [ADR-1211](../decisions/operations/services/merge-admission/1211-choose-tests-from-the-proof-sets-that-runs-leave-behind-a-switch.md) holds the rules. What a proof is and what ends it are on the page of the [function shadow](ci-test-function-shadow.md#when-a-proof-ends).
 

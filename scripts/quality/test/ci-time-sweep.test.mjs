@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { gitIn } from "../lib/ci-proof-git.mjs";
+import { gitIn } from "../lib/ci-git-commits.mjs";
 import { causesOfJob, causesOfSuite, mergedBetween } from "../lib/ci-time-causes.mjs";
 import { sweepTimes } from "../lib/ci-time-sweep.mjs";
 import { timeReport } from "../lib/ci-time-text.mjs";

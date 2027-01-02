@@ -33,11 +33,6 @@ const { installNetworkObserver } = require("./ci-test-input-network-observer.cjs
 const { absoluteInputPath, createCiTestPathClassifier } = require("./ci-test-input-paths.cjs");
 const { CiTestInputRecord, ciTestInvocation } = require("./ci-test-input-record.cjs");
 const { ownData } = require("./ci-test-input-transparent-call.cjs");
-const {
-  CI_TEST_SETUP,
-  CI_TEST_SETUP_END,
-  CI_TEST_SETUP_ROLE,
-} = require("./ci-test-setup-identity.cjs");
 
 /**
  * Observe-only test input recorder (ADR-0565), preloaded into every Node process of a CI test
@@ -45,8 +40,6 @@ const {
  * spools one bounded record per process for the ledger reporter. It never changes which tests run
  * or what they observe: every wrapper returns the original result, and a recorder failure only
  * loses the record. `LERVO_CI_TEST_LEDGER=off` or a missing ledger directory leaves it inert.
- * Vitest's own process loads it too, when its global setup is about to start, and keeps what that
- * setup does apart from everything the process does afterwards.
  *
  * The recorder installs no listeners: any signal or `exit` listener changes Node's default
  * behavior or `process.listenerCount`. Instead the record is spooled again at most once a second
@@ -171,8 +164,6 @@ function start() {
   record.file = startup.file;
   const vitestWorker = () => ownData(global, "__vitest_worker__");
 
-  /** Set once the global setup ended: what Vitest's own process does next is no test's input. */
-  let stopped = false;
   /** A path the recorder cannot place, or an observation that failed, leaves the closure open. */
   const observePath = (operation, argument, extra) => {
     try {
@@ -200,7 +191,6 @@ function start() {
   installFilesystemObserver({
     fs,
     observe(operation, argument, extra) {
-      if (stopped) return;
       observePath(operation, argument, extra);
       spoolWhenDue();
     },
@@ -208,7 +198,6 @@ function start() {
   installChildProcessObserver({
     childProcess,
     observe({ file, args, cwd: requested, environment, pid, synchronous, failed }) {
-      if (stopped) return;
       // `null` is a working directory the observer could not read without running user code.
       const location = requested === null ? null : absoluteInputPath(requested ?? cwd(), cwd());
       const gitTarget = gitDirectoryArgument(args);
@@ -238,7 +227,6 @@ function start() {
   installNetworkObserver({
     net,
     observe({ kind, endpoint }) {
-      if (stopped) return;
       record.connection(kind, endpoint);
       spoolWhenDue();
     },
@@ -254,9 +242,7 @@ function start() {
     },
   });
   installClockObserver({
-    observe(kind) {
-      if (!stopped) record.clock(kind);
-    },
+    observe: (kind) => record.clock(kind),
     ownFiles: clockReadersOfTheRecorder(libraryDirectory),
   });
   // ESM named imports of builtins such as `import { readFileSync } from "node:fs"` see the wrappers.
@@ -267,12 +253,9 @@ function start() {
   let flushing = false;
   let spooledAt = hrtime();
   let end = null;
-  /**
-   * `end` is `exit` once the process exits, `file` after a worker's last file hook, or `setup` after
-   * Vitest's global setup.
-   */
+  /** `end` is `exit` once the process exits, or `file` after a worker's last file hook. */
   const flush = (marker) => {
-    if (flushing || stopped) return;
+    if (flushing) return;
     flushing = true;
     try {
       if (marker !== null && end !== "exit") end = marker;
@@ -321,19 +304,6 @@ function start() {
     },
     /** Spools after the file's last hook; the worker is often killed before it exits. */
     fileComplete: () => flush("file"),
-    /** Says that Vitest's global setup begins here: `false` in a worker, whose record is a test's. */
-    setupStarted() {
-      if (role === "worker") return false;
-      record.identity.role = CI_TEST_SETUP_ROLE;
-      record.file = CI_TEST_SETUP;
-      return true;
-    },
-    /** Spools what this process did since then, and observes nothing more. */
-    setupComplete() {
-      if (stopped || record.identity.role !== CI_TEST_SETUP_ROLE) return;
-      flush(CI_TEST_SETUP_END);
-      stopped = true;
-    },
   };
 }
 
@@ -379,6 +349,3 @@ if (
     globalThis[RECORDER_KEY] = null;
   }
 }
-
-/** This process's recorder: `undefined` when it is off, `null` when it could not start. */
-module.exports = globalThis[RECORDER_KEY];

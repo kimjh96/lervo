@@ -82,7 +82,6 @@ function scene(options) {
   const drive = {
     template,
     readMainRed: () => ({ status: "none" }),
-    readProofStop: () => null,
     log: () => {},
   };
   const read = async () => queueOf(await github.openPullRequests(), await github.loneBranches());

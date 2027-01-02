@@ -2,11 +2,11 @@
 import { rm } from "node:fs/promises";
 import { resolve } from "node:path";
 
+import { listEndedRuns } from "./ci-ended-runs.mjs";
+import { commitFetched, gitIn } from "./ci-git-commits.mjs";
 import { githubApi, readCoreBudget } from "./ci-github-rest.mjs";
 import { wholeMainRuns } from "./ci-main-whole-run.mjs";
 import { MAIN_BRANCH } from "./ci-main-moved.mjs";
-import { gitIn, proofGit } from "./ci-proof-git.mjs";
-import { listEndedRuns } from "./ci-proof-run-ledgers.mjs";
 import { ciTestLedgerArtifactShard } from "./ci-test-ledger-artifacts.mjs";
 import { readCiTestLedgerFiles } from "./ci-test-ledger-read.mjs";
 import { readCiTestLedgerRun, readCiTestLedgers } from "./ci-test-ledger-runs.mjs";
@@ -76,7 +76,11 @@ export async function timeWatchPorts({
         conclusion === "success" && (branch === MAIN_BRANCH || isLandingBranch(branch)),
     ),
     readJobs: async (runId) => (await request(ciTestRunJobsPath({ repository, runId }))).jobs,
-    git: { ask, owner: repository.split("/")[0], fetched: proofGit({ git: ask }).fetched },
+    git: {
+      ask,
+      owner: repository.split("/")[0],
+      fetched: (commit) => commitFetched(ask, commit),
+    },
     mayAsk: () => leavesRequests(readBudget),
   };
 }

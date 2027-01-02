@@ -44,7 +44,7 @@ The limits are named values in `scripts/quality/lib/ci-time-rules.mjs` and `scri
 | `ci_time_run_left_out`    | A whole run ended after a newer one was read, or left no times, so it is in no comparison. Said once                      |
 | `ci_time_slow_machine`    | The same, in fewer runs in a row: nothing is named yet. Said in each report while it lasts, also when no new run was read |
 
-`scripts/quality/lib/ci-time-sweep.mjs` is one sweep, over the ports of `scripts/quality/lib/ci-time-github.mjs`. `scripts/quality/lib/ci-time-state.mjs` holds what it keeps, `scripts/quality/lib/ci-time-causes.mjs` ties pull requests to a finding, `scripts/quality/lib/ci-time-text.mjs` words it, and `scripts/quality/lib/ci-time-await.mjs` waits for it.
+`scripts/quality/lib/ci-time-sweep.mjs` is one sweep, over the ports of `scripts/quality/lib/ci-time-github.mjs`. `scripts/quality/lib/ci-time-state.mjs` holds what it keeps, `scripts/quality/lib/ci-time-causes.mjs` ties pull requests to a finding, `scripts/quality/lib/ci-time-text.mjs` words it, and `scripts/quality/lib/ci-time-await.mjs` waits for it. `scripts/quality/lib/ci-ended-runs.mjs` lists the ended runs of a workflow and says when they are more than it may read (`ci_ended_runs_too_many`), and `scripts/quality/lib/ci-git-commits.mjs` brings a commit that the checkout does not have yet.
 
 A failure of Git or GitHub ends the sweep as failed, and so does a state of another contract (`ci_time_watch_contract`). The next one starts from the last state that was published.
 

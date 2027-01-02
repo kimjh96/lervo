@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-31
-Amended by: [ADR-1211](1211-choose-tests-from-the-proof-sets-that-runs-leave-behind-a-switch.md)
+Amended by: [ADR-1211](1211-choose-tests-from-the-proof-sets-that-runs-leave-behind-a-switch.md) (until ADR-1231), [ADR-1231](../test-reuse/1231-stop-choosing-tests-by-earlier-passes-and-take-it-out.md)
 Amends: [ADR-0522](../0522-reuse-ci-verification-for-identical-content.md) (a push with a landing's pass skips the jobs, instead of each succeeding through a step), [ADR-0725](../continuous-integration/0725-test-what-a-pull-request-affects-guard-main-and-merge-a-release-only-up-to-date.md) (decision 2: not every push runs the suite), [ADR-0741](../continuous-integration/0741-run-main-checks-within-the-runner-cap.md) (decision 3: the search halves, and a probe runs only what failed), [ADR-1044](../main-test-place/1044-run-one-main-check-at-a-time-and-let-only-the-newest-push-wait.md) (a pass on `main` may be a landing's), [ADR-1047](1047-land-passed-pull-requests-together-through-one-verified-landing.md) (a pass without the whole suite says nothing about a head that failed alone), [ADR-1159](1159-run-a-pull-requests-own-tests-first-and-leave-its-dependents-to-the-landing.md) (decision 3: `main` runs the whole suite every six hours, not after each merge), [ADR-1162](1162-verify-the-distribution-before-a-release-candidate-exists.md) (decision 1: a landed push leaves the distribution checks to its landing)
 Related: [ADR-1183](1183-run-only-what-a-tree-has-no-proof-for-and-merge-from-the-check-itself.md) (decision 10, of which this is the first part)
 

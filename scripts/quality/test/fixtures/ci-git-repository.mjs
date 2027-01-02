@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 
 /** A Git repository whose trees a test writes as `{ path: text }`; `null` removes a file. */
-export async function createProofRepository() {
-  const root = await mkdtemp(resolve(tmpdir(), "lervo-ci-proof-"));
+export async function createGitRepository() {
+  const root = await mkdtemp(resolve(tmpdir(), "lervo-ci-git-"));
   const git = (...args) =>
     execFileSync(
       "git",

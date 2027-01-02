@@ -212,22 +212,14 @@ describe("how far the plan follows a change (ADR-1159)", () => {
 
   it("leaves the dependents to the landing for a head that lands through one", async () => {
     const { outputs } = await first("remi/some-fix");
-    expect(outputs).toMatchObject({
-      testUnits: own,
-      testSelectionReason: "changed_units",
-      landingFollows: "true",
-    });
+    expect(outputs).toMatchObject({ testUnits: own, testSelectionReason: "changed_units" });
   });
 
   it.each(["landing/7-abc", "lervo/release-cli", "lervo/main-guard/revert-7", ""])(
     "runs every dependent for the branch %j, which nothing verifies again",
     async (headRef) => {
       const { outputs } = await first(headRef);
-      expect(outputs).toMatchObject({
-        testUnits: all,
-        testSelectionReason: "affected_units",
-        landingFollows: "false",
-      });
+      expect(outputs).toMatchObject({ testUnits: all, testSelectionReason: "affected_units" });
     },
   );
 });
@@ -398,9 +390,8 @@ describe("the plan step on a push to main (ADR-1044)", () => {
     expect(code, text).toBe(0);
     expect(outputs).toMatchObject({ baseRevision: revisions.unrelated, changedPathCount: "1" });
     expect(text).not.toContain("::notice::");
-    // One read finds the earlier pass, one the newest whole run of main (ADR-1187), and one the
-    // earlier runs that still test it (ADR-1183, step 3).
-    expect(calls).toHaveLength(3);
+    // One read finds the earlier pass, and one the newest whole run of main (ADR-1187).
+    expect(calls).toHaveLength(2);
   });
 
   it("names why it verifies everything when no earlier pass is known", async () => {
@@ -436,7 +427,6 @@ describe("the plan step on a push to main (ADR-1044)", () => {
       coverage: "landed",
       landedRun: "41",
       testSelection: "none",
-      recordFunctions: "false",
       distribution: "false",
       ade: "false",
     });
@@ -449,7 +439,6 @@ describe("the plan step on a push to main (ADR-1044)", () => {
       landedRun: "",
       mainRunReason: "whole_run_due",
       testSelection: "full",
-      recordFunctions: "true",
       distribution: "true",
     });
     expect((await push({ ...main, artifacts: known, attempt: 2 })).outputs).toMatchObject({

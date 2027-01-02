@@ -10,7 +10,7 @@
  */
 
 import { CONSEQUENT_JOBS } from "./ci-consequent-jobs.mjs";
-import { CI_TEST_JOB as TEST_JOB } from "./ci-test-shard-jobs.mjs";
+import { CI_TEST_SHARD_JOB as TEST_JOB } from "./ci-test-shard-jobs.mjs";
 
 const COMMIT = /^[0-9a-f]{40}$/u;
 export const PROBE_BRANCH_PREFIX = "lervo/main-guard/probe-";

@@ -27,7 +27,6 @@ async function scene(count) {
   const drive = {
     template,
     readMainRed: () => ({ status: "none" }),
-    readProofStop: () => null,
     now,
   };
   const step = async (port = github) => {

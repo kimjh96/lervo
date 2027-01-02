@@ -1,7 +1,7 @@
 # Test and merge flow evidence
 
 As of: 2026-12-31
-Scope: the measurements behind [ADR-1183](../../decisions/operations/services/merge-admission/1183-run-only-what-a-tree-has-no-proof-for-and-merge-from-the-check-itself.md). Times are UTC. A replay is named as one. Nothing here was measured after the decision was built, because nothing of it is built.
+Scope: the measurements behind [ADR-1183](../../decisions/operations/services/merge-admission/1183-run-only-what-a-tree-has-no-proof-for-and-merge-from-the-check-itself.md). Times are UTC. A replay is named as one. Nothing here was measured after the decision was built. Its steps 3 and 4 were built later and taken out again; [ADR-1231](../../decisions/operations/services/test-reuse/1231-stop-choosing-tests-by-earlier-passes-and-take-it-out.md) has their numbers.
 
 ## What the flow costs today
 

@@ -93,7 +93,7 @@ describe("a pull request run that a base change cancelled", () => {
     assert.equal(ownRunFailed(ownJobs("failure")), true);
     assert.equal(ownRunFailed({ ...ownJobs(), total_count: 120 }), true);
     // A job that only reports can fail before its first step, and has no part in the verdict.
-    const reporting = { name: "Choose tests by their proofs", conclusion: "failure" };
+    const reporting = { name: "Test reuse shadow", conclusion: "failure" };
     const { jobs } = ownJobs();
     assert.equal(ownRunFailed({ jobs: [...jobs, reporting] }), false);
     assert.equal(ownRunFailed({ jobs: [...ownJobs("failure").jobs, reporting] }), true);

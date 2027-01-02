@@ -49,8 +49,8 @@ const timesIn = (runs, file) =>
 
 /**
  * Adds `measured`, `{ id, revision, at, weights }`, to `runs`, with its pace: how much longer its
- * files took than they usually did. `files` holds the times without it, so that a slow machine, or a
- * run that records functions (ADR-1202), does not make every file look slower.
+ * files took than they usually did. `files` holds the times without it, so that a slow machine does
+ * not make every file look slower.
  */
 export function addRun(runs, { id, revision, at, weights }) {
   const earlier = runs.slice(-EARLIER_RUNS);

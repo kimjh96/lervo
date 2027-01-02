@@ -14,7 +14,6 @@ import { landingGitHub } from "./lib/landing-github.mjs";
 import { PULL_REQUEST_TEMPLATE } from "./lib/landing-pull-request.mjs";
 import { runLandingStep } from "./lib/landing-step-run.mjs";
 import { gitPort, readMainRed } from "./lib/main-red-marker.mjs";
-import { proofStopFor } from "./lib/proof-stop.mjs";
 
 const { CHECK_RUN_ID, GITHUB_REPOSITORY: repository, GITHUB_RUN_ID } = process.env;
 const checkout = resolve(import.meta.dirname, "../..");
@@ -38,7 +37,6 @@ try {
     workflowText: (name) => read(`${WORKFLOW_FOLDER}/${name}`),
     template: read(PULL_REQUEST_TEMPLATE),
     readMainRed: () => readMainRed(git),
-    readProofStop: (main) => proofStopFor(git, main),
     log,
   });
 } catch (error) {
