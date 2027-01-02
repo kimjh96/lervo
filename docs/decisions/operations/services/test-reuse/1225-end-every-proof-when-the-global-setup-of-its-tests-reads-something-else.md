@@ -1,6 +1,7 @@
 # ADR-1225: End every proof when the global setup of its tests reads something else
 
 Status: `accepted`
+Superseded in part by: [ADR-1231](1231-stop-choosing-tests-by-earlier-passes-and-take-it-out.md) (without the choice the global setup ends no proof, and its record is gone; the files that a built folder stands for stay in the ledger)
 Decision date: 2027-01-02
 Amends: [ADR-0565](../0565-record-what-each-ci-test-file-reads-before-reusing-its-result.md) (recorder: Vitest's own process loads it too, for its global setup alone), [ADR-1183](../merge-admission/1183-run-only-what-a-tree-has-no-proof-for-and-merge-from-the-check-itself.md) (decision 4: what the global setup reads ends every proof too, not only a list of paths), [ADR-1211](../merge-admission/1211-choose-tests-from-the-proof-sets-that-runs-leave-behind-a-switch.md) (decision 1: a set also holds what the global setup of each run used)
 Related: `pli_317d96f436b2f7e8e9ddb98c`, `pli_2daba744`; [ADR-1202](../merge-admission/1202-mark-a-failure-against-every-pass-that-could-have-been-its-proof.md), [the function shadow](../../../../foundation/ci-test-function-shadow.md)

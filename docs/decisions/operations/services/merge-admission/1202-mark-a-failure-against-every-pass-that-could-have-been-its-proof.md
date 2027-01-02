@@ -1,6 +1,6 @@
 # ADR-1202: Mark a failure against every pass that could have been its proof
 
-Status: `accepted`
+Status: `superseded` by [ADR-1231](../test-reuse/1231-stop-choosing-tests-by-earlier-passes-and-take-it-out.md) (the marks left with the choice they were made for)
 Decision date: 2027-01-01
 Amends: [ADR-1183](1183-run-only-what-a-tree-has-no-proof-for-and-merge-from-the-check-itself.md) (order, step 3: not one run on the tree of the last pass, but three on the failed tree and on each tree whose pass could be the proof; the step may be built before the steps ahead of it are measured)
 Related: `pli_da98586ba68dd6a2db2dca9f`; [ADR-0565](../0565-record-what-each-ci-test-file-reads-before-reusing-its-result.md), [ADR-1187](1187-let-a-push-to-main-take-the-pass-of-the-landing-that-made-it.md); [the function shadow](../../../../foundation/ci-test-function-shadow.md), [order of work](../../../../roadmap/operations/test-and-merge-flow.md)

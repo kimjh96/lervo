@@ -1,6 +1,6 @@
 # ADR-1226: Leave what a pull request's change does not hold to its landing
 
-Status: `accepted`
+Status: `superseded` by [ADR-1231](../test-reuse/1231-stop-choosing-tests-by-earlier-passes-and-take-it-out.md) (without the choice ADR-1159 alone splits the tests)
 Decision date: 2027-01-02
 Amends: [ADR-1211](1211-choose-tests-from-the-proof-sets-that-runs-leave-behind-a-switch.md) (decision 3: a pull request that a landing follows runs fewer files than all without a proof), [ADR-1159](1159-run-a-pull-requests-own-tests-first-and-leave-its-dependents-to-the-landing.md) (its split between a pull request and its landing stays once the choice decides)
 Related: `pli_4bd5023ed588f6bf8c87df93`, `pli_ca74c1892fbc34a8dc43d77b`; [order of work](../../../../roadmap/operations/test-and-merge-flow.md)

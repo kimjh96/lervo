@@ -35,7 +35,7 @@ Comparing each file with its median is not enough. One file of a run can take ei
 - **Small steps of one file are missed.** A file that takes half as long again is named in two of five cases, and one that takes twice as long in 94 of 100. A stricter ratio of 1.3 gave nearly twice the false alarms. What is missed in one file still counts in the suite. [Test and check times](../../../../foundation/ci-time-watch.md#what-it-misses) holds the numbers.
 - A pull request's own jobs are not compared. They are the same jobs as a landing's with fewer tests, and their times follow what the pull request changes.
 - **Pieces of a file that was split count as new files.** At least three of the ten slow new files of the week were such pieces. Each still took 39 seconds or more.
-- Step 4 of the rebuild changes which tests a landing runs, not the whole runs of `main`, so the rules for files and the suite stay. Its job `Tests without a proof` is a family of its own and starts from its own times.
+- Step 4 of the rebuild, which would have changed the tests a landing runs, was taken out before it decided anything ([ADR-1231](../test-reuse/1231-stop-choosing-tests-by-earlier-passes-and-take-it-out.md)). The watch never read it. The whole runs of `main` no longer record functions, so their files may get a little faster at that merge.
 - **Rollback.** Remove the workflow. Nothing else reads its artifact.
 
 ## Verification

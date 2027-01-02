@@ -1,7 +1,9 @@
 # CI test function shadow
 
-Status: `active`
+Status: `superseded` by [ADR-1231](../decisions/operations/services/test-reuse/1231-stop-choosing-tests-by-earlier-passes-and-take-it-out.md)
 As of: 2027-01-01
+
+**This ended on 2027-01-02.** The code of step 3 was taken out of `main`. The page stays as the record of what was built and is written as it stood then; the files it names are in `97e04dfb55`. What tests run today is in [Code quality and commit CI](code-quality-and-commit-ci.md).
 
 This page specifies step 3 of [ADR-1183](../decisions/operations/services/merge-admission/1183-run-only-what-a-tree-has-no-proof-for-and-merge-from-the-check-itself.md): a record of the functions each CI test file runs, and the marks that say what proofs by functions would have done with each failed test. [ADR-1202](../decisions/operations/services/merge-admission/1202-mark-a-failure-against-every-pass-that-could-have-been-its-proof.md) holds the rules of the marks. The [roadmap](../roadmap/operations/test-and-merge-flow.md) holds the condition that ends the step.
 
