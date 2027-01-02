@@ -3,6 +3,7 @@ import { readFile, readdir } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import {
+  CI_TEST_LEDGER_FOLDER,
   CI_TEST_LEDGER_RESULTS,
   CI_TEST_LEDGER_START,
   writeCiTestLedger,
@@ -46,7 +47,9 @@ async function readOptional(path) {
 
 async function hasLedger(directory) {
   try {
-    return (await readdir(resolve(directory, "ledger"))).some((name) => name.endsWith(".json"));
+    return (await readdir(resolve(directory, CI_TEST_LEDGER_FOLDER))).some((name) =>
+      name.endsWith(".json"),
+    );
   } catch (error) {
     if (error?.code === "ENOENT") return false;
     throw error;

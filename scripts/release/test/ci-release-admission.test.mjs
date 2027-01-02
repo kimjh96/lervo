@@ -27,8 +27,11 @@ const codeQuality = parse(
 );
 const shardNames = (count) =>
   Array.from({ length: count }, (_, index) => `Tests (shard ${index + 1}/${count})`);
-const workflowShards = codeQuality.jobs.test.strategy.matrix.shard.map((shard) =>
-  codeQuality.jobs.test.name.replace("${{ matrix.shard }}", String(shard)),
+const { strategy, name: shardName } = codeQuality.jobs.test;
+const workflowShards = strategy.matrix.shard.map((shard) =>
+  shardName
+    .replace("${{ matrix.shard }}", String(shard))
+    .replace("${{ strategy.job-total }}", String(strategy.matrix.shard.length)),
 );
 const revision = "a".repeat(40);
 const repository = "owner/repository";

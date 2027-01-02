@@ -21,7 +21,7 @@ import {
   startSearch,
   unattributed,
 } from "./main-guard-search.mjs";
-import { readMainRed, writeMainRed } from "./main-red-marker.mjs";
+import { lostMarkerRace, readMainRed, writeMainRed } from "./main-red-marker.mjs";
 
 /**
  * The main guard's search effects (ADR-0741, decision 3). Every step is claimed by a leased marker
@@ -30,10 +30,8 @@ import { readMainRed, writeMainRed } from "./main-red-marker.mjs";
  * dispatched Code quality run on `lervo/main-guard/probe-<sha12>`, deleted when it leaves the search.
  */
 
-const WRITE_ATTEMPTS = 3;
 /** A dispatch is listed a little after it is requested, and runner clocks differ from GitHub's. */
 const LISTING_SKEW_MS = 2 * 60 * 1000;
-const LEASE_LOST = "main_guard_marker_push_rejected";
 
 /**
  * The first-parent commits below `commit`, newest first, each with its verdict, to the first whole
@@ -273,7 +271,7 @@ export function continueSearch(context) {
       if (done.action !== "fill" || filled) return done;
       filled = true;
     } catch (error) {
-      if (error?.message !== LEASE_LOST || write >= WRITE_ATTEMPTS) throw error;
+      if (!lostMarkerRace(error, write)) throw error;
     }
   }
 }
@@ -297,7 +295,7 @@ export function startSearchBelow(context, commit) {
     try {
       written = writeMainRed(git, marker, read.commit);
     } catch (error) {
-      if (error?.message !== LEASE_LOST || write >= WRITE_ATTEMPTS) throw error;
+      if (!lostMarkerRace(error, write)) throw error;
       continue;
     }
     return dispatchOrStop({ ...context, marker, written, commit: probedEntry(search).commit });

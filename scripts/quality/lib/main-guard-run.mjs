@@ -21,7 +21,13 @@ import {
 } from "./main-guard.mjs";
 import { probeBranch, probedEntry } from "./main-guard-search.mjs";
 import { revertAfterMark } from "./main-guard-revert.mjs";
-import { contains, deleteMainRed, readMainRed, writeMainRed } from "./main-red-marker.mjs";
+import {
+  contains,
+  deleteMainRed,
+  lostMarkerRace,
+  readMainRed,
+  writeMainRed,
+} from "./main-red-marker.mjs";
 
 /**
  * The main guard's effects (ADR-0725, decision 2) for one finished Code quality push run on
@@ -222,9 +228,6 @@ function observe({
   };
 }
 
-/** Marker writes lease the marker they read; a lost race reads again and decides again. */
-const WRITE_ATTEMPTS = 3;
-
 export function runMainGuard({ git, gh, repositoryRoot, environment, now, ledgerDirectory }) {
   const {
     GITHUB_REPOSITORY: repository,
@@ -283,8 +286,7 @@ export function runMainGuard({ git, gh, repositoryRoot, environment, now, ledger
         clear({ git, gh, repository, read, commit });
       } catch (error) {
         // Another run changed the marker meanwhile: read it again and decide again.
-        if (error?.message !== "main_guard_marker_push_rejected" || write >= WRITE_ATTEMPTS)
-          throw error;
+        if (!lostMarkerRace(error, write)) throw error;
         continue;
       }
     }
@@ -294,8 +296,7 @@ export function runMainGuard({ git, gh, repositoryRoot, environment, now, ledger
     try {
       written = writeMainRed(git, decision.marker, read.status === "read" ? read.commit : null);
     } catch (error) {
-      if (error?.message !== "main_guard_marker_push_rejected" || write >= WRITE_ATTEMPTS)
-        throw error;
+      if (!lostMarkerRace(error, write)) throw error;
       continue;
     }
     const revert = decision.revert

@@ -2,6 +2,11 @@ import { spawnSync } from "node:child_process";
 
 import { MAIN_RED_FILE, MAIN_RED_REF, parseMainRed } from "./main-guard.mjs";
 
+/** The code of a push whose lease named a mark that another run changed meanwhile. */
+const REJECTED = "main_guard_marker_push_rejected";
+/** Marker writes lease the marker they read; a lost race reads again and decides again. */
+const WRITE_ATTEMPTS = 3;
+
 /**
  * Reads and writes `refs/lervo/main-red` (ADR-0725, decision 2) with Git alone: a pull request plan
  * reads it without an API request, and only the main guard writes it.
@@ -94,8 +99,7 @@ export function writeMainRed(git, marker, previous, remote = "origin") {
   // reports the second push as up to date without checking its lease, so it is a lost race too,
   // unless the lease named that very commit: then the marker was rewritten unchanged.
   const upToDate = /^=\t/mu.test(pushed.stdout);
-  if (pushed.status !== 0 || (upToDate && previous !== written))
-    throw new Error("main_guard_marker_push_rejected");
+  if (pushed.status !== 0 || (upToDate && previous !== written)) throw new Error(REJECTED);
   return written;
 }
 
@@ -108,5 +112,9 @@ export function deleteMainRed(git, previous, remote = "origin") {
     remote,
     `:${MAIN_RED_REF}`,
   ]);
-  if (pushed.status !== 0) throw new Error("main_guard_marker_push_rejected");
+  if (pushed.status !== 0) throw new Error(REJECTED);
 }
+
+/** Whether `error` of the write number `attempt` is a lost race that may be tried again. */
+export const lostMarkerRace = (error, attempt) =>
+  error?.message === REJECTED && attempt < WRITE_ATTEMPTS;

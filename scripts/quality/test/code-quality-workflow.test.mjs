@@ -335,7 +335,12 @@ describe("code-quality workflow", () => {
       job.strategy.matrix.shard,
       Array.from({ length: CI_TEST_SHARD_COUNT }, (_, index) => index + 1),
     );
-    assert.equal(job.name.replace("${{ matrix.shard }}", "1"), ciTestShardJobName(1));
+    assert.equal(
+      job.name
+        .replace("${{ matrix.shard }}", "1")
+        .replace("${{ strategy.job-total }}", String(job.strategy.matrix.shard.length)),
+      ciTestShardJobName(1),
+    );
     assert.equal(job.strategy["fail-fast"], false);
     assert.ok(job["timeout-minutes"] <= 60);
     const runs = job.steps.map(({ run }) => run).filter(Boolean);
@@ -345,8 +350,7 @@ describe("code-quality workflow", () => {
     );
     assert.equal(
       runs.find((run) => run.startsWith("pnpm exec vitest run")),
-      "pnpm exec vitest run --maxWorkers=2 --config=scripts/quality/ci-vitest.config.mjs --shard=${{ matrix.shard }}/" +
-        CI_TEST_SHARD_COUNT,
+      "pnpm exec vitest run --maxWorkers=2 --config=scripts/quality/ci-vitest.config.mjs --shard=${{ matrix.shard }}/${{ strategy.job-total }}",
     );
     // A pull request's plan hands the shards the units it affects (ADR-0725).
     assert.equal(
@@ -1030,8 +1034,7 @@ it("records test input ledgers without changing which tests run or the verdict",
   assert.equal(run.env.LERVO_CI_TEST_LEDGER_DIRECTORY, "${{ runner.temp }}/lervo-ci-test-ledger");
   assert.equal(
     run.run,
-    "pnpm exec vitest run --maxWorkers=2 --config=scripts/quality/ci-vitest.config.mjs --shard=${{ matrix.shard }}/" +
-      CI_TEST_SHARD_COUNT,
+    "pnpm exec vitest run --maxWorkers=2 --config=scripts/quality/ci-vitest.config.mjs --shard=${{ matrix.shard }}/${{ strategy.job-total }}",
   );
   const upload = job.steps.at(-1);
   assert.equal(upload.name, "Publish the test input ledger");
