@@ -27,18 +27,9 @@ const codeQuality = parse(
 );
 const shardNames = (count) =>
   Array.from({ length: count }, (_, index) => `Tests (shard ${index + 1}/${count})`);
-const { strategy, name: shardName } = codeQuality.jobs.test;
-// The shards of a run that no choice by proofs shortened stand in the matrix as its last resort.
-const wholeMatrix = JSON.parse(/\|\| '(\[[^\]]+\])'/u.exec(strategy.matrix.shard)[1]);
-/** The names of the jobs of `shards`; `proof` is what a run adds that leaves proven tests out. */
-const namesOf = (shards, proof = "") =>
-  shards.map((shard) =>
-    shardName
-      .replace(/\$\{\{ needs\.proof-choice\.outputs\.leaves_out == .*? \}\}/u, proof)
-      .replace("${{ matrix.shard }}", String(shard))
-      .replace("${{ strategy.job-total }}", String(shards.length)),
-  );
-const workflowShards = namesOf(wholeMatrix);
+const workflowShards = codeQuality.jobs.test.strategy.matrix.shard.map((shard) =>
+  codeQuality.jobs.test.name.replace("${{ matrix.shard }}", String(shard)),
+);
 const revision = "a".repeat(40);
 const repository = "owner/repository";
 const run = {
@@ -94,9 +85,6 @@ describe("release effect CI admission", () => {
   it("needs every test shard of the run's own matrix, whatever its count (ADR-0774)", () => {
     expect(workflowShards).toEqual(shardNames(workflowShards.length));
     expect(coversEveryTestShard(new Set(workflowShards))).toBe(true);
-    // Every shard of a run that left proven tests out is no whole run (ADR-1211).
-    expect(shardName).toContain("' without a proof'");
-    expect(coversEveryTestShard(new Set(namesOf([1, 2], " without a proof")))).toBe(false);
     // A run from before a shard count change is judged by the matrix it ran.
     expect(coversEveryTestShard(new Set(shardNames(4)))).toBe(true);
     for (const names of [

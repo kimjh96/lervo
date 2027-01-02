@@ -10,7 +10,6 @@ import { ADMITTING, ADMITTING_LIMIT_MS, OPENED_AFTER_REFUSAL } from "../lib/land
 import { LONE_BRANCH_PREFIX, queueOf, requestDescription } from "../lib/landing-queue.mjs";
 import { withdraw } from "../lib/landing-request.mjs";
 import { landingStep } from "../lib/landing-step.mjs";
-import { PROOF_STOP_UNREAD_LIMIT_MS, PROOFS_STOPPED } from "../lib/landing-stopped-proofs.mjs";
 import { CHECK_ENDING } from "../lib/landing-verdict.mjs";
 import { landingGitHubDouble } from "./fixtures/landing-github-double.mjs";
 
@@ -42,13 +41,12 @@ async function scene(count = 1, options = {}) {
     wait: (ms) => (clock += ms),
     landingPullRequests: () =>
       [...double.state.pullRequests.values()].filter(({ number }) => number >= 1000),
-    async step({ red = false, stop = null } = {}) {
+    async step({ red = false } = {}) {
       clock += 1;
       const { step } = await landingStep({
         github,
         queue: queueOf(await github.openPullRequests(), await github.loneBranches()),
         readMainRed: () => ({ status: red ? "read" : "none" }),
-        readProofStop: () => stop,
         template,
         log: (line) => log.push(line),
         now: () => clock,
@@ -122,34 +120,6 @@ describe("a landing of one head (ADR-1214)", () => {
     assert.equal(await queue.step(), CHECK_ENDING);
     queue.state.runs[0].status = "completed";
     assert.equal(await queue.step(), "merged");
-  });
-
-  it("does not merge the head on proofs that are stopped, and checks it anew (ADR-1215)", async () => {
-    const stop = { detail: "proof_missed 7", read: true };
-    const queue = await scene();
-    queue.state.provenOut = true;
-    await queue.step();
-    queue.finishRuns();
-    assert.equal(await queue.step({ stop }), PROOFS_STOPPED);
-    assert.deepEqual([queue.merges, queue.state.branches.size], [[], 0]);
-    // The choice of a run that knows of the stop leaves nothing out.
-    queue.state.provenOut = false;
-    assert.equal(await queue.step({ stop }), "opened");
-    queue.finishRuns();
-    assert.equal(await queue.step({ stop }), "merged");
-    assert.equal(queue.state.runs.length, 2);
-  });
-
-  it("waits with the head for a stop that does not read, no longer than the limit", async () => {
-    const stop = { detail: "proof_stop_unreadable", read: false };
-    const queue = await scene();
-    queue.state.provenOut = true;
-    await queue.step();
-    queue.finishRuns();
-    assert.equal(await queue.step({ stop }), "proof_stop_unread");
-    queue.wait(PROOF_STOP_UNREAD_LIMIT_MS);
-    assert.equal(await queue.step({ stop }), PROOFS_STOPPED);
-    assert.deepEqual(queue.merges, []);
   });
 
   it("gives up the landing when the head was pushed, withdrawn, or main is red", async () => {

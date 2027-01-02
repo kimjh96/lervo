@@ -2,7 +2,6 @@ import { appendFile, mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { compareCiTestTrees, readCiTestTree } from "./ci-test-ledger-changes.mjs";
-import { MAXIMUM_FAILURES, ciTestFailure } from "./ci-test-failure.mjs";
 import {
   CI_TEST_LEDGER_RESULTS,
   CI_TEST_LEDGER_START,
@@ -10,7 +9,6 @@ import {
   readCiTestLedgerStart,
   writeCiTestLedger,
 } from "./ci-test-ledger-output.mjs";
-import { startSetupRecord } from "./ci-test-setup-record.mjs";
 
 /**
  * Vitest reporter that writes the shard's test input ledger (ADR-0565). It only observes: it
@@ -22,21 +20,15 @@ import { startSetupRecord } from "./ci-test-setup-record.mjs";
  */
 function resultOf(root, testModule) {
   const tests = { passed: 0, failed: 0, skipped: 0, pending: 0 };
-  const failures = [];
   for (const test of testModule.children.allTests()) {
-    const { state, errors } = test.result();
+    const state = test.result().state;
     tests[state in tests ? state : "pending"] += 1;
-    if (state === "failed") failures.push(ciTestFailure(test.fullName, errors[0]));
   }
-  // A file whose module or hook failed can have no failed test.
-  const [moduleError] = testModule.errors();
-  if (moduleError !== undefined) failures.push(ciTestFailure("", moduleError));
   const diagnostic = testModule.diagnostic();
   return {
     file: ciTestRepositoryPath(root, testModule.moduleId),
     result: testModule.state(),
     tests,
-    failures: failures.slice(0, MAXIMUM_FAILURES),
     durationMs: Math.round(diagnostic.duration),
     collectMs: Math.round(diagnostic.collectDuration),
   };
@@ -45,15 +37,6 @@ function resultOf(root, testModule) {
 const notice = (error) =>
   process.stdout.write(`CI test ledger not written: ${error?.message ?? error}\n`);
 
-/**
- * Whether the run failed for something that no test file's result says: an error outside a test, which
- * fails a run whose tests all passed, or an end before the last file.
- */
-const failedUnnamed = (testModules, errors, reason) =>
-  errors.length > 0 ||
-  (reason !== "passed" && !testModules.some((testModule) => testModule.state() === "failed"));
-
-const SETUP_NOT_RECORDED = "ci_test_setup_not_recorded";
 const TREES_NOT_COMPARED = "ci_test_trees_not_compared";
 const comparisonNotice = (error) =>
   process.stdout.write(
@@ -98,14 +81,6 @@ export default class CiTestLedgerReporter {
     } catch (error) {
       comparisonNotice(error);
     }
-    try {
-      startSetupRecord();
-    } catch (error) {
-      process.stdout.write(
-        `${SETUP_NOT_RECORDED}: this shard does not know what its global setup reads` +
-          ` (${error?.message ?? error}). Its passes prove nothing for another tree.\n`,
-      );
-    }
   }
 
   /** What changed since the start, or `null`, which leaves the stricter rule of unseen writers. */
@@ -129,7 +104,7 @@ export default class CiTestLedgerReporter {
     }
   }
 
-  async onTestRunEnd(testModules, unhandledErrors, reason) {
+  async onTestRunEnd(testModules) {
     try {
       const { config } = this.#vitest;
       const changes = this.#changes(config.root);
@@ -143,7 +118,6 @@ export default class CiTestLedgerReporter {
           toolchain: start.toolchain,
           shard: config.shard ?? { index: 1, count: 1 },
           changes,
-          unnamedFailure: failedUnnamed(testModules, unhandledErrors, reason),
         }),
       );
     } catch (error) {

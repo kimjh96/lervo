@@ -1,9 +1,8 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, rmSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir, userInfo } from "node:os";
-import { dirname, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { resolve } from "node:path";
 
 import { afterEach, beforeEach, expect, it } from "vitest";
 
@@ -148,67 +147,6 @@ async function recordProgram(code) {
   return records[0];
 }
 
-it("keeps the global setup's record as it was when the setup ended (ADR-1225)", async () => {
-  const code = `const { readFileSync } = require("node:fs");
-const recorder = require(${JSON.stringify(recorder)});
-recorder.setupComplete();
-recorder.setupStarted();
-readFileSync("package.json");
-recorder.setupComplete();
-readFileSync("README.md");
-require("node:child_process").execFileSync("git", ["--version"]);`;
-  const repositoryRoot = resolve(import.meta.dirname, "../../..");
-  execFileSync(process.execPath, ["-e", code], { cwd: repositoryRoot, env: environment() });
-  const [record, ...others] = await spool();
-  expect(others).toEqual([]);
-  expect(record).toMatchObject({ role: "setup", file: "<global setup>", end: "setup" });
-  expect(record.reads).toContain("package.json");
-  expect(record.inputs).not.toContain("README.md");
-  expect(record.children).toEqual([]);
-});
-
-it.each([
-  ["is off", "process.env.LERVO_CI_TEST_LEDGER = 'off';", "the recorder is off"],
-  [
-    "could not start",
-    "Object.defineProperty(process, 'emit', { value: process.emit, configurable: false });",
-    "the recorder could not start",
-  ],
-  [
-    "belongs to a worker",
-    "process.argv[1] = '/tinypool/dist/entry/process.js';",
-    "this process is a worker of test files",
-  ],
-  ["runs", "", "started"],
-])("says why the setup is not recorded when the recorder %s", (_name, before, said) => {
-  const library = pathToFileURL(resolve(import.meta.dirname, "../lib/ci-test-setup-record.mjs"));
-  const code = `${before}
-import(${JSON.stringify(library.href)}).then(({ startSetupRecord }) => {
-  try { startSetupRecord(); console.log("started"); } catch (error) { console.log(error.message); }
-});`;
-  const { NODE_OPTIONS: _preload, ...env } = environment();
-  const output = execFileSync(process.execPath, ["-e", code], { env, encoding: "utf8" });
-  expect(output.trim()).toBe(said);
-});
-
-it("leaves a worker's record to its test file when a test starts the setup's (ADR-1225)", async () => {
-  const entry = resolve(scratch, "tinypool/dist/entry/process.js");
-  await mkdir(dirname(entry), { recursive: true });
-  await writeFile(
-    entry,
-    `const recorder = require(${JSON.stringify(recorder)});
-if (recorder.setupStarted()) throw new Error("a worker started it");
-recorder.setupComplete();
-require("node:fs").readFileSync("package.json");`,
-  );
-  const repositoryRoot = resolve(import.meta.dirname, "../../..");
-  execFileSync(process.execPath, [entry], { cwd: repositoryRoot, env: environment() });
-  const [record] = await spool();
-  expect(record).toMatchObject({ role: "worker", end: "exit" });
-  expect(record.file).not.toBe("<global setup>");
-  expect(record.inputs).toContain("package.json");
-});
-
 it("records repository writes and dependency writes from every process", async () => {
   const probe = `node_modules/.lervo-ci-write-probe-${process.pid}`;
   try {
@@ -241,9 +179,6 @@ fs.existsSync(Buffer.from("scripts/quality/absent-buffer-probe"));`);
   expect(readsBuffer.inputs).toEqual(
     expect.arrayContaining(["README.md", "package.json", "vitest.config.ts"]),
   );
-  // ADR-1183, step 3: seeing that a file is there is not reading it.
-  expect(readsBuffer.reads).toEqual(expect.arrayContaining(["README.md", "package.json"]));
-  expect(readsBuffer.reads).not.toContain("vitest.config.ts");
   expect(readsBuffer.absent).toContain("scripts/quality/absent-buffer-probe");
   expect(readsBuffer.notes).not.toContain("unobserved_path");
   const unreadable = await recordProgram(`const fs = require("node:fs");

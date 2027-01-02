@@ -1,7 +1,7 @@
 /**
  * Evaluates the small GitHub Actions expression subset that workflow tests use for job and step
  * conditions: context lookups, string and number literals, `==`, `!=`, `!`, `&&`, `||`,
- * parentheses, `startsWith`, and the status and other functions supplied by the caller. Missing context values compare as empty
+ * parentheses, `startsWith`, and status functions supplied by the caller. Missing context values compare as empty
  * strings, and values of different types as numbers.
  */
 const TOKEN =
@@ -48,15 +48,6 @@ export function evaluateWorkflowValue(expression, context) {
       if (next() !== ")") throw new Error("Unbalanced parentheses");
       // GitHub compares without case.
       return text.toLowerCase().startsWith(start.toLowerCase());
-    }
-    if (peek() === "(") {
-      const values = [];
-      do {
-        next();
-        values.push(disjunction());
-      } while (peek() === ",");
-      if (next() !== ")") throw new Error("Unbalanced parentheses");
-      return context.functions[token](...values);
     }
     return token.split(".").reduce((value, key) => value?.[key], context) ?? "";
   }

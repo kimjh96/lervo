@@ -24,32 +24,11 @@ const SCHEMA_VALIDATORS = "packages/schemas/dist/generated";
 export const CI_TEST_LEDGER_START = "start.json";
 /** One JSON result per finished test file, appended as each file ends. */
 export const CI_TEST_LEDGER_RESULTS = "results.jsonl";
-/** The folder of the finished ledger, below the directory of its shard. */
-export const CI_TEST_LEDGER_FOLDER = "ledger";
 
 export const ciTestRepositoryPath = (root, path) => relative(root, path).split("\\").join("/");
 
 const gitOf = (root) => (args) =>
   execFileSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
-
-/**
- * What a shard ran: its run, and the commit, tree, and parents it checked out. A pull request's
- * merge is made in the job, so a later reader makes it again from its parents (ADR-1183, step 3).
- */
-export function readCiTestRun(root, { index, count }) {
-  const [revision, tree, ...parents] = gitOf(root)(["show", "-s", "--format=%H %T %P", "HEAD"])
-    .trim()
-    .split(" ");
-  return {
-    id: process.env.GITHUB_RUN_ID ?? "local",
-    attempt: process.env.GITHUB_RUN_ATTEMPT ?? "local",
-    revision,
-    tree,
-    parents,
-    observedAt: new Date().toISOString(),
-    shard: { index, count },
-  };
-}
 
 /** The shard's tracked paths and toolchain, computed once when the shard starts. */
 export async function readCiTestLedgerStart(root, config) {
@@ -137,14 +116,12 @@ function reduce(ledger) {
   return {
     ...ledger,
     reduced: true,
-    setup: null,
     paths: [],
     buildOutputs: [],
     unmappedBuildOutputs: [],
     files: ledger.files.map((file) => ({
       ...file,
       inputs: [],
-      read: [],
       listings: [],
       trees: [],
       absent: [],
@@ -159,8 +136,7 @@ function reduce(ledger) {
  * Writes `ledger/ledger-shard-<i>-of-<n>.json` under `directory` and returns its summary line.
  * `partial` marks a ledger salvaged from a shard that ended before its run did; it holds only the
  * files that finished, and no reader reuses a result from it. `changes` compares the shard's trees;
- * a salvaged shard has none. `unnamedFailure` marks one whose shard failed for something that no file's
- * result says, so none of its passes is sure.
+ * a salvaged shard has none.
  */
 export async function writeCiTestLedger({
   root,
@@ -171,7 +147,6 @@ export async function writeCiTestLedger({
   shard,
   changes = null,
   partial = false,
-  unnamedFailure = false,
 }) {
   const ledger = createCiTestLedger({
     results,
@@ -181,13 +156,18 @@ export async function writeCiTestLedger({
     workspaces: await readWorkspaces(root, tracked),
     toolchain,
     changes,
-    run: readCiTestRun(root, shard),
+    run: {
+      id: process.env.GITHUB_RUN_ID ?? "local",
+      attempt: process.env.GITHUB_RUN_ATTEMPT ?? "local",
+      revision: gitOf(root)(["rev-parse", "HEAD"]).trim(),
+      observedAt: new Date().toISOString(),
+      shard: { index: shard.index, count: shard.count },
+    },
   });
   if (partial) ledger.partial = true;
-  if (unnamedFailure) ledger.unnamedFailure = true;
   let text = JSON.stringify(ledger);
   if (Buffer.byteLength(text) > maximumLedgerBytes) text = JSON.stringify(reduce(ledger));
-  const output = resolve(directory, CI_TEST_LEDGER_FOLDER);
+  const output = resolve(directory, "ledger");
   await mkdir(output, { recursive: true });
   const name = `ledger-shard-${shard.index}-of-${shard.count}.json`;
   await writeFile(resolve(output, name), `${text}\n`);

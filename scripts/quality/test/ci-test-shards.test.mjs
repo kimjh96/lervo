@@ -1,17 +1,11 @@
-import { execFileSync } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
-import { afterEach, expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
 
-import { choiceRecord } from "../lib/ci-proof-choice-report.mjs";
 import { readCiTestDurationProfile } from "../lib/ci-test-duration-profile.mjs";
-import { CI_TEST_CHOICE } from "../lib/ci-test-proven-files.mjs";
 import CiTestSequencer from "../lib/ci-test-sequencer.mjs";
 import { assignCiTestShards } from "../lib/ci-test-shards.mjs";
-
-afterEach(() => vi.unstubAllEnvs());
 
 const legacy = (durations) => readCiTestDurationProfile({ schemaVersion: 1, durations });
 
@@ -112,56 +106,4 @@ it("lets Vitest's own file list reach exactly one shard, slowest known files fir
   const [first] = await sequencer.sort(files);
   const slowest = known.reduce((best, path) => (table[path] > table[best] ? path : best));
   expect(first.moduleId).toBe(resolve(root, slowest));
-});
-
-it("leaves out of every shard what the choice says and runs a file it never saw (ADR-1211)", async () => {
-  const root = resolve(import.meta.dirname, "../../..");
-  const tree = execFileSync("git", ["rev-parse", "HEAD^{tree}"], { cwd: root, encoding: "utf8" });
-  const [proven, open, unseen, left] = [
-    "new/test/a",
-    "new/test/b",
-    "new/test/c",
-    "other/test/d",
-  ].map((name) => `packages/${name}.test.ts`);
-  const files = [proven, open, unseen, left].map((path) => ({
-    project: { name: "" },
-    moduleId: resolve(root, path),
-  }));
-  const directory = await mkdtemp(resolve(tmpdir(), "lervo-ci-choice-"));
-  const choice = resolve(directory, "choice.json");
-  const choose = (testedTree) =>
-    writeFile(
-      choice,
-      JSON.stringify(
-        choiceRecord({
-          tested: { run: 7, tree: testedTree },
-          sets: [],
-          files: [proven, open, left],
-          choice: {
-            proven: new Map([[proven, { run: 3 }]]),
-            unproven: new Map(
-              [open, left].map((file) => [file, { reason: "no_record", detail: file }]),
-            ),
-          },
-          units: ["packages/new"],
-          landingFollows: true,
-          profile: { weights: {}, defaultWeight: 1_500 },
-        }),
-      ),
-    );
-  const shard = (index) =>
-    new CiTestSequencer({ config: { root, shard: { index, count: 2 } } }).shard(files);
-  const run = async () => (await Promise.all([shard(1), shard(2)])).flat();
-  try {
-    vi.stubEnv(CI_TEST_CHOICE, choice);
-    await expect(run()).rejects.toThrow("ENOENT");
-    await choose(tree.trim());
-    expect((await run()).toSorted()).toEqual(files.slice(1, 3).toSorted());
-    await choose("another");
-    await expect(run()).rejects.toThrow("ci_proof_choice_tree");
-    vi.stubEnv(CI_TEST_CHOICE, "");
-    expect(await run()).toHaveLength(4);
-  } finally {
-    await rm(directory, { recursive: true, force: true });
-  }
 });

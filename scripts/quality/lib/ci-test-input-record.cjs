@@ -30,7 +30,6 @@ const ciTestInvocation = (args) =>
 
 class CiTestInputRecord {
   #inputs = new SafeSet();
-  #reads = new SafeSet();
   #absent = new SafeSet();
   #listings = new SafeMap();
   #trees = new SafeSet();
@@ -134,7 +133,6 @@ class CiTestInputRecord {
       this.#absent.delete(key);
       if (entry.accesses.has("tree")) this.#add(this.#trees, key);
       if (entry.accesses.has("read") || entry.accesses.has("probe")) this.#add(this.#inputs, key);
-      if (entry.accesses.has("read")) this.#add(this.#reads, key);
       for (const [access, kind] of [
         ["list", "plain"],
         ["listRecursive", "recursive"],
@@ -217,8 +215,6 @@ class CiTestInputRecord {
       ...this.identity,
       file: this.file,
       inputs: sorted(this.#inputs),
-      // The inputs whose bytes the process read; of the others it only saw that they are there.
-      reads: sorted(this.#reads),
       modules: sorted(this.#modules),
       absent: sorted(this.#absent),
       listings: fromEntries([...this.#listings].sort(([left], [right]) => (left < right ? -1 : 1))),

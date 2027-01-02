@@ -14,7 +14,6 @@ import { headWaitsLine, leftQueueDescription, mergeRefusedLine } from "./landing
 import { landingBody, landingMain, landingMembers, landingTitle } from "./landing-pull-request.mjs";
 import { isRelease, mergeRelease, RELEASE_WAITS } from "./landing-release.mjs";
 import { requeue, stillAsked } from "./landing-requeue.mjs";
-import { stoppedProofStep } from "./landing-stopped-proofs.mjs";
 import { CHECK_ENDING, RUN_ENDED } from "./landing-verdict.mjs";
 
 /** How long GitHub may refuse the merge of one landing before it closes, so that the others go on. */
@@ -83,7 +82,7 @@ async function mergePassed({ github, landing, members, openedAt, now, log }) {
 }
 
 /** Moves the open `landing` with a pull request on; returns the step taken, and the `commit` of `main` that it made. */
-async function advance({ github, landing, requests, readMainRed, readProofStop, now, log }) {
+async function advance({ github, landing, requests, readMainRed, now, log }) {
   const { body, created_at: openedAt } = await github.pullRequest(landing.number);
   const members = landingMembers(body);
   const waiting = new Set(requests.map(({ head }) => head));
@@ -106,9 +105,6 @@ async function advance({ github, landing, requests, readMainRed, readProofStop, 
     // A push to `main` takes over only the pass of a run that ended, and jobs follow the required one.
     const passed = await github.newestCheck(landing.head);
     if (passed && passed.status !== RUN_ENDED) return { step: CHECK_ENDING };
-    const stop = readProofStop(main);
-    const before = await stoppedProofStep({ github, landing, run: passed, stop, now: now() });
-    if (before !== null) return { step: before };
     const joined = new Set(members.map(({ head }) => head));
     const requested = requests.filter(({ head }) => joined.has(head));
     return mergePassed({ github, landing, members: requested, openedAt, now, log });
@@ -271,7 +267,6 @@ export async function landingStep({
   github,
   queue,
   readMainRed,
-  readProofStop,
   template,
   log = () => {},
   now = Date.now,
@@ -286,8 +281,7 @@ export async function landingStep({
   for (const duplicate of later) await github.close(duplicate);
   if (landing) {
     const move = landing.number === undefined ? advanceLone : advance;
-    const reads = { readMainRed, readProofStop };
-    const taken = await move({ github, landing, requests, ...reads, template, now, log });
+    const taken = await move({ github, landing, requests, readMainRed, template, now, log });
     return { ...taken, landing: landingNumber(landing) };
   }
   if (requests.length === 0) return { step: asked.length === 0 ? "empty" : "awaits_pass" };

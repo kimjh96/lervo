@@ -2,7 +2,6 @@ import { execFileSync } from "node:child_process";
 
 import { ADE_TESTED_UNITS, adeVerificationRequired } from "./ci-ade-scope.mjs";
 import { classifyCiChanges, LANDED_COVERAGE } from "./ci-change-classification.mjs";
-import { withoutProven } from "./ci-proof-admission.mjs";
 import { planReleaseMetadataVerification } from "./ci-release-metadata.mjs";
 import { rerunScope } from "./ci-rerun-scope.mjs";
 import { readFileUsers } from "./ci-script-users.mjs";
@@ -29,8 +28,6 @@ const revisionPattern = /^[a-f0-9]{40}$/u;
  * the push verifies everything since that pass, and the full scope without one (ADR-1044).
  * `landedPush` is `readLandedPush`'s answer for such a push, or null: a landed one runs no check again
  * (ADR-1187).
- * `proofs` is the value of `LERVO_CI_TEST_PROOFS`: with `on` the run tests what no older pass proves
- * (ADR-1211).
  */
 export function createCiVerificationPlan({
   repositoryRoot,
@@ -39,7 +36,6 @@ export function createCiVerificationPlan({
   passedBase = null,
   mainPassedPush = null,
   landedPush = null,
-  proofs = "",
 }) {
   const git = (args) =>
     execFileSync("git", args, {
@@ -92,11 +88,9 @@ export function createCiVerificationPlan({
     head: event.pull_request?.head?.sha,
   });
   const mainPaths = paths === null ? null : since.mainPaths;
-  const landingFollows =
-    eventName === "pull_request" && verifiedAgain(event.pull_request?.head?.ref);
   // ADR-0725: a pull request runs the tests of what it affects, pending release intent included.
   // The whole suite runs on `main` every six hours (ADR-1187) and on a release candidate itself.
-  const { ade, selection: reached } =
+  const { ade, selection } =
     classification.coverage === "full"
       ? planScope({
           repositoryRoot,
@@ -105,7 +99,9 @@ export function createCiVerificationPlan({
           paths,
           revision,
           mainPaths,
-          reach: landingFollows ? TEST_REACH.change : TEST_REACH.dependents,
+          reach: verifiedAgain(event.pull_request?.head?.ref)
+            ? TEST_REACH.change
+            : TEST_REACH.dependents,
         })
       : {
           ade: !landed && adeVerificationRequired({ eventName, paths }),
@@ -115,16 +111,6 @@ export function createCiVerificationPlan({
             testSelectionReason: classification.reason,
           },
         };
-  const selection =
-    classification.coverage === "full"
-      ? withoutProven(reached, {
-          proofs,
-          eventName,
-          headRef: event.pull_request?.head?.ref,
-          landedPush,
-          paths,
-        })
-      : reached;
   return {
     schemaVersion: 1,
     verificationContract: CI_VERIFICATION_CONTRACT,
@@ -152,13 +138,10 @@ export function createCiVerificationPlan({
     // ADR-1162: the run whose pass reaches `main` installs the packed CLI, pending intent or not.
     distribution: String(
       classification.coverage === "full" &&
-        !landingFollows &&
+        !verifiedAgain(event.pull_request?.head?.ref) &&
         selection.testSelectionReason !== PROBE_REASON,
     ),
     // ADR-1159: a run that a landing repeats tests its change, and any other run every dependent.
-    // ADR-1211: an `unproven` run tests what no older pass proves. ADR-1226: when a landing follows,
-    // it leaves that landing what lies outside these units.
-    landingFollows: String(landingFollows),
     testSelection: selection.testSelection,
     testUnits: JSON.stringify(selection.testUnits),
     testSelectionReason: selection.testSelectionReason,

@@ -1,24 +1,15 @@
 // What the processes of one test file left in the recorder's spool, joined into one account of the
 // file (ADR-0565). `ci-test-ledger.mjs` judges that account and writes it down.
 
-import setupIdentity from "./ci-test-setup-identity.cjs";
-
 /** How many examples a ledger keeps of what it otherwise only counts. */
 export const MAXIMUM_SAMPLES = 32;
 
-const { CI_TEST_SETUP_END, CI_TEST_SETUP_ROLE } = setupIdentity;
-
 /**
  * A process record is complete once it spooled at `exit`. A Vitest worker's record is complete
- * once it spooled after its file's last hook, because the pool kills workers after that. The record
- * of the global setup is complete once the last setup file ended it.
+ * once it spooled after its file's last hook, because the pool kills workers after that.
  */
 const isComplete = (record) =>
-  record.end === "exit" || (record.role === "worker" && record.end === "file") || isSetup(record);
-
-/** The whole record of Vitest's global setup, which ended before the first worker started. */
-export const isSetup = (record) =>
-  record.role === CI_TEST_SETUP_ROLE && record.end === CI_TEST_SETUP_END;
+  record.end === "exit" || (record.role === "worker" && record.end === "file");
 
 /** The name of a thread whose record never got its end marker, among what nobody saw. */
 const UNFINISHED_THREAD = "thread (incomplete record)";
@@ -85,7 +76,6 @@ function everyRunIsWhole(index, parent, child, file, matched) {
 function createAccumulator() {
   return {
     inputs: new Set(),
-    read: new Set(),
     absent: new Set(),
     trees: new Set(),
     listings: new Map(),
@@ -112,7 +102,7 @@ function createAccumulator() {
     records: 0,
     completeRecords: 0,
     endedAt: -Infinity,
-    completeRoot: false,
+    completeWorker: false,
     truncated: false,
   };
 }
@@ -125,9 +115,8 @@ function absorb(accumulator, record) {
   accumulator.endedAt = Math.max(accumulator.endedAt, record.spooledAt ?? Infinity);
   if (isComplete(record)) accumulator.completeRecords += 1;
   if (isUnfinishedThread(record)) addUnobserved(accumulator, UNFINISHED_THREAD, 1);
-  if (record.role !== "process" && isComplete(record)) accumulator.completeRoot = true;
+  if (record.role === "worker" && isComplete(record)) accumulator.completeWorker = true;
   if (record.truncated) accumulator.truncated = true;
-  for (const path of record.reads ?? []) accumulator.read.add(path);
   for (const path of [...(record.inputs ?? []), ...(record.modules ?? [])])
     accumulator.inputs.add(path);
   for (const path of record.absent ?? []) accumulator.absent.add(path);

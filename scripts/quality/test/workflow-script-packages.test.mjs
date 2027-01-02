@@ -68,6 +68,6 @@ it("runs no script that needs a package in a job that has not installed any", as
         for (const needed of await packagesOf(script)) found.push(`${file} ${job}: ${needed}`);
       }
   }
-  assert.ok(scripts.has("scripts/quality/ci-proof-set.mjs"));
+  assert.ok(scripts.has("scripts/quality/landing-step.mjs"));
   assert.deepEqual(found, []);
 });

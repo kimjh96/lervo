@@ -79,14 +79,9 @@ jobs:
       reuseDistribution: ${{ steps.reuse.outputs.reuseDistribution }}
       reuseAde: ${{ steps.reuse.outputs.reuseAde }}
       reuseLookup: ${{ steps.reuse.outputs.reuseLookup }}
-      # ADR-0725: `affected` runs only `testUnits`; `full` runs every test file. ADR-1211: `unproven`
-      # runs every file that the job proof-choice does not call proven. ADR-1226: when a landing tests the
-      # change again, only those in `testUnits`.
+      # ADR-0725: `affected` runs only `testUnits`; `full` runs every test file.
       testSelection: ${{ steps.plan.outputs.testSelection }}
       testUnits: ${{ steps.plan.outputs.testUnits }}
-      landingFollows: ${{ steps.plan.outputs.landingFollows }}
-      # ADR-1183, step 3: whether this run also records the functions of its tests.
-      recordFunctions: ${{ steps.plan.outputs.recordFunctions }}
       # ADR-1187: the landing whose pass a push to main takes, or why the push verifies itself.
       landedRun: ${{ steps.plan.outputs.landedRun }}
       mainRunReason: ${{ steps.plan.outputs.mainRunReason }}
@@ -145,9 +140,6 @@ jobs:
           # A rerun reads the base an earlier attempt passed on from that attempt's jobs (ADR-1035),
           # and a push to main the newest earlier main commit that passed (ADR-1044).
           GH_TOKEN: ${{ github.token }}
-          # ADR-1211: with `on`, pull requests, landings and unforced pushes to main test what no older
-          # pass proves. Unset or `observe` only reports the choice, and `off` makes none.
-          LERVO_CI_TEST_PROOFS: ${{ vars.LERVO_CI_TEST_PROOFS }}
         run: node scripts/quality/ci-plan.mjs
       - name: Plan reuse of identical verified content
         id: reuse
@@ -742,36 +734,28 @@ jobs:
           overwrite: true
 
   test:
-    # A run without the proven files has names of its own, so no reader takes its shards for those of a
-    # whole run (ADR-1211). Their count follows from what is left to run.
-    name: Tests${{ needs.proof-choice.outputs.leaves_out == 'true' && ' without a proof' || '' }} (shard ${{ matrix.shard }}/${{ strategy.job-total }})
+    name: Tests (shard ${{ matrix.shard }}/6)
     # Shards start once the build is shared, without waiting for lint, which takes longer than the
     # build (ADR-0725); a lint failure still fails the run.
-    # The choice by proofs is made beside the build. When it cannot be made, every test runs.
-    needs: [plan, release-artifacts, proof-choice]
+    needs: [plan, release-artifacts]
     if: ${{ !cancelled() && needs.plan.outputs.coverage == 'full' && needs.release-artifacts.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(needs.proof-choice.outputs.shards || '[1, 2, 3, 4, 5, 6]') }}
+        shard: [1, 2, 3, 4, 5, 6]
     env:
       REUSED_RUN: ${{ needs.plan.outputs.reuseTests }}
       # Observe-only test input ledger (ADR-0565). Set the repository variable to `off` to stop
       # recording without a commit; it never changes which tests run or the verdict.
       LERVO_CI_TEST_LEDGER: ${{ vars.LERVO_CI_TEST_LEDGER || 'on' }}
-      # Function record of the whole runs on main (ADR-1183, step 3), and of every run that the choice by
-      # proofs decides for (ADR-1211). It changes no verdict. Set the repository
-      # variable to `off` to stop it and the sweeps of test-proof-shadow.yml without a commit. A rerun
-      # records nothing: the main guard reverts by its verdict, which must not rest on the recorder.
-      LERVO_CI_TEST_FUNCTIONS: ${{ needs.plan.outputs.recordFunctions == 'true' && github.run_attempt == 1 && vars.LERVO_CI_TEST_FUNCTIONS != 'off' && 'on' || 'off' }}
       # The units a pull request affects (ADR-0725); empty runs the full suite.
       LERVO_CI_TEST_UNITS: ${{ needs.plan.outputs.testSelection == 'affected' && needs.plan.outputs.testUnits || '' }}
     steps:
       - name: Reuse verified tests for identical content
         if: env.REUSED_RUN != ''
-        run: echo "Run ${REUSED_RUN} passed this shard for identical content; see its Tests (shard ${{ matrix.shard }}/${{ strategy.job-total }}) job."
+        run: echo "Run ${REUSED_RUN} passed this shard for identical content; see its Tests (shard ${{ matrix.shard }}/6) job."
       - name: Check out repository
         if: env.REUSED_RUN == ''
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -814,34 +798,21 @@ jobs:
       - name: Restore and validate exact build outputs
         if: env.REUSED_RUN == ''
         run: node scripts/quality/ci-build.mjs restore "${RUNNER_TEMP}/lervo-ci-build"
-      - name: Download which tests are proven
-        # Without it the shard fails: it must not guess what another one leaves out (ADR-1211).
-        if: env.REUSED_RUN == '' && needs.proof-choice.outputs.shards != ''
-        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
-        with:
-          name: lervo-ci-proof-choice
-          path: ${{ runner.temp }}/lervo-ci-proof-choice
       - name: Run tests
-        id: tests
         if: env.REUSED_RUN == ''
         env:
-          # The files this choice calls proven are in no shard; empty runs every file.
-          LERVO_CI_TEST_CHOICE: ${{ needs.proof-choice.outputs.shards != '' && format('{0}/lervo-ci-proof-choice/choice.json', runner.temp) || '' }}
           LERVO_CI_TEST_LEDGER_DIRECTORY: ${{ runner.temp }}/lervo-ci-test-ledger
           # ADR-0779: one profile for every shard of the run; empty places by the committed one.
           LERVO_CI_TEST_PROFILE: ${{ needs.plan.outputs.testProfile }}
         # Not `pnpm test`: a package script hands every test the path of the pnpm that started it,
         # which is new for each job, so no two runs would share a toolchain digest (ADR-1030).
-        run: pnpm exec vitest run --maxWorkers=2 --config=scripts/quality/ci-vitest.config.mjs --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+        run: pnpm exec vitest run --maxWorkers=2 --config=scripts/quality/ci-vitest.config.mjs --shard=${{ matrix.shard }}/6
       - name: Salvage the test input ledger of a cancelled shard
         # A cancelled shard never reaches the end of its run, where the full ledger is written; this
-        # writes a partial ledger from the results it recorded so far. It also marks the ledger of a
-        # failed shard that names no failed file (ADR-1211). It never fails the shard.
+        # writes a partial ledger from the results it recorded so far. It never fails the shard.
         if: env.REUSED_RUN == '' && always() && env.LERVO_CI_TEST_LEDGER != 'off'
         continue-on-error: true
         timeout-minutes: 5
-        env:
-          LERVO_CI_TEST_OUTCOME: ${{ steps.tests.outcome }}
         run: node scripts/quality/ci-test-ledger-salvage.mjs "${RUNNER_TEMP}/lervo-ci-test-ledger"
       - name: Publish the test input ledger
         # Failed and cancelled shards have ledgers too; a missing or failed upload never fails the shard.
@@ -851,17 +822,6 @@ jobs:
         with:
           name: lervo-ci-test-ledger-${{ matrix.shard }}
           path: ${{ runner.temp }}/lervo-ci-test-ledger/ledger
-          if-no-files-found: ignore
-          retention-days: 7
-          overwrite: true
-      - name: Publish the function record
-        # A missing or failed upload never fails the shard; the shadow then lacks this run.
-        if: env.REUSED_RUN == '' && always() && env.LERVO_CI_TEST_FUNCTIONS == 'on'
-        continue-on-error: true
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: lervo-ci-test-functions-${{ matrix.shard }}
-          path: ${{ runner.temp }}/lervo-ci-test-ledger/functions
           if-no-files-found: ignore
           retention-days: 7
           overwrite: true
@@ -1058,182 +1018,6 @@ jobs:
           pnpm smoke:packed-cli
           pnpm smoke:registry-publish
           pnpm lervo knowledge lint --json
-
-  proof-set:
-    name: Keep the proofs of this run
-    # What later runs compare their trees with (ADR-1211): the recorded passes of this run, the older
-    # ones that hold for its tree, and what failed. No job waits for it. A landing starts once the
-    # whole run has ended, so it finds the sets of the heads it joins. A run that reused its tests has
-    # no record, and its set would end every older proof.
-    needs: [plan, test, proof-choice]
-    if: ${{ !cancelled() && needs.plan.outputs.recordFunctions == 'true' && needs.plan.outputs.reuseTests == '' && github.run_attempt == 1 && (needs.test.result == 'success' || needs.test.result == 'failure') && vars.LERVO_CI_TEST_FUNCTIONS != 'off' && vars.LERVO_CI_TEST_LEDGER != 'off' }}
-    continue-on-error: true
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
-      - name: Check out the merge the plan verifies
-        if: github.event_name == 'pull_request' && needs.plan.outputs.revision != github.sha
-        env:
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          TESTED_BASE: ${{ needs.plan.outputs.testedBase }}
-          REVISION: ${{ needs.plan.outputs.revision }}
-        run: node scripts/quality/ci-current-merge.mjs align
-      - name: Set up Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          # Unauthenticated manifest read, not the Actions token (ADR-0718).
-          token: ""
-          node-version: 22.13.0
-          package-manager-cache: false
-      - name: Download this run's test input ledgers
-        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
-        with:
-          pattern: lervo-ci-test-ledger-*
-          path: ${{ runner.temp }}/lervo-ci-proof-records
-      - name: Download this run's function records
-        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
-        with:
-          pattern: lervo-ci-test-functions-*
-          path: ${{ runner.temp }}/lervo-ci-proof-records
-      - name: Download the older proofs that hold
-        if: needs.proof-choice.outputs.made == 'true'
-        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
-        with:
-          name: lervo-ci-proof-choice
-          path: ${{ runner.temp }}/lervo-ci-proof-choice
-      - name: Make the proof set
-        env:
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: node scripts/quality/ci-proof-set.mjs "${RUNNER_TEMP}/lervo-ci-proof-records" "${RUNNER_TEMP}/lervo-ci-proof-choice" "${RUNNER_TEMP}/lervo-ci-proofs"
-      - name: Publish the proof set
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: lervo-ci-proofs
-          path: ${{ runner.temp }}/lervo-ci-proofs
-          if-no-files-found: error
-          retention-days: 7
-          overwrite: true
-
-  proof-choice:
-    name: Choose tests by their proofs
-    # Says which test files no earlier pass proves for this tree (ADR-1211). Only in an `unproven` run
-    # does it decide: it then names the shards, and they leave out the proven files. In every other run
-    # it is a report and changes nothing. A failure here means that every test runs. Set the repository
-    # variable to `off` to stop it without a commit.
-    needs: plan
-    if: needs.plan.outputs.coverage == 'full' && needs.plan.outputs.reuseTests == '' && vars.LERVO_CI_TEST_PROOFS != 'off'
-    continue-on-error: true
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      made: ${{ steps.publish.outcome == 'success' }}
-      # The shards of an `unproven` run; empty runs every test in six.
-      shards: ${{ steps.publish.outcome == 'success' && steps.choose.outputs.shards || '' }}
-      # Whether those shards leave any file out. Without one the run is a whole run, and is called so.
-      leaves_out: ${{ steps.publish.outcome == 'success' && steps.choose.outputs.leaves_out || '' }}
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Check out the merge the plan verifies
-        if: github.event_name == 'pull_request' && needs.plan.outputs.revision != github.sha
-        env:
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          TESTED_BASE: ${{ needs.plan.outputs.testedBase }}
-          REVISION: ${{ needs.plan.outputs.revision }}
-        run: node scripts/quality/ci-current-merge.mjs align
-      - name: Set up Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          # Unauthenticated manifest read, not the Actions token (ADR-0718).
-          token: ""
-          node-version: 22.13.0
-          package-manager-cache: false
-      - name: Set up pnpm
-        uses: pnpm/action-setup@d15e628ca66d93ee5f352c71671a7bc6a97af5c9 # v6.0.8
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-      - name: Choose by the newest proof sets
-        # A failed step leaves the job green: readers of a cancelled run count its failed jobs.
-        id: choose
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BRANCH: ${{ github.head_ref || github.ref_name }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          LERVO_CI_TEST_CHOICE_DECIDES: ${{ needs.plan.outputs.testSelection == 'unproven' }}
-          # What the units select; a whole selection has none. When a landing tests the change again, the
-          # unproven files outside them are left to it (ADR-1226).
-          TEST_UNITS: ${{ needs.plan.outputs.testUnits != '[]' && needs.plan.outputs.testUnits || '' }}
-          LANDING_FOLLOWS: ${{ needs.plan.outputs.landingFollows }}
-          # How long each file takes, for the report and the number of shards.
-          LERVO_CI_TEST_PROFILE: ${{ needs.plan.outputs.testProfile }}
-        run: node scripts/quality/ci-proof-choose.mjs "${RUNNER_TEMP}/lervo-ci-proof-choice"
-      - name: Publish the choice
-        id: publish
-        if: steps.choose.outcome == 'success'
-        continue-on-error: true
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: lervo-ci-proof-choice
-          path: ${{ runner.temp }}/lervo-ci-proof-choice
-          if-no-files-found: error
-          retention-days: 14
-          overwrite: true
-
-  proof-misses:
-    name: Compare failed tests with their proofs
-    # A test that failed although a proof said it still passes is a miss (ADR-1211).
-    needs: [plan, test, proof-choice]
-    if: ${{ !cancelled() && needs.test.result == 'failure' && needs.proof-choice.outputs.made == 'true' && vars.LERVO_CI_TEST_LEDGER != 'off' }}
-    continue-on-error: true
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
-      - name: Check out the merge the plan verifies
-        if: github.event_name == 'pull_request' && needs.plan.outputs.revision != github.sha
-        env:
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          TESTED_BASE: ${{ needs.plan.outputs.testedBase }}
-          REVISION: ${{ needs.plan.outputs.revision }}
-        run: node scripts/quality/ci-current-merge.mjs align
-      - name: Set up Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          # Unauthenticated manifest read, not the Actions token (ADR-0718).
-          token: ""
-          node-version: 22.13.0
-          package-manager-cache: false
-      - name: Download the choice
-        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
-        with:
-          name: lervo-ci-proof-choice
-          path: ${{ runner.temp }}/lervo-ci-proof-choice
-      - name: Download this run's test input ledgers
-        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
-        with:
-          pattern: lervo-ci-test-ledger-*
-          path: ${{ runner.temp }}/lervo-ci-proof-ledgers
-      - name: Name the failed tests that were called proven
-        run: node scripts/quality/ci-proof-misses.mjs "${RUNNER_TEMP}/lervo-ci-proof-choice" "${RUNNER_TEMP}/lervo-ci-proof-ledgers" "${RUNNER_TEMP}/lervo-ci-proof-misses"
-      - name: Publish the misses
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: lervo-ci-proof-misses
-          path: ${{ runner.temp }}/lervo-ci-proof-misses
-          if-no-files-found: error
-          retention-days: 30
-          overwrite: true
 
   verification:
     name: CI verification (lervo-ci-v1)

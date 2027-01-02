@@ -21,7 +21,6 @@ describe("asking for a head to land", () => {
       review,
       template,
       readMainRed: () => ({ status: "none" }),
-      readProofStop: () => null,
       log: (line) => logs.push(line),
       sleep: async () => double.finishRuns(),
       ...overrides,

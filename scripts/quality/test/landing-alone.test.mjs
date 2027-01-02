@@ -37,7 +37,6 @@ function scene(count, options) {
           github,
           queue,
           readMainRed,
-          readProofStop: () => null,
           template,
           now: () => clock,
         })
@@ -187,7 +186,6 @@ describe("a head that failed alone (ADR-1047)", () => {
       review,
       template,
       readMainRed: () => ({ status: "none" }),
-      readProofStop: () => null,
       log: (line) => logs.push(line),
       sleep,
       now: queue.now,
@@ -241,7 +239,6 @@ describe("a head that failed alone (ADR-1047)", () => {
       review: other,
       template,
       readMainRed: () => ({ status: "none" }),
-      readProofStop: () => null,
       log: () => {},
       sleep: async () => {
         seen.push(queue.request(1));

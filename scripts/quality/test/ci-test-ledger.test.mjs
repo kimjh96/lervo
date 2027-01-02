@@ -83,7 +83,6 @@ it("stores each path once and lists every file's closure by index", () => {
     [
       worker("a.test.ts", {
         inputs: ["shared.ts", "a.ts"],
-        reads: ["shared.ts"],
         listings: { docs: { plain: "sha256:1", recursive: "sha256:2" } },
       }),
       worker("b.test.ts", { pid: 101, inputs: ["shared.ts", "b.ts"], modules: ["a.ts"] }),
@@ -95,9 +94,6 @@ it("stores each path once and lists every file's closure by index", () => {
   const [a, b] = ledger.files;
   expect(a.inputs.map((index) => ledger.paths[index])).toEqual(["a.ts", "shared.ts"]);
   expect(b.inputs.map((index) => ledger.paths[index])).toEqual(["a.ts", "b.ts", "shared.ts"]);
-  // Only what a process read itself; of the rest it ran what Vitest handed it (ADR-1183).
-  expect(a.read.map((index) => ledger.paths[index])).toEqual(["shared.ts"]);
-  expect(b.read).toEqual([]);
   // Plain and recursive listings stay apart, each with its kind.
   expect(a.listings).toEqual([
     [ledger.paths.indexOf("docs"), "plain", "sha256:1"],
@@ -534,43 +530,6 @@ it("maps built outputs to sources as notes and reports unmapped ones as untracke
   const [file] = ledger.files;
   expect(file.uncacheableReasons).toEqual(["untracked_input"]);
   expect(file.untracked.map(name)).toEqual(["packages/generated/dist/validators.js"]);
-});
-
-it("keeps what the global setup used apart from every test file (ADR-1225)", () => {
-  const setup = worker("<global setup>", {
-    role: "setup",
-    end: "setup",
-    inputs: ["a/src/schema.ts"],
-    reads: ["a/src/schema.ts"],
-    writes: ["a/src/read-later.json"],
-    dependencies: ["pnpm:ajv@8.0.0"],
-    children: [{ command: "tool", args: ["tool"], cwd: ".", pid: 9, inherited: false, count: 1 }],
-  });
-  const test = worker("a.test.ts", { inputs: ["a/src/read-later.json"] });
-  const tracked = ["a.test.ts", "a/src/schema.ts", "a/src/read-later.json"];
-  const ledgerWith = (...records) =>
-    createCiTestLedger({
-      results: [result("a.test.ts")],
-      records,
-      tracked: new Set(tracked),
-      generated: new Map(),
-      workspaces: new Map(),
-      toolchain,
-      run: { id: "1", shard: { index: 1, count: 1 } },
-    });
-  const ledger = ledgerWith(setup, test);
-  const names = (ids) => ids.map((id) => ledger.paths[id]);
-  expect(names(ledger.setup.read)).toEqual(["a/src/schema.ts"]);
-  expect(names(ledger.setup.dependencies)).toEqual(["pnpm:ajv@8.0.0"]);
-  expect(ledger.setup.unobserved).toEqual({ "tool (no recorder)": 1 });
-  expect(ledger.setup.uncacheableReasons).toContain("unobserved_child");
-  // It wrote before the test started, so the test's closure stays whole.
-  expect(names(ledger.files[0].inputs)).toEqual(["a/src/read-later.json"]);
-  expect(ledger.files[0].uncacheableReasons).toEqual([]);
-  expect(ledger.summary.unboundRecords).toBe(0);
-  expect(ledgerWith(test).setup).toBeNull();
-  // A setup that never ended says too little.
-  expect(ledgerWith({ ...setup, end: null }, test).setup).toBeNull();
 });
 
 it("keeps a full shard's ledger within a few megabytes", () => {

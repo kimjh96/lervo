@@ -34,7 +34,6 @@ export async function runLandingStep({
   workflowText,
   template,
   readMainRed,
-  readProofStop,
   log,
   sleep = defaultSleep,
 }) {
@@ -54,7 +53,6 @@ export async function runLandingStep({
     github,
     afterMerge: followUps,
     readMainRed,
-    readProofStop,
     template,
     log,
     sleep,

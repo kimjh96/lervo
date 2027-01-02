@@ -47,19 +47,15 @@ async function refusalCauses(response) {
 /** The Actions token's hour ran down to the release reserve (ADR-0718). */
 export class BudgetSpentError extends Error {}
 
-/** How long one call may take. */
-const CALL_TIMEOUT_MS = 30_000;
-
 /**
  * GitHub REST calls with the job's token: `api(path)` reads and `api(path, { method, body })`
- * writes. Each call fails after `timeoutMs`. With `limit`, the calls stop at that many and throw
+ * writes. Each call fails after 30 seconds. With `limit`, the calls stop at that many and throw
  * `BudgetSpentError` instead of spending the release reserve.
  */
 export function githubApi({
   token = process.env.GH_TOKEN,
   baseUrl = process.env.GITHUB_API_URL ?? "https://api.github.com",
   limit = Infinity,
-  timeoutMs = CALL_TIMEOUT_MS,
 } = {}) {
   let spent = 0;
   return async (path, { method = "GET", body } = {}) => {
@@ -76,7 +72,7 @@ export function githubApi({
           ...(body === undefined ? {} : { "content-type": "application/json" }),
         },
         body: body === undefined ? undefined : JSON.stringify(body),
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: AbortSignal.timeout(30_000),
       });
     } catch (error) {
       throw new GitHubCallError(`github_call_failed: ${method} ${path}: ${error.message}`, 0);

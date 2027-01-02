@@ -29,7 +29,6 @@ async function flaked(count) {
         github,
         queue,
         readMainRed,
-        readProofStop: () => null,
         template: "## Summary\n",
       })
     ).step;

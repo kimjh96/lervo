@@ -20,18 +20,6 @@ async function failure(status, message) {
 }
 
 describe("a GitHub call that failed", () => {
-  it("ends after the time its caller gives it when nothing answers", async () => {
-    server = createServer(() => {});
-    await new Promise((done) => server.listen(0, "127.0.0.1", done));
-    const baseUrl = `http://127.0.0.1:${server.address().port}`;
-    const error = await githubApi({ token: "t", baseUrl, timeoutMs: 50 })("runs").catch(
-      (failed) => failed,
-    );
-    assert.ok(error instanceof GitHubCallError);
-    assert.equal(error.status, 0);
-    server.closeAllConnections();
-  });
-
   it.each([
     [403, "You have exceeded a secondary rate limit.", true],
     [403, "API rate limit exceeded for user ID 1.", true],

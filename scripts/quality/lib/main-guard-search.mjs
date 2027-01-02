@@ -9,8 +9,7 @@
  * exactly one guard take each step. This module decides; `main-guard-search-run.mjs` acts.
  */
 
-import { CONSEQUENT_JOBS } from "./ci-consequent-jobs.mjs";
-import { CI_TEST_JOB as TEST_JOB } from "./ci-test-shard-jobs.mjs";
+import { CI_TEST_SHARD_JOB as TEST_JOB } from "./ci-test-shard-jobs.mjs";
 
 const COMMIT = /^[0-9a-f]{40}$/u;
 export const PROBE_BRANCH_PREFIX = "lervo/main-guard/probe-";
@@ -18,6 +17,7 @@ export const PROBE_BRANCH_PREFIX = "lervo/main-guard/probe-";
 export const PROBE_LIMIT_MS = 90 * 60 * 1000;
 /** At most this many superseded commits are searched; a longer stretch is not attributed. */
 export const MAXIMUM_PENDING = 32;
+const CONSEQUENT_JOBS = new Set(["CI verification (lervo-ci-v1)", "Test reuse shadow"]);
 
 export function probeBranch(commit) {
   return `${PROBE_BRANCH_PREFIX}${commit.slice(0, 12)}`;

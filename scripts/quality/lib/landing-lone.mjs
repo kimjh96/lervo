@@ -8,7 +8,6 @@ import { ownMergeRefusedLine } from "./landing-notices.mjs";
 import { landingBody, landingTitle } from "./landing-pull-request.mjs";
 import { mainMayBeRed } from "./landing-queue.mjs";
 import { stillAsked } from "./landing-requeue.mjs";
-import { stoppedProofStep } from "./landing-stopped-proofs.mjs";
 import { CHECK_ENDING, CHECK_STATE, RUN_ENDED } from "./landing-verdict.mjs";
 
 /** The step while GitHub does not admit the merge yet of a head that its landing verified. */
@@ -51,16 +50,7 @@ async function mergeItself({ github, landing, member, run, template, now, log })
 }
 
 /** Moves the open `landing` of one head on; returns the step taken, and the `commit` a merge made. */
-export async function advanceLone({
-  github,
-  landing,
-  requests,
-  readMainRed,
-  readProofStop,
-  template,
-  now,
-  log,
-}) {
+export async function advanceLone({ github, landing, requests, readMainRed, template, now, log }) {
   const { head, main, joined, checks, openedAt } = landing;
   const closed = async (step) => {
     await github.close(landing);
@@ -75,9 +65,6 @@ export async function advanceLone({
   if (checks.some(({ state }) => state === CHECK_STATE.passed)) {
     // A push to `main` takes over only the pass of a run that ended.
     if (run && run.status !== RUN_ENDED) return { step: CHECK_ENDING };
-    const stop = readProofStop(main);
-    const before = await stoppedProofStep({ github, landing, run, stop, now: now() });
-    if (before !== null) return { step: before };
     return mergeItself({ github, landing, member, run, template, now: now(), log });
   }
   const { step, ended } = await followChecks({
