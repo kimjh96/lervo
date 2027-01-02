@@ -1,7 +1,6 @@
 import dependencyKeys from "./ci-test-input-paths.cjs";
 import { buildChange, packageOf } from "./ci-proof-build.mjs";
 import { createLateImports } from "./ci-proof-late-imports.mjs";
-import { ModuleComparison, countsByParts } from "./ci-proof-modules.mjs";
 import { CI_TEST_UNCACHEABLE } from "./ci-test-ledger.mjs";
 
 const { linkedDependencyName, storedDependencyId } = dependencyKeys;
@@ -17,13 +16,7 @@ export const PROOF_ENDED_BY = Object.freeze([
   "environment_changed",
   "build_changed",
   "test_file_changed",
-  "function_changed",
-  "load_changed",
-  "export_changed",
-  "import_gone",
-  "new_module_runs",
   "late_import_changed",
-  "module_gone",
   "input_changed",
   "listing_changed",
   "tree_changed",
@@ -79,12 +72,11 @@ const builtFromUnnamed = (path, outputs) => outputs.get(path)?.length === 0;
  * used in the run that passed them, or `null` when that run did not record it.
  */
 export function createProofComparison({ trees, outputs, entries, builders, setup }) {
-  const comparison = new ModuleComparison({ trees, entries });
   const build = buildChange(trees, builders);
-  const shared = setupCause(setup, { trees, outputs, comparison, build, builders });
-  const late = createLateImports({ trees, entries, comparison });
+  const shared = setupCause(setup, { trees, outputs, build, builders });
+  const late = createLateImports({ trees, entries });
   return {
-    endedBy: (proof) => causesOf(proof, { trees, outputs, comparison, shared, build, late }),
+    endedBy: (proof) => causesOf(proof, { trees, outputs, shared, build, late }),
   };
 }
 
@@ -115,12 +107,12 @@ const usesBuild = (proof, outputs) =>
   ) || proof.uncacheableReasons.some((reason) => UNSEEN.has(reason));
 
 /**
- * `proof`: `{ file, inputs, read, listings, trees, absent, dependencies, uncacheableReasons,
- * environmentChanged }`. An input that no process read by its path was loaded as a module, or only
- * looked for. Returns `[{ reason, detail }]`, one for each
+ * `proof`: `{ file, inputs, listings, trees, absent, dependencies, uncacheableReasons,
+ * environmentChanged }`. An input counts by its bytes, also a module of which the test ran only a
+ * part: another run may run more of it (ADR-1228). Returns `[{ reason, detail }]`, one for each
  * kind of change; none means the proof holds.
  */
-function causesOf(proof, { trees, outputs, comparison, shared, build, late }) {
+function causesOf(proof, { trees, outputs, shared, build, late }) {
   const causes = new Map();
   const end = (reason, detail) => {
     if (!causes.has(reason)) causes.set(reason, detail);
@@ -130,7 +122,7 @@ function causesOf(proof, { trees, outputs, comparison, shared, build, late }) {
   if (build !== null && usesBuild(proof, outputs)) end("build_changed", build);
   if (trees.isChanged(proof.file)) end("test_file_changed", proof.file);
   const touched = new Set([partOf(proof.file)]);
-  usedCauses(proof, { trees, outputs, comparison }, touched, end);
+  usedCauses(proof, { trees, outputs }, touched, end);
   const found = late.changedFor(new Set(proof.inputs));
   if (found !== null) end("late_import_changed", found);
   return [...causes].map(([reason, detail]) => ({ reason, detail }));
@@ -140,12 +132,7 @@ function causesOf(proof, { trees, outputs, comparison, shared, build, late }) {
  * Calls `end` with each kind of change to what `used`, a proof or the global setup of its run, names.
  * `touched` starts with the parts of the repository it belongs to, and grows by those it used.
  */
-function usedCauses(used, { trees, outputs, comparison }, touched, end) {
-  const read = new Set(used.read);
-  const loaded = {
-    modules: new Set(used.inputs),
-    packages: new Set(used.dependencies.map(packageName)),
-  };
+function usedCauses(used, { trees, outputs }, touched, end) {
   for (const input of used.inputs) {
     if (input.startsWith(GIT)) continue;
     if (builtFromUnnamed(input, outputs)) {
@@ -154,12 +141,7 @@ function usedCauses(used, { trees, outputs, comparison }, touched, end) {
     }
     for (const path of sourcesOf(input, outputs)) {
       touched.add(partOf(path));
-      if (path === used.file || !trees.isChanged(path)) continue;
-      if (path !== input || read.has(path) || !countsByParts(path)) end("input_changed", path);
-      else {
-        const found = comparison.cause(path, loaded);
-        if (found !== null) end(found.reason, found.detail);
-      }
+      if (path !== used.file && trees.isChanged(path)) end("input_changed", path);
     }
   }
   for (const [path, kind] of used.listings)
@@ -178,7 +160,7 @@ function usedCauses(used, { trees, outputs, comparison }, touched, end) {
     if (found !== null) end("tree_changed", found);
   }
   for (const path of used.absent) if (trees.appeared(path)) end("absent_path_appeared", path);
-  for (const name of loaded.packages)
+  for (const name of new Set(used.dependencies.map(packageName)))
     if (trees.packageChanged(name)) end("dependency_changed", name);
   for (const part of touched) {
     const manifest = `${part}/package.json`;

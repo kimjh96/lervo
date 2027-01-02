@@ -22,14 +22,15 @@ Nothing in one record tells such a file from another. 109 of the 116 read the re
 
 ## Decision
 
-1. **A module that a test loaded counts as a whole.** When any function in it changes, also one that did not run, the proof ends. So it does for the code that runs on load, for an export that comes from elsewhere, and for a module that is gone. Comments and types do not count, and a new function alone changes nothing that was there. The functions of a run no longer decide. `scripts/quality/lib/ci-proof-modules.mjs` compares the parts that `scripts/quality/lib/ci-proof-source-parts.mjs` finds.
-2. **A file that a loaded module may still load late counts too.** When something among the test's inputs leads to a changed file through an `import()`, the proof ends with `late_import_changed`, although this run had not loaded it. `scripts/quality/lib/ci-proof-late-imports.mjs` reads the imports of the tree that passed.
-3. **A synchronous child without a PID is seen only when each of its runs left a whole record.** `execFileSync` and `execSync` give no PID, so the ledger finds their records by arguments. One whole record could then stand for another call with the same arguments that was killed. `scripts/quality/lib/ci-test-ledger-records.mjs` now needs as many whole records as calls.
+1. **Every file that a test used counts by its bytes, a loaded module too.** The functions of a run no longer decide, and neither does a part of the module's text. Any change to a loaded module ends the proof, a comment included.
+2. **A file that a loaded module may still load late counts too.** When something among the test's inputs leads to a changed file through an `import()`, the proof ends with `late_import_changed`, although this run had not loaded it. `scripts/quality/lib/ci-proof-late-imports.mjs` reads the imports of the tree that passed. A workspace package without an alias in the Vitest configuration, such as `@lervo/ui`, is found by the name in its manifest, and then any file of its folder counts.
+3. **A synchronous child without a PID is seen only when each of its runs left a whole record.** `execFileSync` and `execSync` give no PID, so the ledger finds their records by arguments. One whole record could then stand for another call with the same arguments that was killed. `scripts/quality/lib/ci-test-ledger-records.mjs` now needs as many whole records as calls, those of the process's threads included.
 
-The comparison reads the ledger alone, and answers the same with and without a function record. The forms of both stay. The reason `function_unknown` is gone. The ledger's files changed, so every older proof ends with `setup_changed`.
+The comparison reads the ledger alone, and answers the same with and without a function record. The forms of both stay. The seven reasons that named a part of a module are gone: `input_changed` stands for them. The ledger's files changed, so every older proof ends with `setup_changed`.
 
 ## Alternatives
 
+- **Compare the parts of a module: its functions, what runs on load, its exports, and its imports.** The first version of this change did so and left out comments, types, and what was new. The review found two tests that it missed: one walks all exports of a package, the other holds that a name is not exported. It also missed a changed order of lines. Bytes cost 26 seconds more for a merge and 44 for a head, in the mean.
 - **Keep a list of the files that varied.** Each new one would be a miss first.
 - **Join the functions of several runs.** It makes a miss rarer, not impossible. The third run still found a new file.
 - **Count whole modules only for tests that read the clock.** It misses the files that differ without one.
@@ -42,28 +43,27 @@ Counted with the nearest of five recorded runs of 2027-01-01, for the last 70 me
 
 | What is counted                          | 43 merges, before | 43 merges, after | 129 heads, before | 129 heads, after |
 | ---------------------------------------- | ----------------- | ---------------- | ----------------- | ---------------- |
-| Today                                    | 6,047; 5,088      | 6,135; 5,482     | 5,729; 4,778      | 5,885; 4,787     |
-| Once step 5 sees every input (estimated) | 2,377; 94         | 2,627; 84        | 1,921; 73         | 2,254; 66        |
+| Today                                    | 6,047; 5,088      | 6,161; 5,482     | 5,729; 4,778      | 5,929; 4,816     |
+| Once step 5 sees every input (estimated) | 2,377; 94         | 2,655; 118       | 1,921; 73         | 2,324; 81        |
 
-- **Today it costs 1.5% more for a merge and 2.7% for a head.** Most tests that it adds run already, because something they used was not seen.
-- **After step 5 it would cost 11% and 17% more.** A few changes pay nearly all of it: those that edit a module which most tests load and few use.
+- **Today it costs 1.9% more for a merge and 3.5% for a head.** Most tests that it adds run already, because something they used was not seen.
+- **After step 5 it would cost 12% and 21% more.** A few changes pay nearly all of it: those that edit a module which most tests load and few use. One head that edits such a package without an alias goes from 4,761 to 7,929 seconds.
 - **Decision 2 costs most when a release raises the version** in `apps/cli/package.json`. Commands read it, and 217 test files load the module that may still start one. That adds about 480 seconds to such a change.
 - Reading the imports takes 0.3 to 0.6 seconds for each comparison of two trees.
 
 ## Limits
 
 - A file that is read, not loaded, in one run and not in another is not seen in the run without it. Among the 2,253 files of the first pair with no unseen input, none differed in such a file of the repository.
-- An `import()` whose name is made while it runs is not followed, nor is one in a child process beyond what the child itself loaded.
+- An `import()` whose name is made while it runs (26 places) or that names a built file (20 places) is not followed, nor is one in a child process beyond what the child itself loaded. `vi.importActual` is not either; in the five files of its six places that were read, the module is an input already.
 - The imports are found by their lines, in the form that Prettier gives them. A name in a comment of that form counts too, which ends a proof too much and never too little.
 - A killed `execFileSync` whose arguments another program's record also ends with could still be taken for it. None was found.
 
 ## Verification
 
-- `scripts/quality/test/ci-proof-comparison.test.mjs`: a function that did not run ends the proof, a comment does not, and the answer is the same without a function record.
-- `scripts/quality/test/ci-proof-source-parts.test.mjs`: each of the 18 values in a file that holds every form of a function changes its parts.
-- `scripts/quality/test/ci-proof-late-imports.test.mjs`: a module behind an `import()`, what it imports, a style, a folder, and a call over several lines count. What is loaded at once, named by a type, or new does not.
-- `scripts/quality/test/ci-test-ledger.test.mjs`: two calls with one whole record are unseen, by a kill before and after the first write.
-- 14 parts of the change were taken out one at a time, and a test failed for each.
+- `scripts/quality/test/ci-proof-comparison.test.mjs`: a function that did not run, a new export, another order of lines, and a comment each end the proof, and the answer is the same without a function record.
+- `scripts/quality/test/ci-proof-late-imports.test.mjs`: a module behind an `import()`, what it imports, a style, a folder, a package without an alias, and a call over several lines count. What is loaded at once, named by a type, or new does not.
+- `scripts/quality/test/ci-test-ledger.test.mjs`: two calls with one whole record are unseen, by a kill before and after the first write, also when a thread made one of them.
+- Nine parts of the comparison were taken out one at a time, and a test failed for each. 14 parts of the first version had been tried the same way.
 - For each of the 116 files, each module that differed was changed in both runs' trees: every tracked one ends the proof.
 - The record in which neither planted function of `terminal-stop-decision` ran is ended by each of the two faults and by both.
 - A test that calls `execFileSync` twice with the same arguments, the second killed after it read a file, was recorded for real: `unobserved_child`.

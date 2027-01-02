@@ -2,7 +2,8 @@
 // while an `import()` that it started still loads one module after the other, and how far that came
 // differs from run to run. So a change to a file counts when something the test loaded leads to it
 // through an `import()`, although this run had not loaded it.
-import { countsByParts, moduleAt } from "./ci-proof-modules.mjs";
+import { packageOf } from "./ci-proof-build.mjs";
+import { moduleAt } from "./ci-proof-modules.mjs";
 
 const CODE = ["*.ts", "*.tsx", "*.mts", "*.cts", "*.js", "*.jsx", "*.mjs", "*.cjs"];
 /** A line that names a module to load, or the name alone where a call is broken over lines. */
@@ -11,24 +12,38 @@ const NAMES_A_MODULE =
 const AT_ONCE = /(?:\bfrom |^import |\brequire\()['"]([^'"]+)['"]/u;
 const LATE = /(?:(?<!typeof )\bimport\(|^ +)['"`]([^'"`]+)['"`](?:\)|,?$)/u;
 const TYPES_ALONE = /^(?:import|export) type /u;
+const MANIFESTS = ["apps/*/package.json", "packages/*/package.json"];
+const PACKAGE_NAME = /"name": *"([^"]+)"/u;
 
 /**
  * `changedFor(inputs)`: a changed file that is not among the `inputs` of a test although one of them
- * may load it late, or `null`. `comparison` tells a changed module from one with other types only.
+ * may load it late, or `null`.
  */
-export function createLateImports({ trees, entries, comparison }) {
-  const nothing = { modules: new Set(), packages: new Set() };
-  const acts = (path) =>
-    trees.existsBefore(path) && (!countsByParts(path) || comparison.cause(path, nothing) !== null);
+export function createLateImports({ trees, entries }) {
   /** Read for the first test that asks. */
   let places;
 
-  /** Who loads each module, at once and late: two times `Map<module, Set<module>>`. */
+  /** The folder of each package of the workspace, by the name that an import gives it. */
+  function readFolders() {
+    const folders = new Map();
+    const named = new Set();
+    for (const [path, line] of trees.linesBefore(PACKAGE_NAME.source, MANIFESTS)) {
+      const folder = packageOf(path);
+      // The first name in a manifest is the package's own.
+      if (path !== `${folder}/package.json` || named.has(folder)) continue;
+      named.add(folder);
+      folders.set(PACKAGE_NAME.exec(line)[1], folder);
+    }
+    return folders;
+  }
+
+  /** Who loads each module or package, at once and late: two times `Map<path, Set<module>>`. */
   function readImporters() {
+    const folders = readFolders();
     const atOnce = new Map();
     const late = new Map();
     const add = (importers, from, specifier) => {
-      const path = moduleAt(from, specifier, { entries, exists: trees.existsBefore });
+      const path = moduleAt(from, specifier, { entries, folders, exists: trees.existsBefore });
       if (path === null) return;
       if (!importers.has(path)) importers.set(path, new Set());
       importers.get(path).add(from);
@@ -48,7 +63,7 @@ export function createLateImports({ trees, entries, comparison }) {
    * file `n`. Thousands of tests ask about thousands of modules each, so none walks the imports again.
    */
   function findPlaces() {
-    const changed = trees.changed.filter(acts);
+    const changed = trees.changed.filter(trees.existsBefore);
     const leadsTo = new Map();
     if (changed.length === 0) return { changed, leadsTo };
     const { atOnce, late } = readImporters();
@@ -56,6 +71,7 @@ export function createLateImports({ trees, entries, comparison }) {
       const bit = 1n << BigInt(index);
       const leading = new Set([path]);
       for (const each of leading) {
+        leading.add(packageOf(each));
         for (const importer of atOnce.get(each) ?? []) leading.add(importer);
         for (const caller of late.get(each) ?? []) {
           leading.add(caller);

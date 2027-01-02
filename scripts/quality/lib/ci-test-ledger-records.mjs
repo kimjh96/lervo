@@ -64,9 +64,14 @@ function childRecords(index, parent, child, file) {
  */
 function everyRunIsWhole(index, parent, child, file, matched) {
   if (child.pid !== null) return matched.some(isComplete);
-  const named = new Set(parent.children.map(({ pid }) => pid));
+  // The threads of a process start children under its PID too, each in a record of its own.
+  const started = index.byPid
+    .get(parent.pid)
+    .filter((record) => record.ppid === parent.ppid && record.file === parent.file)
+    .flatMap(({ children }) => children ?? []);
+  const named = new Set(started.map(({ pid }) => pid));
   const ownRuns = matched.filter(({ pid, threadId }) => !named.has(pid) && (threadId ?? 0) === 0);
-  const calls = parent.children.filter(
+  const calls = started.filter(
     (each) =>
       each.pid === null &&
       !each.failed &&

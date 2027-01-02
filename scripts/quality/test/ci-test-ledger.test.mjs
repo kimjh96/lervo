@@ -703,6 +703,10 @@ it("needs a whole record for each run of a synchronous call without a PID (ADR-1
   expect(reasons([call(), named], [run(71, killed), run(73)])).toEqual(["unobserved_child", false]);
   // A call that never started a process expects no record.
   expect(reasons([call(), call({ failed: true })], [run(71)])).toEqual([true]);
+  // A thread of the test starts children under the same PID, in a record of its own.
+  const thread = worker("calls.test.ts", { pid: 70, threadId: 1, children: [call()] });
+  expect(reasons([call()], [thread, run(71)])).toEqual(["unobserved_child", false]);
+  expect(reasons([call()], [thread, run(71), run(72)])).toEqual([true]);
   // A thread of the run is no second run.
   expect(reasons([call(), call()], [run(71), run(71, { threadId: 1 })])).toEqual([
     "unobserved_child",
