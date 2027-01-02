@@ -76,14 +76,9 @@ export function never() {
   "README.md": "Read me.",
 };
 
-/** What the recorder keeps of a test that called `run` through the package's index. */
+/** What the ledger keeps of a test that called `run` through the package's index. */
 const proof = {
   file: TEST,
-  modules: new Map([
-    [INDEX, ["", "get"]],
-    [LIMITS, ["", "get", "run", "twice"]],
-    [TWO, ["", "get", "two"]],
-  ]),
   inputs: [INDEX, LIMITS, TEST, TWO, "packages/one/fixtures/data.json"],
   read: ["packages/one/fixtures/data.json"],
   listings: [],
@@ -103,7 +98,7 @@ const setup = {
   uncacheableReasons: [],
 };
 
-describe("a passed test as a proof for another tree (ADR-1183)", () => {
+describe("a passed test as a proof for another tree (ADR-1183, ADR-1228)", () => {
   let repository;
   let before;
   beforeAll(async () => {
@@ -135,24 +130,6 @@ describe("a passed test as a proof for another tree (ADR-1183)", () => {
   it.each([
     ["nothing", {}],
     ["a file the test never used", { "README.md": "Other." }],
-    ["a comment", edited(LIMITS, "/** Runs. */", "/** Runs the values. */")],
-    ["a type", edited(LIMITS, "values: string[]", "values: readonly string[]")],
-    ["a function that did not run", edited(LIMITS, `"never"`, `"ever"`)],
-    ["a new function", { [LIMITS]: `${base[LIMITS]}export function later() {}\n` }],
-    [
-      "a new module that only defines things",
-      {
-        [INDEX]: `${base[INDEX]}export * from "./more.js";\n`,
-        "packages/one/src/more.ts": `import { join } from "node:path";\nexport const MORE = new Set(["a"]);\nexport const more = () => join("a", "b");\n`,
-      },
-    ],
-    [
-      "a new part of another package that only defines things",
-      {
-        [INDEX]: `${base[INDEX]}export * from "@lervo/two/part";\n`,
-        [TWO_PART]: `export const part = () => 1;\n`,
-      },
-    ],
     [
       "a version in a manifest the test did not read",
       { "packages/one/package.json": base["packages/one/package.json"].replace("1.0.0", "1.0.1") },
@@ -203,58 +180,26 @@ describe("a passed test as a proof for another tree (ADR-1183)", () => {
 
   it.each([
     [
-      "a function that ran",
-      edited(LIMITS, "value.length +", "value.length -"),
-      "function_changed packages/one/src/limits.ts:run",
+      "a function of a loaded module, whether this run ran it or not",
+      edited(LIMITS, `"never"`, `"ever"`),
+      `input_changed ${LIMITS}`,
     ],
     [
-      "a named function inside one that ran",
-      edited(LIMITS, "value * 2", "value * 3"),
-      "function_changed packages/one/src/limits.ts:twice",
+      "a new export, which a test may list",
+      { [INDEX]: `${base[INDEX]}export * from "./more.js";\n` },
+      `input_changed ${INDEX}`,
     ],
     [
-      "a function that ran and is gone",
-      edited(LIMITS, "export function run", "export function ran"),
-      "function_changed packages/one/src/limits.ts:run",
+      "the order of a module's lines",
+      { [INDEX]: base[INDEX].split("\n").toReversed().join("\n") },
+      `input_changed ${INDEX}`,
     ],
     [
-      "what a used name is imported from",
-      edited(LIMITS, `from "@lervo/two"`, `from "./other.js"`),
-      "function_changed packages/one/src/limits.ts:run",
+      "a comment, which changes the size of the file",
+      edited(LIMITS, "/** Runs. */", "/** Runs the values. */"),
+      `input_changed ${LIMITS}`,
     ],
-    [
-      "a value the module makes on load",
-      edited(LIMITS, "LIMIT = 3", "LIMIT = 4"),
-      `load_changed ${LIMITS}`,
-    ],
-    [
-      "an export that is gone",
-      edited(INDEX, `export { two } from "@lervo/two";`, ""),
-      `export_changed ${INDEX}:two`,
-    ],
-    [
-      "a new module that acts on load",
-      {
-        [INDEX]: `${base[INDEX]}export * from "./acts.js";\n`,
-        "packages/one/src/acts.ts": `globalThis.acted = true;\n`,
-      },
-      "new_module_runs packages/one/src/acts.ts",
-    ],
-    [
-      "a module behind a new one that acts on load",
-      {
-        [INDEX]: `${base[INDEX]}export * from "./more.js";\n`,
-        "packages/one/src/more.ts": `export * from "./acts.js";\n`,
-        "packages/one/src/acts.ts": `register();\n`,
-      },
-      "new_module_runs packages/one/src/acts.ts",
-    ],
-    [
-      "a package the test had not loaded",
-      { [INDEX]: `${base[INDEX]}export { z } from "zod";\n` },
-      "new_module_runs zod",
-    ],
-    ["a module that is gone", { [TWO]: null }, `module_gone ${TWO}`],
+    ["a module that is gone", { [TWO]: null }, `input_changed ${TWO}`],
     ["the test file", { [TEST]: "// other" }, `test_file_changed ${TEST}`],
     [
       "a file the test read",
@@ -329,6 +274,22 @@ describe("a passed test as a proof for another tree (ADR-1183)", () => {
     });
   });
 
+  it("ends when a module that the test may load late has changed (ADR-1228)", async () => {
+    const later = "packages/one/src/later.ts";
+    const files = { [INDEX]: `export const load = () => import("./later.js");\n`, [later]: "1;\n" };
+    repository.git("checkout", "--quiet", "--detach", before);
+    const started = await repository.commit(files);
+    const comparison = createProofComparison({
+      trees: compareTrees(repository.root, started, await repository.commit({ [later]: "2;\n" })),
+      outputs: new Map(),
+      setup,
+      entries,
+      builders: workspaceBuilders(repository.root),
+    });
+    expect(comparison.endedBy(proof)).toEqual([{ reason: "late_import_changed", detail: later }]);
+    expect(comparison.endedBy({ ...proof, inputs: [TEST, LIMITS] })).toEqual([]);
+  });
+
   it("ends when a listed built directory follows a source whose text changed", async () => {
     const outputs = new Map([["packages/one/dist", [LIMITS]]]);
     const over = { inputs: [], listings: [["packages/one/dist", "plain", []]] };
@@ -337,17 +298,12 @@ describe("a passed test as a proof for another tree (ADR-1183)", () => {
     ]);
   });
 
-  it("counts a module by its bytes when a process read it, or when nothing was recorded", async () => {
+  it("answers the same with the functions of one run and without any (ADR-1228)", async () => {
     const files = edited(LIMITS, `"never"`, `"ever"`);
-    expect(await endedBy(files, { read: [LIMITS] })).toEqual([`input_changed ${LIMITS}`]);
-    expect(await endedBy(files, { modules: null })).toEqual([`input_changed ${LIMITS}`]);
-  });
-
-  it("ends when a function ran that the source does not show", async () => {
-    const modules = new Map([...proof.modules, [LIMITS, ["run", "generated"]]]);
-    expect(await endedBy(edited(LIMITS, `"never"`, `"ever"`), { modules })).toEqual([
-      `function_unknown ${LIMITS}:generated`,
-    ]);
+    const modules = new Map([[LIMITS, ["", "run", "twice"]]]);
+    const without = await endedBy(files, { modules: null });
+    expect(without).toEqual([`input_changed ${LIMITS}`]);
+    expect(await endedBy(files, { modules })).toEqual(without);
   });
 
   it("ends by a listing, a copied tree, and a path that appeared", async () => {
@@ -377,7 +333,6 @@ describe("a passed test as a proof for another tree (ADR-1183)", () => {
       [addon, []],
     ]);
     const inputs = [built, addon];
-    // A child process ran the built file, and nothing says which of its functions.
     const files = edited(LIMITS, `"never"`, `"ever"`);
     expect(await endedBy(files, { inputs: [built] }, outputs)).toEqual([`input_changed ${LIMITS}`]);
     expect(await endedBy({ "packages/one/native/addon.c": "int b;" }, { inputs }, outputs)).toEqual(

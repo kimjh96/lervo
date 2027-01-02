@@ -38,7 +38,7 @@ describe("choosing tests by their proofs (ADR-1211)", () => {
   const reasonOf = ({ unproven }) => unproven.get(A)?.reason;
 
   it("proves a file by any pass that still holds, and names its run", () => {
-    const sets = [set([origin(5, { [A]: "function_changed" })]), set([origin(3, { [A]: null })])];
+    const sets = [set([origin(5, { [A]: "input_changed" })]), set([origin(3, { [A]: null })])];
     expect(provedBy(choose(sets))).toBe(3);
     expect(choose(sets).unproven).toEqual(new Map());
   });
@@ -46,9 +46,9 @@ describe("choosing tests by their proofs (ADR-1211)", () => {
   it("runs a file whose every pass has ended, for what ended the newest", () => {
     const sets = [
       set([origin(3, { [A]: "input_changed" })]),
-      set([origin(5, { [A]: "function_changed" })]),
+      set([origin(5, { [A]: "input_changed" })]),
     ];
-    expect(reasonOf(choose(sets))).toBe("function_changed");
+    expect(reasonOf(choose(sets))).toBe("input_changed");
   });
 
   it("runs a file that no set names, also when there is no set at all", () => {
@@ -58,8 +58,8 @@ describe("choosing tests by their proofs (ADR-1211)", () => {
 
   it("runs in a landing what the head's own run left to it, however new that run is (ADR-1226)", () => {
     const head = set([origin(9, { [B]: null })]);
-    const main = set([origin(5, { [A]: "function_changed" })]);
-    expect(reasonOf(choose([head, main]))).toBe("function_changed");
+    const main = set([origin(5, { [A]: "input_changed" })]);
+    expect(reasonOf(choose([head, main]))).toBe("input_changed");
   });
 
   it("ends the passes from before a failure of any place, and takes one from after it", () => {
@@ -205,7 +205,7 @@ describe("the choice for a tree that is checked out (ADR-1211)", () => {
       [LATER]: "later",
     });
     expect(proven).toEqual([B]);
-    expect(reasons).toEqual({ [A]: "function_changed", [LATER]: NO_PROOF.noRecord });
+    expect(reasons).toEqual({ [A]: "input_changed", [LATER]: NO_PROOF.noRecord });
     expect(places.map(({ place }) => place)).toEqual(["main"]);
     // The next set takes on the proof that held, on its own tree, and what the sets knew of failures.
     expect(carried.origins.map(({ tree, proofs }) => [tree, [...proofs.keys()]])).toEqual([
@@ -214,9 +214,15 @@ describe("the choice for a tree that is checked out (ADR-1211)", () => {
     expect(carried).toMatchObject({ failed: new Map([[B, 2]]), countsFrom: 1 });
   });
 
-  it("proves both files when only a function that none of them runs changed", async () => {
+  it("runs the file that loaded a changed module, also when its run did not use the change", async () => {
     const changed = files[SOURCE].replace("idle = () => 1", "idle = () => 2");
-    expect((await choiceFor({ [SOURCE]: changed })).proven).toEqual([A, B]);
+    const { proven, reasons } = await choiceFor({ [SOURCE]: changed });
+    expect(proven).toEqual([B]);
+    expect(reasons[A]).toBe("input_changed");
+  });
+
+  it("proves both files when only a file changed that neither used", async () => {
+    expect((await choiceFor({ "README.md": "Read me." })).proven).toEqual([A, B]);
   });
 
   it("proves nothing on other tools, from a tree that is gone, or on a red main without files", async () => {
@@ -277,7 +283,7 @@ describe("the report of a choice (ADR-1211)", () => {
     choice: {
       proven: new Map([[A, { run: 3 }]]),
       unproven: new Map([
-        [B, { reason: "function_changed", detail: "x" }],
+        [B, { reason: "input_changed", detail: "x" }],
         [C, { reason: "no_record", detail: "y" }],
       ]),
     },
@@ -293,7 +299,7 @@ describe("the report of a choice (ADR-1211)", () => {
       all: { files: 3, seconds: 12 },
       selected: { files: 2, seconds: 11 },
       unproven: { files: 2, seconds: 3 },
-      reasons: { function_changed: 1, no_record: 1 },
+      reasons: { input_changed: 1, no_record: 1 },
     });
     expect(choiceMarkdown(record, false)).toContain("Without a proof: 2 files, 3 s");
     expect(choiceMarkdown(record, false)).toContain("changes nothing");

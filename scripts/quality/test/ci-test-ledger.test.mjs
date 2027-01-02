@@ -667,6 +667,53 @@ it("treats a matched child without an end marker as unobserved", () => {
   expect(file.uncacheableReasons).toEqual(["unobserved_child"]);
 });
 
+it("needs a whole record for each run of a synchronous call without a PID (ADR-1228)", () => {
+  const call = (overrides) => ({
+    command: "node",
+    args: ["<toolchain>", "child.cjs"],
+    cwd: ".",
+    pid: null,
+    inherited: true,
+    synchronous: true,
+    failed: false,
+    ...overrides,
+  });
+  const run = (pid, overrides) => ({
+    ...worker("calls.test.ts", { pid, ppid: 70, invocation: ["<toolchain>", "child.cjs"] }),
+    role: "process",
+    ...overrides,
+  });
+  const reasons = (children, runs) => {
+    const ledger = ledgerOf([worker("calls.test.ts", { pid: 70, children }), ...runs]);
+    const seen = ledger.summary.unseenWriters.length === 0;
+    return [...ledger.files[0].uncacheableReasons, seen];
+  };
+  const killed = { end: null };
+
+  expect(reasons([call(), call()], [run(71), run(72)])).toEqual([true]);
+  expect(reasons([call(), call()], [run(71), run(72, killed)])).toEqual([
+    "unobserved_child",
+    false,
+  ]);
+  // A run that was killed before it could write anything leaves one record for two calls.
+  expect(reasons([call(), call()], [run(71)])).toEqual(["unobserved_child", false]);
+  // The record of a call that names its PID stands for that call alone.
+  const named = call({ pid: 73 });
+  expect(reasons([call(), named], [run(71), run(73)])).toEqual([true]);
+  expect(reasons([call(), named], [run(71, killed), run(73)])).toEqual(["unobserved_child", false]);
+  // A call that never started a process expects no record.
+  expect(reasons([call(), call({ failed: true })], [run(71)])).toEqual([true]);
+  // A thread of the test starts children under the same PID, in a record of its own.
+  const thread = worker("calls.test.ts", { pid: 70, threadId: 1, children: [call()] });
+  expect(reasons([call()], [thread, run(71)])).toEqual(["unobserved_child", false]);
+  expect(reasons([call()], [thread, run(71), run(72)])).toEqual([true]);
+  // A thread of the run is no second run.
+  expect(reasons([call(), call()], [run(71), run(71, { threadId: 1 })])).toEqual([
+    "unobserved_child",
+    false,
+  ]);
+});
+
 it("treats a thread that was ended before its record was whole as unobserved (ADR-1227)", () => {
   const child = {
     command: "node",

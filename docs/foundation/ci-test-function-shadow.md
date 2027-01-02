@@ -39,7 +39,7 @@ It holds repository paths and function names. It holds no source text, no value,
 
 The ledger holds what Vitest's global setup used in `setup`, in the same fields as for a test file ([ADR-1225](../decisions/operations/services/test-reuse/1225-end-every-proof-when-the-global-setup-of-its-tests-reads-something-else.md)). The setup runs in Vitest's own process before any test file, and no test runs when it fails. `scripts/quality/lib/ci-test-setup-record.mjs` starts and ends its record. `null` means that nobody recorded it. The log then has `ci_test_setup_not_recorded` with the reason, unless the record was lost later. When the setup used something that nobody saw, any change ends the proofs.
 
-The ledger gains two fields for each file. `failures` holds, for at most 32 failed tests, the test's full name and the first 200 characters of its error's first line, with temporary paths, identifiers, and numbers taken out. The job's public log shows the same line. The state of the sweeps keeps it too. `read` holds the inputs whose bytes the test read, apart from those it only looked for. A source file read as text is compared by its bytes, not by its functions.
+The ledger gains two fields for each file. `failures` holds, for at most 32 failed tests, the test's full name and the first 200 characters of its error's first line, with temporary paths, identifiers, and numbers taken out. The job's public log shows the same line. The state of the sweeps keeps it too. `read` holds the inputs whose bytes the test read, apart from those it only looked for.
 
 ## When a proof ends
 
@@ -52,16 +52,13 @@ The ledger gains two fields for each file. `failures` holds, for at most 32 fail
 | `environment_changed`                              | Ran with another Node, pnpm, Git, or system image                                                                                                                                      |
 | `build_changed`                                    | Changes a script, compiler, or bundler that the `build` scripts of the workspace run. This ends every proof that used a built file.                                                    |
 | `test_file_changed`                                | Changes the test file                                                                                                                                                                  |
-| `function_changed`, `load_changed`                 | Changes the text of a function that ran, or of code that a loaded module runs on load                                                                                                  |
-| `function_unknown`                                 | Changes a module in which V8 named a function that its source does not show                                                                                                            |
-| `export_changed`, `import_gone`                    | Changes where an imported name comes from, or no longer has the module                                                                                                                 |
-| `new_module_runs`, `module_gone`                   | Loads a module that does something when it loads, or lacks one that was loaded                                                                                                         |
-| `input_changed`, `listing_changed`, `tree_changed` | Changes a file that was read, a directory that was listed, or a tree that was copied                                                                                                   |
+| `late_import_changed`                              | Changes a file that the test had not loaded, and that something it loaded leads to through an `import()`                                                                               |
+| `input_changed`, `listing_changed`, `tree_changed` | Changes a file that was loaded, read, or looked for, a directory that was listed, or a tree that was copied                                                                            |
 | `absent_path_appeared`                             | Has a path that the test looked for and did not find                                                                                                                                   |
 | `dependency_changed`, `manifest_changed`           | Has another version of a package the test used, or a manifest that resolves its modules differently                                                                                    |
 | `unseen_input`                                     | Changes anything, and the ledger says that an input stayed unseen ([ADR-1227](../decisions/operations/services/test-reuse/1227-end-a-proof-when-what-made-its-input-was-not-seen.md)). |
 
-Functions are told apart in the text that esbuild hands Vitest, without types and comments. A function without a name belongs to the named one around it.
+**A loaded module counts by its bytes** ([ADR-1228](../decisions/operations/services/test-reuse/1228-compare-the-whole-of-every-module-a-test-loaded-not-the-functions-of-one-run.md)). Which of its functions a test runs can differ from one run to the next. Of 2,692 test files with the same text in two runs, 115 ran other functions. So the comparison reads the ledger alone, and the function record does not change its answer. `scripts/quality/lib/ci-proof-late-imports.mjs` finds what the test may still load late, and `scripts/quality/lib/ci-proof-modules.mjs` the file that an import names.
 
 ## The sweep
 
@@ -114,7 +111,6 @@ A Git or GitHub failure that is none of these ends the sweep as failed. So does 
 - A rerun of a failed run replaces that attempt's ledger, and a cancelled run is not read. Their failures are not counted.
 - A landing's or pull request's pass on a branch with no tie to the failed tree is not asked, and step 4 could not use it either.
 - The ledger's `host_state` and `shard_written_input` are not counted as unseen here. A proof can hold although the machine or another test changed something.
-- When two modules passed on whole both export a name, the comparison does not see which one wins.
 - The import names of the workspace are read from today's Vitest configuration, not from that of the older tree.
 - A program that Vitest started before its global setup, such as esbuild's service, is not seen when the setup uses it.
-- A child process is seen only where the ledger's recorder reaches it, and its functions are not recorded. What it read counts by its bytes. A thread that was ended from outside counts as unseen.
+- A child process is seen only where the ledger's recorder reaches it, and its functions are not recorded. What it read counts by its bytes. One that `execFileSync` or `execSync` started has no PID, so each of its runs must leave a whole record (`scripts/quality/lib/ci-test-ledger-records.mjs`). A thread that was ended from outside counts as unseen.

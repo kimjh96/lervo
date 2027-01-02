@@ -46,11 +46,11 @@ const holds = { run: 2, endedBy: [] };
 const unseen = { run: 3, unknown: "does_not_pass_there" };
 
 it.each([
-  ["every pass is ended", [ended("function_changed"), ended("input_changed")], { mark: "runs" }],
-  ["one pass holds", [ended("function_changed"), unseen, holds], { mark: "skipped", by: 2 }],
+  ["every pass is ended", [ended("late_import_changed"), ended("input_changed")], { mark: "runs" }],
+  ["one pass holds", [ended("late_import_changed"), unseen, holds], { mark: "skipped", by: 2 }],
   [
     "one pass is unknown",
-    [ended("function_changed"), unseen],
+    [ended("late_import_changed"), unseen],
     { mark: "unknown", reason: "does_not_pass_there" },
   ],
   ["there is no pass", [], { mark: "unknown", reason: "no_pass_found" }],
@@ -73,9 +73,9 @@ const entry = (id, verdict, given, over = {}) => ({
 it("counts repaired failures by mark, and those whose test was edited apart", () => {
   const edited = ended("test_file_changed");
   const entries = [
-    entry("1", "repaired", [ended("function_changed")]),
+    entry("1", "repaired", [ended("late_import_changed")]),
     // Edited since one pass only: the other pass still needed the record.
-    entry("2", "repaired", [edited, ended("function_changed")]),
+    entry("2", "repaired", [edited, ended("late_import_changed")]),
     entry("3", "repaired", [edited]),
     entry("4", "repaired", [holds]),
     entry("5", "repaired", [unseen]),
@@ -83,7 +83,7 @@ it("counts repaired failures by mark, and those whose test was edited apart", ()
     entry("7", "undecided", [holds]),
     entry("8", "waiting", [holds]),
     entry("9", "unknown", [holds], { reason: "no_repair_seen" }),
-    entry("10", "waiting", [ended("function_changed")]),
+    entry("10", "waiting", [ended("late_import_changed")]),
   ];
   expect(countFailures(entries)).toEqual({
     failures: 10,

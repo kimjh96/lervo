@@ -8,7 +8,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { withProofRecorder } from "../lib/ci-proof-configuration.mjs";
 import { PROOF_RECORD_DIRECTORY, readProofRecords } from "../lib/ci-proof-record.mjs";
-import { sourcePartName, sourceParts } from "../lib/ci-proof-source-parts.mjs";
 
 const root = resolve(import.meta.dirname, "../../..");
 const fixtures = "scripts/quality/test/fixtures";
@@ -86,23 +85,6 @@ describe("the function recorder (ADR-1183, step 3)", () => {
 
   it("holds what the last hook of the test file ran", () => {
     expect(records.get(FIRST).get(`${fixtures}/ci-proof-last.mjs`)).toContain("ranLast");
-  });
-
-  it("names every function that ran as the source shows it", async () => {
-    const parts = sourceParts(FORMS, await readFile(resolve(root, FORMS), "utf8"));
-    const ran = new Set(records.get(FIRST).get(FORMS).map(sourcePartName));
-    ran.delete(null);
-    // Vite's own getter for each export.
-    ran.delete("get");
-    // V8 names a function by what holds it when its own name is made while it runs. The source shows
-    // no function of that name, so a change to this module would end the proof as unknown.
-    expect(ran.delete("table")).toBe(true);
-    const shown = new Set(parts.functions.keys());
-    shown.delete("never");
-    expect([...ran].toSorted()).toEqual([...shown].toSorted());
-    // The one form whose name is made while it runs stays a part of what holds it.
-    expect(shown).not.toContain("computed");
-    expect(parts.load).toContain(`["computed"]: () => 1`);
   });
 
   it("names the inputs a process read itself apart from those Vitest handed it", async () => {

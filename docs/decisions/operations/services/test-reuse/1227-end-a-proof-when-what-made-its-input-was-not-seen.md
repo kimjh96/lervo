@@ -40,6 +40,7 @@ Counted with one recorded run of 2,829 test files and 9,185 seconds, for the 21 
 | Median of the 15 merges                            | 497 files, 4,657 s      | 576 files, 4,974 s        | 79 files, 317 s    |
 | The three merges with the largest difference, each | 122 to 123, about 433 s | 494 to 495, about 4,655 s | 372 files, 4,222 s |
 
+- **The first row takes one median from another.** Merge by merge, the median difference is 72 files and 173 seconds.
 - **All of it comes from decision 3.** 436 files, 47% to 49% of the test time, have an input that nobody saw. A change that reaches few tests pays most. Step 5 of the [roadmap](../../../../roadmap/operations/test-and-merge-flow.md) gives this back, when the recorder sees child processes that start without it.
 - **Decision 1 added none in these 15 merges.** The functions that make a folder were added to the 155 files that only copied. The same tool marks nine more files for `return-060`, the nine that were missed, so it does see them.
 - **Decision 2 adds two files** of that run that had no other unseen input. Threads that ended within a second left no trace in it, so their number is not known.
