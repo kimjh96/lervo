@@ -33,8 +33,6 @@ const REQUEST =
   /^requested review=(pli_[0-9a-f]{24})(?: limit=([1-9][0-9]*))?(?: awaits-main-run=([1-9][0-9]*))?( awaits-pass)?$/u;
 
 export const isLandingBranch = (ref) => String(ref ?? "").startsWith(LANDING_BRANCH_PREFIX);
-/** Whether `ref` is the branch of a landing of one head (ADR-1214). */
-export const isLoneBranch = (ref) => String(ref ?? "").startsWith(LONE_BRANCH_PREFIX);
 
 export const isReleaseBranch = (ref) => String(ref ?? "").startsWith(RELEASE_BRANCH_PREFIX);
 

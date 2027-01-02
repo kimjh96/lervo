@@ -1,3 +1,4 @@
+import { CONSEQUENT_JOBS } from "./ci-consequent-jobs.mjs";
 import { validTestFile } from "./ci-test-selection.mjs";
 import { CI_TEST_SHARD_JOB as TEST_JOB } from "./ci-test-shard-jobs.mjs";
 import { validSearch } from "./main-guard-search.mjs";
@@ -43,8 +44,6 @@ export function parseMainRed(text) {
   };
 }
 
-/** Jobs whose failure follows from another job's: the aggregate and the observe-only shadow. */
-const CONSEQUENT_JOBS = new Set(["CI verification (lervo-ci-v1)", "Test reuse shadow"]);
 /**
  * Steps that check committed CLI release metadata, which stays `exact` until the tag exists. The
  * release completion check is not one of them: a missing intent is a real break.

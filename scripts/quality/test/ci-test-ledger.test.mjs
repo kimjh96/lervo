@@ -471,6 +471,7 @@ it("maps built outputs to sources as notes and reports unmapped ones as untracke
           "packages/docs/dist/render.d.ts",
           "apps/cli/node_modules/@lervo/core/dist/index.js",
           "packages/core/dist",
+          "packages/schemas/dist/generated",
           "packages/schemas/dist/generated/validators.js",
           "packages/schemas/dist/generated/by-name/event.js",
           "packages/schemas/dist/generated/by-name",
@@ -510,6 +511,11 @@ it("maps built outputs to sources as notes and reports unmapped ones as untracke
     "packages/core/dist": ["source", "packages/core/src"],
     "packages/core/dist/index.js": ["source", "packages/core/src/index.ts"],
     "packages/docs/dist/render.d.ts": ["source", "packages/docs/src/render.ts"],
+    "packages/schemas/dist/generated": [
+      "schema_validator_manifest",
+      "packages/schemas/src/event.ts",
+      "pnpm-lock.yaml",
+    ],
     "packages/schemas/dist/generated/validators.js": [
       "schema_validator_manifest",
       "packages/schemas/src/event.ts",

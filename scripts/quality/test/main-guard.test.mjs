@@ -267,9 +267,10 @@ describe("main guard decisions (ADR-0725, decision 2)", () => {
         { name: "ESLint and Prettier", steps: ["Check direct-main release completion"] },
       ]),
     ).toBe("other");
-    expect(classifyFailure([{ name: "Tests (shard 3/4)", steps: ["Run tests"] }, aggregate])).toBe(
-      "tests",
-    );
+    const shard = { name: "Tests (shard 3/4)", steps: ["Run tests"] };
+    const shadow = { name: "Test reuse shadow", steps: ["Set up job"] };
+    expect(classifyFailure([shard, aggregate])).toBe("tests");
+    expect(classifyFailure([shard, shadow, aggregate])).toBe("tests");
     expect(
       classifyFailure([{ name: "Release manifest and SBOM", steps: ["Build release artifact"] }]),
     ).toBe("other");

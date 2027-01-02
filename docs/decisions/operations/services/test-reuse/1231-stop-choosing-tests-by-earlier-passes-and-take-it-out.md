@@ -18,7 +18,7 @@ The numbers that came in do not carry it:
 - **It missed defects, for a new reason each time.** Planted faults showed four causes: a folder that an earlier test file had prepared, a thread whose record had no end, a child that nobody saw, and functions that run in one run and not in the next. Each was repaired. Nothing says the fourth was the last.
 - **It is much to keep right.** 61 files under `scripts/quality`, about 240,000 bytes, had to agree with the test setup, the recorder, the landing, and the main guard.
 
-The marks that were counted do not change this. Of 102 past failures from 47 changes, 17 ran as recorded and none was missed. The other 85 are unknown and were counted as the recorder's smallest possible record. Two more tests that failed would have been skipped: `managed-deliberation.test.ts` at `2035150e3b` and `loop-owner-deadline.test.ts` at `14e52540fb`. Both were read and judged not to be caused by the change. Of 665 planted faults 656 were tried; that count was not finished.
+The marks that were counted do not change this. Of 102 past failures from 47 changes, 17 ran as recorded and none was missed. The other 85 are unknown and were counted as the recorder's smallest possible record. Two more tests that failed would have been skipped: `managed-deliberation.test.ts` at `2035150e3b` and `loop-owner-deadline.test.ts` at `14e52540fb`. Both were read and judged not to be caused by the change. All 665 planted faults were tried, and tests caught 402. The record missed four single faults, with 13 pairs of a fault and a test, and one of two faults together; one fault (`condition-031`) is unknown. They were not counted again with the repaired comparison. A last sweep of the other faults stopped after 9 of its 12 parts: in 2,610 test files it found no new miss of a single fault.
 
 ## Decision
 
@@ -26,7 +26,8 @@ The marks that were counted do not change this. Of 102 past failures from 47 cha
 2. **What the choice had changed goes back.** A pull request, a landing, and a push to `main` choose their tests by affected units, rerun after `main` moved, and run in six shards as before ADR-1211. The main guard names `selection_miss`, `combined`, or `unknown`. A landing no longer reads a stop.
 3. **No old test leaves or is loosened.** Only tests of the removed code go with it.
 4. **Three repairs of the test input ledger stay,** because the reuse shadow of ADR-0565 reads the same ledger: a thread without an end is an unseen child (ADR-1227), a synchronous child without a PID needs a whole record for each of its calls (ADR-1228, decision 3), and a built folder that stands for source is listed with its files (ADR-1225).
-5. **What was built beside it stays:** the faster build and the split tests, the landing step and the landing of one head, the whole run of `main` every six hours, and the watch over growing times. The watch and the landing used two small parts of the removed code. These are modules of their own now: `scripts/quality/lib/ci-git-commits.mjs` asks Git for a commit, and `scripts/quality/lib/ci-ended-runs.mjs` lists ended runs.
+5. **A job that only reports has no part in a verdict.** That repair came with the choice's own jobs and holds for `Test reuse shadow` too, so `scripts/quality/lib/ci-consequent-jobs.mjs` stays with that one job.
+6. **What was built beside it stays:** the faster build and the split tests, the landing step and the landing of one head, the whole run of `main` every six hours, and the watch over growing times. The watch and the landing used two small parts of the removed code. These are modules of their own now: `scripts/quality/lib/ci-git-commits.mjs` asks Git for a commit, and `scripts/quality/lib/ci-ended-runs.mjs` lists ended runs.
 
 ## Alternatives
 
